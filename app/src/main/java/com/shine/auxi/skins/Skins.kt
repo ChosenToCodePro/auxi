@@ -26,7 +26,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -54,10 +53,10 @@ object MaterialDesign: AuxiTheme {
     override val Name = "MaterialDesign"
     @Composable
     override fun DrawBackground(state: VisualState, modifier: Modifier) {
-        when (state.role) {
+        when (state.Role) {
             BlockRole.NUMBER, BlockRole.ANSWER -> {
                 MaterialWheel(
-                    Ticks = state.activeIndex,
+                    Ticks = state.ActiveIndex,
                     modifier = modifier,
                     Rad = 8,
                     Color = OnBackgroundColor
@@ -65,13 +64,13 @@ object MaterialDesign: AuxiTheme {
             }
             BlockRole.OPERATION -> {
                 MaterialWheel(
-                    Ticks = state.activeIndex,
+                    Ticks = state.ActiveIndex,
                     modifier = Modifier.size(50.dp),
                     Rad = 6,
                     Color = OnBackgroundColor
                 )
             }
-            BlockRole.BACKDROP -> {
+            BlockRole.PRIMARYFOREGROUND -> {
                 Box(
                     modifier = modifier,
                     contentAlignment = BiasAlignment(2.3f, 0f)
@@ -81,14 +80,14 @@ object MaterialDesign: AuxiTheme {
                             .offset(y = (-60).dp)
                             .wrapContentSize(unbounded = true)
                             .size(300.dp),
-                        Rad = 10,
+                        Rad = 8,
                         Color = PrimaryContainer,
                         Continuous = state.Spinning
                     )
                 }
             }
-            BlockRole.EQUATEBOX -> {
-                val ColorResponse = when (state.gameState){
+            BlockRole.SECONDARYBACK -> {
+                val ColorResponse = when (state.NumberState){
                     Anstate.VALID -> Correct
                     Anstate.PERCH -> PerchColor
                     Anstate.MATHERR -> JustWrong
@@ -112,6 +111,7 @@ object MaterialDesign: AuxiTheme {
     }
 }
 @Composable
+
 fun MaterialWheel(
     modifier: Modifier = Modifier,
     Ticks: Int = 0,
@@ -129,7 +129,7 @@ fun MaterialWheel(
         ),
         label = "ContinuousAngle"
     )
-    val targetAngle = Ticks * -10f
+    val targetAngle = Ticks * 20f
     val FlowerShape = FlowerShape(Rad)
     val TickSpin by animateFloatAsState(
         targetValue = targetAngle,
@@ -193,17 +193,17 @@ fun BlockBackground(
     ) {
         Theme.DrawBackground(
             state = VisualState(
-                role = BlockRole.EQUATEBOX,
-                activeIndex = 0,
+                Role = BlockRole.SECONDARYBACK,
+                ActiveIndex = 0,
                 Spinning = InMotion,
-                gameState = State
+                NumberState = State
             ),
             modifier = modifier.matchParentSize()
         )
         Theme.DrawBackground(
             state = VisualState(
-                role = BlockRole.BACKDROP,
-                activeIndex = 0,
+                Role = BlockRole.PRIMARYFOREGROUND,
+                ActiveIndex = 0,
                 Spinning = InMotion
             ),
             modifier = modifier.matchParentSize()

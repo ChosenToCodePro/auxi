@@ -43,12 +43,12 @@ enum class Anstate {
     }
 }
 enum class BlockRole{
-    NUMBER, OPERATION, ANSWER, BACKDROP, EQUATEBOX
+    NUMBER, OPERATION, ANSWER, PRIMARYFOREGROUND, SECONDARYBACK
 }
 data class VisualState(
-    val role: BlockRole,
-    val activeIndex: Int,
-    val gameState: Anstate = Anstate.INVALID,
+    val Role: BlockRole,
+    val ActiveIndex: Int,
+    val NumberState: Anstate = Anstate.INVALID,
     val Spinning: Boolean = false
 )
 interface AuxiTheme {

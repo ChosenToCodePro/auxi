@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
-import com.shine.auxi.screens.Practice
+import com.shine.auxi.screens.AdditionAssesment
 import com.shine.auxi.ui.theme.AuxiTheme
 
 class MainActivity : ComponentActivity() {
@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AuxiTheme {
-                Practice()
+                AdditionAssesment()
             }
         }
     }
@@ -35,6 +35,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun GreetingPreview() {
     AuxiTheme {
-        Practice()
+        AdditionAssesment()
     }
 }

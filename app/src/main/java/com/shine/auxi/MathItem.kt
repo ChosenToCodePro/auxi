@@ -1,5 +1,6 @@
-package com.shine.auxi.screens
+package com.shine.auxi
 
+import android.view.SoundEffectConstants
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,85 +40,128 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shine.auxi.Anstate
-import com.shine.auxi.AnswerLibrary
-import com.shine.auxi.AuxiTheme
-import com.shine.auxi.BlockRole
-import com.shine.auxi.MathItemSource
-import com.shine.auxi.NumberList
-import com.shine.auxi.OperationList
-import com.shine.auxi.VisualState
 import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
-import com.shine.auxi.ui.theme.*
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.JustWrong
+import com.shine.auxi.ui.theme.TextColor
 import kotlin.math.roundToInt
-
 class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
     iOP : MathItemSource = OperationList[0],
-    iAns : MathItemSource = NumberList[0]
+    iAns : MathItemSource = AnswerLibrary.firstOrNull { it.Display == "0" } ?: AnswerLibrary[0]
 ){
-    var x by mutableStateOf(iX)
-    var y by mutableStateOf(iY)
-    var op by mutableStateOf(iOP)
+    var X by mutableStateOf(iX)
+    var Y by mutableStateOf(iY)
+    var OP by mutableStateOf(iOP)
     var Ans by mutableStateOf(iAns)
-
-    val CA: Anstate by derivedStateOf {
-        Anstate.Evaluate(
-            x = x.Value,
-            op = op.Value,
-            y = y.Value,
-            ans = Ans.Value
-        )
-    }
-}
-@Composable
-fun EquationBlock(
-    BlockState: MathBlockState = remember { MathBlockState() },
-    theme: AuxiTheme = MaterialDesign
-) {
-    val answerListState = rememberLazyListState()
-    LaunchedEffect(
-        BlockState.x,
-        BlockState.op,
-        BlockState.y
-    ) {
-        val V1 = BlockState.x.Value.toFloatOrNull() ?: return@LaunchedEffect
-        val V2 = BlockState.y.Value.toFloatOrNull() ?: return@LaunchedEffect
-        val Op = BlockState.op.Value
+    fun isCoerced(): Int {
+        val V1 = X.Value.toFloatOrNull() ?: return -1
+        val V2 = Y.Value.toFloatOrNull() ?: return -1
+        val Op = OP.Value
 
         if ((Op == "/" || Op == "÷") && V2 == 0f) {
-            answerListState.animateScrollToItem(0)
-            return@LaunchedEffect
+            return AnswerLibrary.indexOfFirst { it.Display == "?" }
         }
-
-        val actualValue = when (Op) {
+        val ActualValue = when (Op) {
             "+" -> V1 + V2
             "-" -> V1 - V2
             "*", "×" -> V1 * V2
             "/", "÷" -> (V1 / V2 * 100f).roundToInt() / 100f
             else -> null
-        } ?: return@LaunchedEffect
-        val targetDisplay = if (actualValue % 1f == 0f) {
-            actualValue.toInt().toString()
+        } ?: return -1
+
+        val TargetDisplay = if (ActualValue % 1f == 0f) {
+            ActualValue.toInt().toString()
         } else {
-            actualValue.toString()
+            ActualValue.toString()
         }
-        val targetIndex = AnswerLibrary.indexOfFirst { it.Display == targetDisplay }
-        if (targetIndex != -1) {
-            answerListState.animateScrollToItem(targetIndex)
+        val MatchedAnswer = AnswerLibrary.find { it.Display == TargetDisplay || it.Value == ActualValue.toString() }
+        if (MatchedAnswer != null) {
+            Ans = MatchedAnswer
+        }
+        return AnswerLibrary.indexOfFirst { it.Display == TargetDisplay }
+    }
+    fun Evaluate(isAutomaticEnabled: Boolean): Anstate {
+        return if (isAutomaticEnabled){
+            Anstate.Evaluate(
+                x = X.Value,
+                op = OP.Value,
+                y = Y.Value,
+                ans = Ans.Value
+            )
+        } else {
+            Anstate.INVALID
         }
     }
+}
+@Composable
+fun EquationBlock(
+    BlockState: MathBlockState = remember { MathBlockState() },
+    Theme: AuxiTheme = MaterialDesign,
+    XOverride : MathItemSource? = null,
+    YOverride : MathItemSource? = null,
+    OPOverride : MathItemSource? = null,
+    AnsOverride : MathItemSource? = null,
+    HasCoercionEnabled: Boolean = true,
+    IsAutoEvalEnabled: Boolean = true,
+    XScrolling : Boolean = true,
+    YScrolling : Boolean = true,
+    OPScrolling : Boolean = true,
+    AnsScrolling : Boolean = true
+    ) {
+    val XListState = rememberLazyListState()
+    val YListState = rememberLazyListState()
+    val AnswerListState = rememberLazyListState()
+    val OPListState = rememberLazyListState()
+
+    LaunchedEffect(
+        XOverride,
+        YOverride,
+        OPOverride,
+        AnsOverride
+    ) {
+        XOverride?.let { BlockState.X = it }
+        YOverride?.let { BlockState.Y = it }
+        OPOverride?.let { BlockState.OP = it }
+        AnsOverride?.let { BlockState.Ans = it }
+    }
+    LaunchedEffect(BlockState.X, BlockState.Y, BlockState.OP, HasCoercionEnabled) {
+        if (!HasCoercionEnabled) return@LaunchedEffect
+        val TargetIndex = BlockState.isCoerced()
+        if (TargetIndex != -1) {
+            AnswerListState.animateScrollToItem(TargetIndex)
+            BlockState.Ans = AnswerLibrary[TargetIndex]
+        }
+    }
+    LaunchedEffect(BlockState.X, BlockState.Y, BlockState.OP) {
+        val xIndex = NumberList.indexOfFirst { it.Value == BlockState.X.Value }
+        if (xIndex != -1 && XListState.firstVisibleItemIndex != xIndex) XListState.scrollToItem(
+            xIndex
+        )
+        val yIndex = NumberList.indexOfFirst { it.Value == BlockState.Y.Value }
+        if (yIndex != -1 && YListState.firstVisibleItemIndex != yIndex) YListState.scrollToItem(
+            yIndex
+        )
+        val opIndex = OperationList.indexOfFirst { it.Value == BlockState.OP.Value }
+        if (opIndex != -1 && OPListState.firstVisibleItemIndex != opIndex) OPListState.scrollToItem(
+            opIndex
+        )
+    }
+    val CurrentState =
+        remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
+            BlockState.Evaluate(IsAutoEvalEnabled)
+        }
     Box(
         modifier = Modifier
             .requiredSize(width = 350.dp, height = 130.dp),
         contentAlignment = Alignment.Center
-    ){
+    ) {
         BlockBackground(
-            Theme = theme,
-            InMotion = BlockState.CA != Anstate.INVALID,
-            State = BlockState.CA
+            Theme = Theme,
+            InMotion = CurrentState != Anstate.INVALID,
+            State = CurrentState
         )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
@@ -127,20 +171,26 @@ fun EquationBlock(
             NumberContainer(
                 NumberList,
                 BlockRole.NUMBER,
-                ActiveTheme = theme,
-                ValueShift = { BlockState.x = it }
+                ActiveTheme = Theme,
+                State = XListState,
+                ValueShift = { BlockState.X = it },
+                IsScrollEnabled = XScrolling
             )
             NumberContainer(
                 OperationList,
                 BlockRole.OPERATION,
-                ActiveTheme = theme,
-                ValueShift = { BlockState.op = it }
+                ActiveTheme = Theme,
+                State = OPListState,
+                ValueShift = { BlockState.OP = it },
+                IsScrollEnabled = OPScrolling
             )
             NumberContainer(
                 NumberList,
                 BlockRole.NUMBER,
-                ActiveTheme = theme,
-                ValueShift = { BlockState.y = it }
+                ActiveTheme = Theme,
+                State = YListState,
+                ValueShift = { BlockState.Y = it },
+                IsScrollEnabled = YScrolling
             )
             Box(
                 modifier = Modifier.height(100.dp),
@@ -158,10 +208,11 @@ fun EquationBlock(
             NumberContainer(
                 AnswerLibrary,
                 BlockRole.ANSWER,
-                BlockState.CA,
-                theme,
-                State = answerListState,
-                ValueShift = { BlockState.Ans = it }
+                CurrentState,
+                Theme,
+                State = AnswerListState,
+                ValueShift = { BlockState.Ans = it },
+                IsScrollEnabled = AnsScrolling
             )
         }
     }
@@ -175,13 +226,14 @@ fun NumberContainer(
     Width: Dp = if (Role == BlockRole.OPERATION) 50.dp else 90.dp,
     State: LazyListState = rememberLazyListState(),
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
-    ValueShift: (MathItemSource) -> Unit
+    ValueShift: (MathItemSource) -> Unit,
+    IsScrollEnabled: Boolean
 ){
     val Haptic = LocalHapticFeedback.current
     val View = LocalView.current
     val ActiveIndex by remember { derivedStateOf { State.firstVisibleItemIndex } }
-    val VisualState = remember (Role, ActiveIndex, AnswerState) {
-        VisualState(role = Role, activeIndex = ActiveIndex, gameState = AnswerState)
+    val VisualState = remember(Role, ActiveIndex, AnswerState) {
+        VisualState(Role = Role, ActiveIndex = ActiveIndex, NumberState = AnswerState)
     }
     val TopGr = remember {
         Brush.verticalGradient(
@@ -202,16 +254,15 @@ fun NumberContainer(
         ValueShift(Items[safeIndex])
         runCatching {
             Haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            View.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+            View.playSoundEffect(SoundEffectConstants.CLICK)
         }
     }
     Box(
         modifier = Modifier
             .wrapContentSize(),
         contentAlignment = Alignment.Center,
-
-    ){
-        if (BackgroundSlot != null){
+    ) {
+        if (BackgroundSlot != null) {
             BackgroundSlot(VisualState)
         } else {
             ActiveTheme.DrawBackground(
@@ -221,12 +272,12 @@ fun NumberContainer(
         }
         LazyColumn(
             state = State,
+            userScrollEnabled = IsScrollEnabled,
             modifier = Modifier
                 .height(100.dp)
                 .width(Width)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
-                    drawContent()
                     drawContent()
                     drawRect(brush = TopGr, blendMode = BlendMode.DstIn)
                     drawRect(brush = BotGr, blendMode = BlendMode.DstIn)
