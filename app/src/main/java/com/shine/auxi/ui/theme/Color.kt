@@ -13,12 +13,18 @@ val PrimaryContainer : Color
 val BackgroundColor : Color
     @Composable
     get() = MaterialTheme.colorScheme.background
-val OnBackgroundColor : Color
+val Primary : Color
     @Composable
     get() = MaterialTheme.colorScheme.primary
-val SecondaryContainer: Color
+val SecCont: Color
     @Composable
     get() = MaterialTheme.colorScheme.secondaryContainer
+val Secondary: Color
+    @Composable
+    get() = MaterialTheme.colorScheme.secondary
+val Tertiary: Color
+    @Composable
+    get() = MaterialTheme.colorScheme.tertiary
 val JustWrong = Color(0xFFFF7171)
 val Correct = Color(0xFF81BE81)
 val PerchColor = Color(0xFFFCCAB0)

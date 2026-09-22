@@ -1,5 +1,4 @@
 package com.shine.auxi
-
 import android.view.SoundEffectConstants
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -43,9 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.JustWrong
 import com.shine.auxi.ui.theme.TextColor
-import kotlin.math.roundToInt
 class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
@@ -56,33 +53,6 @@ class MathBlockState(
     var Y by mutableStateOf(iY)
     var OP by mutableStateOf(iOP)
     var Ans by mutableStateOf(iAns)
-    fun isCoerced(): Int {
-        val V1 = X.Value.toFloatOrNull() ?: return -1
-        val V2 = Y.Value.toFloatOrNull() ?: return -1
-        val Op = OP.Value
-
-        if ((Op == "/" || Op == "÷") && V2 == 0f) {
-            return AnswerLibrary.indexOfFirst { it.Display == "?" }
-        }
-        val ActualValue = when (Op) {
-            "+" -> V1 + V2
-            "-" -> V1 - V2
-            "*", "×" -> V1 * V2
-            "/", "÷" -> (V1 / V2 * 100f).roundToInt() / 100f
-            else -> null
-        } ?: return -1
-
-        val TargetDisplay = if (ActualValue % 1f == 0f) {
-            ActualValue.toInt().toString()
-        } else {
-            ActualValue.toString()
-        }
-        val MatchedAnswer = AnswerLibrary.find { it.Display == TargetDisplay || it.Value == ActualValue.toString() }
-        if (MatchedAnswer != null) {
-            Ans = MatchedAnswer
-        }
-        return AnswerLibrary.indexOfFirst { it.Display == TargetDisplay }
-    }
     fun Evaluate(isAutomaticEnabled: Boolean): Anstate {
         return if (isAutomaticEnabled){
             Anstate.Evaluate(
@@ -95,15 +65,25 @@ class MathBlockState(
             Anstate.INVALID
         }
     }
+    companion object{
+        fun Generate(
+            Config: ProblemGenerationConfig = ProblemGenerationConfig(),
+            History: AssessmentHistory? = null
+        ): MathBlockState {
+            val seed = ProblemGenerator.GenerateProblem(Config = Config, History = History)
+            return MathBlockState(
+                iX = seed.XItem,
+                iY = seed.YItem,
+                iOP = seed.OPItem,
+                iAns = seed.AnsItem
+            )
+        }
+    }
 }
 @Composable
 fun EquationBlock(
     BlockState: MathBlockState = remember { MathBlockState() },
     Theme: AuxiTheme = MaterialDesign,
-    XOverride : MathItemSource? = null,
-    YOverride : MathItemSource? = null,
-    OPOverride : MathItemSource? = null,
-    AnsOverride : MathItemSource? = null,
     HasCoercionEnabled: Boolean = true,
     IsAutoEvalEnabled: Boolean = true,
     XScrolling : Boolean = true,
@@ -111,43 +91,34 @@ fun EquationBlock(
     OPScrolling : Boolean = true,
     AnsScrolling : Boolean = true
     ) {
-    val XListState = rememberLazyListState()
-    val YListState = rememberLazyListState()
-    val AnswerListState = rememberLazyListState()
-    val OPListState = rememberLazyListState()
-
-    LaunchedEffect(
-        XOverride,
-        YOverride,
-        OPOverride,
-        AnsOverride
-    ) {
-        XOverride?.let { BlockState.X = it }
-        YOverride?.let { BlockState.Y = it }
-        OPOverride?.let { BlockState.OP = it }
-        AnsOverride?.let { BlockState.Ans = it }
+    val InitX = remember(BlockState) {
+        NumberList.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
     }
+    val InitY = remember(BlockState) {
+        NumberList.indexOfFirst { it.Value == BlockState.Y.Value }.coerceAtLeast(0)
+    }
+    val InitOp = remember(BlockState) {
+        OperationList.indexOfFirst { it.Value == BlockState.OP.Value }.coerceAtLeast(0)
+    }
+    val InitAns = remember(BlockState) {
+        AnswerLibrary.indexOfFirst { it.Value == BlockState.Ans.Value }.coerceAtLeast(0)
+    }
+    val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
+    val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
+    val AnswerListState = rememberLazyListState(initialFirstVisibleItemIndex = InitAns)
+    val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
+
     LaunchedEffect(BlockState.X, BlockState.Y, BlockState.OP, HasCoercionEnabled) {
         if (!HasCoercionEnabled) return@LaunchedEffect
-        val TargetIndex = BlockState.isCoerced()
+        val TargetIndex = MathEngine.CoerceIndex(
+            XVal = BlockState.X.Value,
+            YVal = BlockState.Y.Value,
+            OpVal = BlockState.OP.Value
+        )
         if (TargetIndex != -1) {
             AnswerListState.animateScrollToItem(TargetIndex)
             BlockState.Ans = AnswerLibrary[TargetIndex]
         }
-    }
-    LaunchedEffect(BlockState.X, BlockState.Y, BlockState.OP) {
-        val xIndex = NumberList.indexOfFirst { it.Value == BlockState.X.Value }
-        if (xIndex != -1 && XListState.firstVisibleItemIndex != xIndex) XListState.scrollToItem(
-            xIndex
-        )
-        val yIndex = NumberList.indexOfFirst { it.Value == BlockState.Y.Value }
-        if (yIndex != -1 && YListState.firstVisibleItemIndex != yIndex) YListState.scrollToItem(
-            yIndex
-        )
-        val opIndex = OperationList.indexOfFirst { it.Value == BlockState.OP.Value }
-        if (opIndex != -1 && OPListState.firstVisibleItemIndex != opIndex) OPListState.scrollToItem(
-            opIndex
-        )
     }
     val CurrentState =
         remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
@@ -155,7 +126,7 @@ fun EquationBlock(
         }
     Box(
         modifier = Modifier
-            .requiredSize(width = 350.dp, height = 130.dp),
+            .requiredSize(width = 330.dp, height = 110.dp),
         contentAlignment = Alignment.Center
     ) {
         BlockBackground(
@@ -170,7 +141,7 @@ fun EquationBlock(
         ) {
             NumberContainer(
                 NumberList,
-                BlockRole.NUMBER,
+                if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
@@ -178,7 +149,7 @@ fun EquationBlock(
             )
             NumberContainer(
                 OperationList,
-                BlockRole.OPERATION,
+                BlockRole.OPLOCKED,
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
@@ -186,7 +157,7 @@ fun EquationBlock(
             )
             NumberContainer(
                 NumberList,
-                BlockRole.NUMBER,
+                if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
@@ -207,7 +178,7 @@ fun EquationBlock(
             }
             NumberContainer(
                 AnswerLibrary,
-                BlockRole.ANSWER,
+                if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
                 CurrentState,
                 Theme,
                 State = AnswerListState,
@@ -223,7 +194,7 @@ fun NumberContainer(
     Role: BlockRole = BlockRole.NUMBER,
     AnswerState: Anstate = Anstate.INVALID,
     ActiveTheme: AuxiTheme = MaterialDesign,
-    Width: Dp = if (Role == BlockRole.OPERATION) 50.dp else 90.dp,
+    Width: Dp = if (Role == BlockRole.OPERATION || Role == BlockRole.OPLOCKED) 50.dp else 85.dp,
     State: LazyListState = rememberLazyListState(),
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
@@ -292,9 +263,9 @@ fun NumberContainer(
                 ) {
                     Text(
                         text = Items[index].Display,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontSize = 30.sp,
-                        color = if (Items[index].Display == "?") JustWrong else BackgroundColor,
+                        color = Items[index].TextColor ?: BackgroundColor,
                     )
                 }
             }
