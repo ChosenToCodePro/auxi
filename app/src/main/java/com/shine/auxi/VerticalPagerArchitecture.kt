@@ -4,18 +4,21 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,36 +31,65 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.shine.auxi.screens.AddAssesment
-import com.shine.auxi.screens.GridPuzzleScreenPreview
-import com.shine.auxi.screens.TestScreen
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
+import kotlin.time.Duration.Companion.milliseconds
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScreen() {
-    val screens = remember {
-        listOf<@Composable () -> Unit>(
-            { AddAssesment() },
-            { TestScreen() },
-            { GridPuzzleScreenPreview() }
-        ).shuffled()
+    val gachaManager = remember { GachaManager() }
+    var isRefreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val movableDeck = remember(gachaManager.activeDeck) {
+        gachaManager.activeDeck.map { profile ->
+            movableContentOf {
+                profile.Content { earnedPoints ->
+                    gachaManager.addPoints(earnedPoints)
+                }
+            }
+        }
     }
-
-    ExpandingVerticalPager(pageCount = Int.MAX_VALUE) { pageIndex ->
-        screens[pageIndex % screens.size]()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = {
+            scope.launch {
+                isRefreshing = true
+                gachaManager.executePull()
+                delay(1200.milliseconds)
+                isRefreshing = false
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        ExpandingVerticalPager(
+            deck = gachaManager.activeDeck,
+            pageCount = gachaManager.activeDeck.size,
+            onRefresh = {
+                gachaManager.executePull()
+            }
+        ) { pageIndex ->
+            val content = movableDeck.getOrNull(pageIndex % movableDeck.size)
+            content?.invoke()
+        }
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpandingVerticalPager(
     modifier: Modifier = Modifier,
+    deck: List<PagesProfiles> = emptyList(),
     pageCount: Int = 10,
+    onRefresh: suspend () -> Unit,
     pageContent: @Composable (pageIndex: Int) -> Unit
 ) {
     var currentPage by remember { mutableIntStateOf(0) }
@@ -70,53 +102,86 @@ fun ExpandingVerticalPager(
     val scope = rememberCoroutineScope()
 
     val threshold = containerSize.height * 0.2f
+    val flingVelocityThreshold = 1000f
     val dragProgress = if (threshold > 0f) (-dragY.value / threshold).coerceIn(0f, 1f) else 0f
     val hasNextPage = currentPage < pageCount - 1
 
+    val pullToRefreshState = rememberPullToRefreshState()
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    var animCompletionDeferred by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundColor)
             .onSizeChanged { containerSize = it }
-            .draggable(
-                enabled = !isExpanding && hasNextPage,
-                orientation = Orientation.Vertical,
-                state = rememberDraggableState { delta ->
-                    if (delta < 0 || dragY.value < 0) {
-                        scope.launch {
-                            dragY.snapTo((dragY.value + delta).coerceAtMost(0f))
-                        }
-                    }
-                },
-                onDragStopped = { velocity ->
-                    val isFlingUp = velocity < -1000f
-                    val isPastThreshold = -dragY.value >= threshold
+            .pointerInput(isExpanding, hasNextPage, containerSize, isRefreshing) {
+                if (isExpanding || containerSize.height == 0) return@pointerInput
+                val velocityTracker = VelocityTracker()
 
-                    if ((isPastThreshold || isFlingUp) && hasNextPage) {
-                        isExpanding = true
-                        scope.launch {
-                            expansionProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 800, easing = interpolation)
-                            )
-                            currentPage++
-                            expansionProgress.snapTo(0f)
-                            dragY.snapTo(0f)
-                            isExpanding = false
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        val velocity = velocityTracker.calculateVelocity().y
+                        if (dragY.value < 0f) {
+                            val isPastThreshold = -dragY.value >= threshold
+                            val isFlingUp = velocity < -flingVelocityThreshold
+                            if ((isPastThreshold || isFlingUp) && hasNextPage) {
+                                isExpanding = true
+                                scope.launch {
+                                    expansionProgress.animateTo(1f, tween(500, easing = interpolation))
+                                    currentPage++
+                                    expansionProgress.snapTo(0f)
+                                    dragY.snapTo(0f)
+                                    isExpanding = false
+                                }
+                            } else {
+                                scope.launch {
+                                    dragY.animateTo(0f, tween(700, easing = interpolation))
+                                }
+                            }
                         }
-                    } else {
-                        scope.launch {
-                            dragY.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(durationMillis = 700, easing = interpolation)
-                            )
+                        // DOWNWARD DRAG RELEASE (Trigger Refresh)
+                        else if (pullToRefreshState.distanceFraction > 0f) {
+                            if (pullToRefreshState.distanceFraction >= 1f && !isRefreshing) {
+                                scope.launch {
+                                    isRefreshing = true
+                                    pullToRefreshState.animateToThreshold()
+                                    onRefresh()
+                                    val deferred = CompletableDeferred<Unit>()
+                                    animCompletionDeferred = deferred
+                                    deferred.await()
+                                    isRefreshing = false
+                                    pullToRefreshState.animateToHidden()
+                                }
+                            } else {
+                                scope.launch {
+                                    pullToRefreshState.animateToHidden()
+                                }
+                            }
+                        }
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        if ((dragAmount < 0f || dragY.value < 0f) && hasNextPage && pullToRefreshState.distanceFraction == 0f) {
+                            change.consume()
+                            scope.launch {
+                                val newDragY = (dragY.value + dragAmount).coerceAtMost(0f)
+                                dragY.snapTo(newDragY)
+                            }
+                        } else if ((dragAmount > 0f || pullToRefreshState.distanceFraction > 0f) && dragY.value == 0f && !isRefreshing) {
+                            change.consume()
+                            scope.launch {
+                                val dragDeltaFraction = dragAmount / (containerSize.height * 0.25f)
+                                val newFraction = (pullToRefreshState.distanceFraction + dragDeltaFraction).coerceIn(0f, 1.5f)
+                                pullToRefreshState.snapTo(newFraction)
+                            }
                         }
                     }
-                }
-            ),
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        key(currentPage) {
             pageContent(currentPage)
         }
         if ((dragY.value < 0f || isExpanding) && hasNextPage) {
@@ -131,9 +196,10 @@ fun ExpandingVerticalPager(
             val currentHeightPx = minSquarePx + (totalHeight - minSquarePx) * expansion
             val currentCornerRadiusPx = with(density) { (100 * (1f - expansion)).dp.toPx() }
 
-            val startY = totalHeight / 2f
-            val levitationProgress = (dragProgress / 0.4f).coerceIn(0f, 1f)
+            val levitationProgress = (dragProgress / 0.6f).coerceIn(0f, 1f)
+            val startY = (totalHeight + currentHeightPx) / 2f
             val currentOffsetY = if (isExpanding) 0f else startY * (1f - levitationProgress)
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -144,7 +210,12 @@ fun ExpandingVerticalPager(
                             val top = ((size.height - currentHeightPx) / 2f) + currentOffsetY
                             addRoundRect(
                                 RoundRect(
-                                    rect = Rect(left, top, left + currentWidthPx, top + currentHeightPx),
+                                    rect = Rect(
+                                        left,
+                                        top,
+                                        left + currentWidthPx,
+                                        top + currentHeightPx
+                                    ),
                                     cornerRadius = CornerRadius(currentCornerRadiusPx)
                                 )
                             )
@@ -155,12 +226,14 @@ fun ExpandingVerticalPager(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val innerScale = 1.30f - (expansion * 0.30f)
+                            val innerScale = 1.20f - (expansion * 0.20f)
                             scaleX = innerScale
                             scaleY = innerScale
                         }
                 ) {
-                    pageContent(currentPage + 1)
+                    key(currentPage + 1) {
+                        pageContent(currentPage + 1)
+                    }
                 }
             }
 
@@ -175,13 +248,13 @@ fun ExpandingVerticalPager(
                             width = with(density) { currentWidthPx.toDp() },
                             height = with(density) { currentHeightPx.toDp() }
                         )
-                        .clip(RoundedCornerShape(with(density) { (24 * (1f - expansion)).dp }))
+                        .clip(RoundedCornerShape((24 * (1f - expansion)).dp))
                         .background(SecCont),
                     contentAlignment = Alignment.Center
                 ) {
                     if (expansion < 0.5f) {
                         Text(
-                            text = "Next",
+                            text = "Skip Page",
                             style = MaterialTheme.typography.titleMedium,
                             color = TextColor,
                             modifier = Modifier.graphicsLayer {
@@ -190,6 +263,28 @@ fun ExpandingVerticalPager(
                         )
                     }
                 }
+            }
+        }
+        val pullFraction = pullToRefreshState.distanceFraction
+        if (pullFraction > 0f || isRefreshing) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = (pullFraction * 120.dp.toPx()).coerceAtMost(160.dp.toPx())
+                        scaleX = pullFraction.coerceIn(0.2f, 1f)
+                        scaleY = pullFraction.coerceIn(0.2f, 1f)
+                        alpha = pullFraction.coerceIn(0f, 1f)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                LoadIndicator(
+                    deck = deck,
+                    modifier = Modifier.size(64.dp),
+                    onAnimationComplete = {
+                        animCompletionDeferred?.complete(Unit)
+                    }
+                )
             }
         }
     }

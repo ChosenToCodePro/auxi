@@ -1,10 +1,39 @@
 package com.shine.auxi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Interpolatable.Companion.lerp
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.circle
+import androidx.graphics.shapes.pill
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
+import com.shine.auxi.screens.AddAssesment
+import com.shine.auxi.screens.GridPuzzleScreenPreview
 import com.shine.auxi.ui.theme.JustWrong
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/* MATHEMATICAL CONFIGURATIONS */
 object MathEngine{
     fun IsTrivial(v1: Float, op: String, v2: Float): Boolean {
         return when (op) {
@@ -75,6 +104,140 @@ data class VisualState(
     val NumberState: Anstate = Anstate.INVALID,
     val Spinning: Boolean = false
 )
+data class MathItemSource(
+    val Display : String,
+    val Value  : String,
+    val TextColor : Color? = null
+)
+val NumberList = (0..10).map {
+    MathItemSource(
+        Display = it.toString(),
+        Value = it.toString()
+    )
+}
+val OperationList = listOf(
+    MathItemSource(
+        Display = "+",
+        Value = "+"
+    ),
+    MathItemSource(
+        Display = "-",
+        Value = "-"
+    ),
+    MathItemSource(
+        Display = "×",
+        Value = "*"
+    ),
+    MathItemSource(
+        Display = "÷",
+        Value = "/"
+    ),
+)
+val AnswerLibrary: List<MathItemSource> by lazy {
+    val MErr = MathItemSource (Display = "?", Value = "?", TextColor = JustWrong)
+    val Results = mutableSetOf<Float>()
+    for (x in 0..10) {
+        for (y in 0..10) {
+            Results.add((x + y).toFloat())
+            Results.add((x - y).toFloat())
+            Results.add((x * y).toFloat())
+            if (y != 0) {
+                val RawDiv = x.toFloat() / y.toFloat()
+                val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
+                Results.add(RoundedDiv)
+            }
+        }
+    }
+    val GenList = Results.sorted().map { Value ->
+        val DisplayText = if (Value % 1f == 0f) {
+            Value.toInt().toString()
+        } else {
+            Value.toString()
+        }
+        MathItemSource(
+            Display = DisplayText,
+            Value = Value.toString()
+        )
+    }
+    listOf(MErr) + GenList
+}
+val AnswerLookupMap: Map<String, Int> by lazy {
+    AnswerLibrary.mapIndexed { index, item -> item.Display to index }.toMap()
+}
+@Composable
+fun LoadIndicator(
+    deck: List<PagesProfiles>,
+    modifier: Modifier = Modifier,
+    onAnimationComplete: (() -> Unit)? = null
+) {
+    val defaultCircle = remember { RoundedPolygon.circle() }
+    val customEasing = remember { CubicBezierEasing(0.20f, 0.5f, 0f, 1f) }
+
+    val shapes = remember(deck) {
+        if (deck.isEmpty()) listOf(defaultCircle) else deck.map { it.displayShape }
+    }
+    val colors = remember(deck) {
+        if (deck.isEmpty()) listOf(Color.Gray) else deck.map { it.rarity.color }
+    }
+
+    var currentIndex by remember { mutableIntStateOf(0) }
+    val stepAnimatable = remember { Animatable(0f) }
+
+    LaunchedEffect(deck) {
+        if (shapes.size > 1) {
+            for (i in 0 until shapes.size - 1) {
+                currentIndex = i
+                stepAnimatable.snapTo(0f)
+                stepAnimatable.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 450)
+                )
+            }
+            onAnimationComplete?.invoke()
+        }
+    }
+
+    val currentShape = if (currentIndex == 0 && stepAnimatable.value == 0f) defaultCircle else shapes[currentIndex]
+    val nextShape = shapes[(currentIndex + 1).coerceAtMost(shapes.size - 1)]
+
+    val activeMorph = remember(currentShape, nextShape) { Morph(currentShape, nextShape) }
+    val easedProgress = customEasing.transform(stepAnimatable.value)
+
+    val currentColor = colors[currentIndex]
+    val nextColor = colors[(currentIndex + 1).coerceAtMost(colors.size - 1)]
+    val animatedColor = lerp(currentColor, nextColor, easedProgress)
+
+    Box(
+        modifier = modifier
+            .size(100.dp)
+            .graphicsLayer {
+                rotationZ = easedProgress * 180f
+                clip = false
+            }
+            .drawWithCache {
+                val path = activeMorph.toPath(progress = easedProgress).asComposePath()
+                val bounds = path.getBounds()
+
+                val scaleX = size.width / bounds.width
+                val scaleY = size.height / bounds.height
+                val scale = minOf(scaleX, scaleY)
+
+                val translateX = (size.width - bounds.width * scale) / 2f - bounds.left * scale
+                val translateY = (size.height - bounds.height * scale) / 2f - bounds.top * scale
+
+                val matrix = Matrix().apply {
+                    translate(x = translateX, y = translateY)
+                    scale(x = scale, y = scale)
+                }
+                path.transform(matrix)
+
+                onDrawBehind {
+                    drawPath(path = path, color = animatedColor as Color)
+                }
+            }
+    )
+}
+
 interface AuxiTheme {
     val Name: String
     @Composable
@@ -83,6 +246,65 @@ interface AuxiTheme {
         modifier: Modifier
     )
 }
+val GACHA_SHAPE_POOL = listOf(
+    RoundedPolygon.star(numVerticesPerRadius = 4, innerRadius = 0.5f, rounding = CornerRounding(0.1f)),
+    RoundedPolygon.pill(),
+    RoundedPolygon.star(numVerticesPerRadius = 8, innerRadius = 0.5f, rounding = CornerRounding(0.03f)),
+    RoundedPolygon(numVertices = 4, rounding = CornerRounding(0.1f)),
+    RoundedPolygon.star(numVerticesPerRadius = 5, innerRadius = 0.3f, rounding = CornerRounding(0.03f)),
+    RoundedPolygon(numVertices = 3, rounding = CornerRounding(0.4f)),
+    RoundedPolygon.star(numVerticesPerRadius = 4, innerRadius = 0.5f, rounding = CornerRounding(0.1f)),
+    RoundedPolygon(numVertices = 6, rounding = CornerRounding(0.05f), radius = 0.3f),
+    RoundedPolygon.pill(),
+    RoundedPolygon.circle()
+)
+sealed class PagesProfiles(
+    val rarity: ScreenRarity,
+    open val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+) {
+    @Composable
+    abstract fun Content(onEarnPoints: (Float) -> Unit)
+    data class AdditionAssessment(
+        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+    ) : PagesProfiles(ScreenRarity.COMMON, displayShape) {
+        @Composable
+        override fun Content(onEarnPoints: (Float) -> Unit) {
+            AddAssesment(OnAssessmentCompleted = { score, _ -> onEarnPoints(score) })
+        }
+    }
+    data class SubtractionAssessment(
+        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+    ) : PagesProfiles(ScreenRarity.RARE, displayShape) {
+        @Composable
+        override fun Content(onEarnPoints: (Float) -> Unit) {
+            // SubtractionAssesment(OnAssessmentCompleted = { score, _ -> onEarnPoints(score) })
+        }
+    }
+
+    // 3. Grid Puzzle
+    data class GridPuzzle(
+        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+    ) : PagesProfiles(ScreenRarity.EPIC, displayShape) {
+        @Composable
+        override fun Content(onEarnPoints: (Float) -> Unit) {
+            GridPuzzleScreenPreview()
+        }
+    }
+    companion object {
+        val COMMON_POOL: List<() -> PagesProfiles> = listOf { AdditionAssessment() }
+        val RARE_POOL: List<() -> PagesProfiles> = listOf { SubtractionAssessment() }
+        val EPIC_POOL: List<() -> PagesProfiles> = listOf { GridPuzzle() }
+    }
+}
+enum class ScreenRarity { COMMON, RARE, EPIC }
+val ScreenRarity.color: Color
+    get() = when (this) {
+        ScreenRarity.COMMON -> Color(0xFF81D4FA)
+        ScreenRarity.RARE -> Color(0xFFB388FF)
+        ScreenRarity.EPIC -> Color(0xFFFFD54F) 
+    }
+
+/* SCREEN LOGIC SENTINELS */
 class AssessmentHistory{
     private val UsedCombinations = mutableSetOf<String>()
     fun AlreadyUsed(XValue: String, OPValue: String, YValue: String): Boolean {
@@ -159,63 +381,77 @@ object ProblemGenerator {
         )
     }
 }
-data class MathItemSource(
-    val Display : String,
-    val Value  : String,
-    val TextColor : Color? = null
-    )
-val NumberList = (0..10).map {
-    MathItemSource(
-        Display = it.toString(),
-        Value = it.toString()
-    )
-}
-val OperationList = listOf(
-    MathItemSource(
-        Display = "+",
-        Value = "+"
-    ),
-    MathItemSource(
-        Display = "-",
-        Value = "-"
-    ),
-    MathItemSource(
-        Display = "×",
-        Value = "*"
-    ),
-    MathItemSource(
-        Display = "÷",
-        Value = "/"
-    ),
-)
-val AnswerLibrary: List<MathItemSource> by lazy {
-    val MErr = MathItemSource (Display = "?", Value = "?", TextColor = JustWrong)
-    val Results = mutableSetOf<Float>()
-    for (x in 0..10) {
-        for (y in 0..10) {
-            Results.add((x + y).toFloat())
-            Results.add((x - y).toFloat())
-            Results.add((x * y).toFloat())
-            if (y != 0) {
-                val RawDiv = x.toFloat() / y.toFloat()
-                val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
-                Results.add(RoundedDiv)
+class GachaManager {
+    var totalPoints by mutableFloatStateOf(0f)
+        private set
+    var totalPulls by mutableIntStateOf(0)
+        private set
+
+    var rarePityCounter by mutableIntStateOf(0)
+        private set
+    var epicPityCounter by mutableIntStateOf(0)
+        private set
+
+    var activeDeck by mutableStateOf(generateInitialDeck())
+        private set
+
+    val availablePulls: Int
+        get() = (totalPoints / 50f).toInt()
+
+    fun addPoints(amount: Float) {
+        totalPoints += amount
+    }
+
+    val currentRareRate: Float
+        get() {
+            if (totalPoints <= 0f) return 0f
+            val baseRate = 0.08f
+            val bonusRate = (totalPoints / 500f) * 0.02f
+            return (baseRate + bonusRate).coerceAtMost(0.30f)
+        }
+
+    val currentEpicRate: Float
+        get() {
+            if (totalPoints <= 0f) return 0f
+            val baseRate = 0.01f
+            val bonusRate = (totalPoints / 1000f) * 0.01f
+            return (baseRate + bonusRate).coerceAtMost(0.10f)
+        }
+
+    fun executePull(): Boolean {
+        val pullsToUse = availablePulls
+        if (pullsToUse > 0) {
+            totalPoints -= (pullsToUse * 50f)
+            totalPulls += pullsToUse
+        }
+        activeDeck = List(10) { drawSingleScreen() }
+        return true
+    }
+    private fun drawSingleScreen(): PagesProfiles {
+        val roll = (1..10000).random() / 10000f
+
+        val isEpicHardPity = epicPityCounter >= 49
+        val isRareHardPity = rarePityCounter >= 9
+        val pageFactory = when {
+            isEpicHardPity || roll <= currentEpicRate -> {
+                epicPityCounter = 0
+                rarePityCounter++
+                PagesProfiles.EPIC_POOL.random()
+            }
+            isRareHardPity || roll <= (currentEpicRate + currentRareRate) -> {
+                rarePityCounter = 0
+                epicPityCounter++
+                PagesProfiles.RARE_POOL.random()
+            }
+            else -> {
+                rarePityCounter++
+                epicPityCounter++
+                PagesProfiles.COMMON_POOL.random()
             }
         }
+        return pageFactory()
     }
-    val GenList = Results.sorted().map { Value ->
-        val DisplayText = if (Value % 1f == 0f) {
-            Value.toInt().toString()
-        } else {
-            Value.toString()
-        }
-        MathItemSource(
-            Display = DisplayText,
-            Value = Value.toString()
-        )
+    private fun generateInitialDeck(): List<PagesProfiles> {
+        return List(10) { PagesProfiles.COMMON_POOL.random()() }
     }
-    listOf(MErr) + GenList
-}
-val AnswerLookupMap: Map<String, Int> by lazy {
-    AnswerLibrary.mapIndexed { index, item -> item.Display to index }.toMap()
 }

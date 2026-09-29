@@ -36,6 +36,8 @@ android {
 }
 dependencies {
     implementation(libs.androidx.compose.animation)
+    implementation(libs.androidx.compose.remote.creation.core)
+    implementation(libs.androidx.compose.ui.geometry)
     implementation(libs.androidx.compose.ui.text.google.fonts)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -49,6 +51,8 @@ dependencies {
     implementation(libs.androidx.foundation)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.ui)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

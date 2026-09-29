@@ -32,14 +32,12 @@ import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor
 
 enum class ColorType { RED, BLUE, GREEN, YELLOW }
-
 fun ColorType.toComposeColor(): Color = when (this) {
     ColorType.RED -> Color(0xFFE53935)
     ColorType.BLUE -> Color(0xFF1E88E5)
     ColorType.GREEN -> Color(0xFF43A047)
     ColorType.YELLOW -> Color(0xFFFDD835)
 }
-
 data class Point(val row: Int, val col: Int)
 data class Cell(
     val color: ColorType,
@@ -56,14 +54,12 @@ class GridEngine(
 ) {
     var board: Array<Array<Cell>> = initialBoard
         private set
-
     fun playTurn(startRow: Int, startCol: Int, newColor: ColorType): Boolean {
         val startCell = board.getOrNull(startRow)?.getOrNull(startCol) ?: return false
 
         if (startCell.isBlocked || startCell.color == newColor || turnsLeft <= 0) {
             return false
         }
-
         floodFill(startRow, startCol, startCell.color, newColor)
         turnsLeft--
         return true
@@ -130,7 +126,7 @@ fun GridPuzzleScreenPreview() {
     val rows = 5
     val cols = 5
     val maxTurns = 10
-    val targetColor = ColorType.RED
+    val targetColor = ColorType.BLUE
 
     var engine by remember {
         mutableStateOf(
@@ -190,8 +186,8 @@ fun GridPuzzleScreenPreview() {
         }
         Column(
             modifier = Modifier
-                .border(2.dp, targetColor.toComposeColor(), RoundedCornerShape(8.dp))
-                .padding(8.dp)
+                .border(7.dp, targetColor.toComposeColor(), RoundedCornerShape(8.dp))
+                .padding(15.dp)
         ) {
             for (r in 0 until rows) {
                 Row {

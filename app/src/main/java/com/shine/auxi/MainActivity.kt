@@ -7,7 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
-import com.shine.auxi.screens.AddAssesment
 import com.shine.auxi.ui.theme.AuxiTheme
 
 class MainActivity : ComponentActivity() {
@@ -21,25 +20,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-@Preview(
-    name = "Light Mode",
-    uiMode = Configuration.UI_MODE_NIGHT_YES,
-    showBackground = false
-)
-@Composable
-fun BlockPreview(){
-    AuxiTheme{
-        MainAppScreen()
-    }
-}
+//@Preview(
+//    name = "Light Mode",
+//    uiMode = Configuration.UI_MODE_NIGHT_YES,
+//    showBackground = false
+//)
+//@Composable
+//fun BlockPreview(){
+//    AuxiTheme{
+//        ShapeMorphingScreen()
+//    }
+//}
 @Preview(
     name = "Dark Mode",
-    uiMode = Configuration.UI_MODE_NIGHT_NO,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
     showBackground = false
 )
 @Composable
 fun GreetingPreview() {
     AuxiTheme {
-        AddAssesment()
+        MainAppScreen()
     }
 }

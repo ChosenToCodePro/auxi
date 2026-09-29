@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -87,7 +89,7 @@ class AssesmentState(
     }
 }
 @Composable
-fun RememberState(
+fun rememberState(
     PageCount: Int,
     EventDelay: Long = 3000L
 ): AssesmentState {
@@ -109,11 +111,11 @@ fun AddAssesment(
     IsHorizontalScrollEnabled: Boolean = false,
     OnAssessmentCompleted: (score: Float, maxPossibleScore: Float) -> Unit = { _, _ -> }
 ) {
-    val AssesmentPager = RememberState(PageCount = PageCount)
+    val AssesmentPager = rememberState(PageCount = PageCount)
     val History = remember { AssessmentHistory() }
     val BC = BackgroundColor
     val Interpolation = CubicBezierEasing(0.12f, 0.9f, 0f, 1f)
-    val PageStates = remember(PageCount, BlocksPerPage) {
+    val PageStates = remember {
         List(PageCount) {
             List(BlocksPerPage) {
                 MathBlockState.Generate(
@@ -177,6 +179,7 @@ fun AddAssesment(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(RoundedCornerShape(100.dp))
                     .drawWithContent {
                         val holeWidth = size.width * FrameProgress
                         val holeHeight = size.height * FrameProgress
@@ -202,7 +205,7 @@ fun AddAssesment(
                 if (TextProgress > 0f) {
                     Text(
                         text = "Complete!",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                         color = TextColor,
                         modifier = Modifier
                             .padding(16.dp)
