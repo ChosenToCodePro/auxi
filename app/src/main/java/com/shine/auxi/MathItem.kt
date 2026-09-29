@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +50,11 @@ class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
     iOP : MathItemSource = OperationList[0],
-    iAns : MathItemSource = AnswerLibrary.firstOrNull { it.Display == "0" } ?: AnswerLibrary[0]
+    iAns : MathItemSource = run {
+        val OpIdx = MathEngine.CoerceHorizontalIndex(iOP.Value).coerceAtLeast(0)
+        val TargetLib = OperationLibraries[OpIdx]
+        TargetLib.firstOrNull { it.Display == "0" } ?: TargetLib[0]
+    }
 ){
     var X by mutableStateOf(iX)
     var Y by mutableStateOf(iY)
@@ -67,7 +74,7 @@ class MathBlockState(
     }
     companion object{
         fun Generate(
-            Config: ProblemGenerationConfig = ProblemGenerationConfig(),
+            Config: ProbGenConf = ProbGenConf(),
             History: AssessmentHistory? = null
         ): MathBlockState {
             val seed = ProblemGenerator.GenerateProblem(Config = Config, History = History)
@@ -80,17 +87,18 @@ class MathBlockState(
         }
     }
 }
+
 @Composable
 fun EquationBlock(
     BlockState: MathBlockState = remember { MathBlockState() },
     Theme: AuxiTheme = MaterialDesign,
     HasCoercionEnabled: Boolean = true,
     IsAutoEvalEnabled: Boolean = true,
-    XScrolling : Boolean = true,
-    YScrolling : Boolean = true,
-    OPScrolling : Boolean = true,
-    AnsScrolling : Boolean = true
-    ) {
+    XScrolling: Boolean = true,
+    YScrolling: Boolean = true,
+    OPScrolling: Boolean = true,
+    AnsScrolling: Boolean = true
+) {
     val InitX = remember(BlockState) {
         NumberList.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
     }
@@ -100,33 +108,59 @@ fun EquationBlock(
     val InitOp = remember(BlockState) {
         OperationList.indexOfFirst { it.Value == BlockState.OP.Value }.coerceAtLeast(0)
     }
-    val InitAns = remember(BlockState) {
-        AnswerLibrary.indexOfFirst { it.Value == BlockState.Ans.Value }.coerceAtLeast(0)
-    }
+
     val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
     val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
-    val AnswerListState = rememberLazyListState(initialFirstVisibleItemIndex = InitAns)
     val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
 
-    LaunchedEffect(BlockState.X, BlockState.Y, BlockState.OP, HasCoercionEnabled) {
+    val TargetOpIndex = remember(BlockState.OP) { MathEngine.CoerceHorizontalIndex(BlockState.OP.Value) }
+    val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { 4 }
+
+    val AnsListStates = List(4) { PageIdx ->
+        val InitAnsIdx = if (PageIdx == TargetOpIndex) {
+            OperationLookupMaps[PageIdx][BlockState.Ans.Display] ?: 0
+        } else 0
+        rememberLazyListState(initialFirstVisibleItemIndex = InitAnsIdx)
+    }
+
+    // 1. OPERATION OR VALUE CHANGED -> ANIMATE ANSWER PAGER & VERTICAL SCROLL
+    LaunchedEffect(BlockState.X.Value, BlockState.Y.Value, BlockState.OP.Value, HasCoercionEnabled) {
         if (!HasCoercionEnabled) return@LaunchedEffect
-        val TargetIndex = MathEngine.CoerceIndex(
+
+        val Position = MathEngine.CoercePosition(
             XVal = BlockState.X.Value,
-            YVal = BlockState.Y.Value,
-            OpVal = BlockState.OP.Value
+            OpVal = BlockState.OP.Value,
+            YVal = BlockState.Y.Value
         )
-        if (TargetIndex != -1) {
-            AnswerListState.animateScrollToItem(TargetIndex)
-            BlockState.Ans = AnswerLibrary[TargetIndex]
+
+        if (Position.HorizontalIndex != -1) {
+            if (AnsPagerState.currentPage != Position.HorizontalIndex) {
+                AnsPagerState.animateScrollToPage(Position.HorizontalIndex)
+            }
+            if (Position.VerticalIndex != -1) {
+                AnsListStates[Position.HorizontalIndex].animateScrollToItem(Position.VerticalIndex)
+                BlockState.Ans = OperationLibraries[Position.HorizontalIndex][Position.VerticalIndex]
+            }
         }
     }
-    val CurrentState =
-        remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
-            BlockState.Evaluate(IsAutoEvalEnabled)
+
+    // 2. ANSWER PAGER SWIPED -> SCROLL OPERATION WHEEL
+    LaunchedEffect(AnsPagerState.currentPage) {
+        if (AnsPagerState.currentPage in OperationList.indices) {
+            val TargetOp = OperationList[AnsPagerState.currentPage]
+            if (BlockState.OP != TargetOp) {
+                BlockState.OP = TargetOp
+                OPListState.animateScrollToItem(AnsPagerState.currentPage)
+            }
         }
+    }
+
+    val CurrentState = remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
+        BlockState.Evaluate(IsAutoEvalEnabled)
+    }
+
     Box(
-        modifier = Modifier
-            .requiredSize(width = 330.dp, height = 110.dp),
+        modifier = Modifier.requiredSize(width = 330.dp, height = 110.dp),
         contentAlignment = Alignment.Center
     ) {
         BlockBackground(
@@ -140,24 +174,24 @@ fun EquationBlock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             NumberContainer(
-                NumberList,
-                if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Items = NumberList,
+                Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
                 IsScrollEnabled = XScrolling
             )
             NumberContainer(
-                OperationList,
-                BlockRole.OPLOCKED,
+                Items = OperationList,
+                Role = BlockRole.OPLOCKED,
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
                 IsScrollEnabled = OPScrolling
             )
             NumberContainer(
-                NumberList,
-                if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Items = NumberList,
+                Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
@@ -177,11 +211,13 @@ fun EquationBlock(
                 )
             }
             NumberContainer(
-                AnswerLibrary,
-                if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
-                CurrentState,
-                Theme,
-                State = AnswerListState,
+                PagedItems = OperationLibraries,
+                PagedStates = AnsListStates,
+                PagerState = AnsPagerState,
+                IsHorizontalPaged = true,
+                Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
+                AnswerState = CurrentState,
+                ActiveTheme = Theme,
                 ValueShift = { BlockState.Ans = it },
                 IsScrollEnabled = AnsScrolling
             )
@@ -190,19 +226,72 @@ fun EquationBlock(
 }
 @Composable
 fun NumberContainer(
-    Items : List<MathItemSource>,
+    Items: List<MathItemSource> = emptyList(),
+    PagedItems: List<List<MathItemSource>> = emptyList(),
+    IsHorizontalPaged: Boolean = false,
     Role: BlockRole = BlockRole.NUMBER,
     AnswerState: Anstate = Anstate.INVALID,
     ActiveTheme: AuxiTheme = MaterialDesign,
     Width: Dp = if (Role == BlockRole.OPERATION || Role == BlockRole.OPLOCKED) 50.dp else 85.dp,
     State: LazyListState = rememberLazyListState(),
+    PagedStates: List<LazyListState> = emptyList(),
+    PagerState: PagerState = rememberPagerState { PagedItems.size },
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
+    IsScrollEnabled: Boolean = true
+) {
+    if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
+        HorizontalPager(
+            state = PagerState,
+            userScrollEnabled = IsScrollEnabled,
+            modifier = Modifier
+                .width(Width)
+                .height(100.dp)
+        ) { PageIndex ->
+            val TargetItems = PagedItems.getOrElse(PageIndex) { emptyList() }
+            val TargetState = PagedStates.getOrElse(PageIndex) { rememberLazyListState() }
+            SingleNumberColumn(
+                Items = TargetItems,
+                Role = Role,
+                AnswerState = AnswerState,
+                ActiveTheme = ActiveTheme,
+                Width = Width,
+                State = TargetState,
+                BackgroundSlot = BackgroundSlot,
+                ValueShift = ValueShift,
+                IsScrollEnabled = IsScrollEnabled
+            )
+        }
+    } else {
+        SingleNumberColumn(
+            Items = Items,
+            Role = Role,
+            AnswerState = AnswerState,
+            ActiveTheme = ActiveTheme,
+            Width = Width,
+            State = State,
+            BackgroundSlot = BackgroundSlot,
+            ValueShift = ValueShift,
+            IsScrollEnabled = IsScrollEnabled
+        )
+    }
+}
+@Composable
+private fun SingleNumberColumn(
+    Items: List<MathItemSource>,
+    Role: BlockRole,
+    AnswerState: Anstate,
+    ActiveTheme: AuxiTheme,
+    Width: Dp,
+    State: LazyListState,
+    BackgroundSlot: (@Composable (VisualState) -> Unit)?,
+    ValueShift: (MathItemSource) -> Unit,
     IsScrollEnabled: Boolean
-){
+) {
     val Haptic = LocalHapticFeedback.current
     val View = LocalView.current
     val ActiveIndex by remember { derivedStateOf { State.firstVisibleItemIndex } }
+
     val VisualState = remember(Role, ActiveIndex, AnswerState) {
         VisualState(Role = Role, ActiveIndex = ActiveIndex, NumberState = AnswerState)
     }
@@ -221,17 +310,18 @@ fun NumberContainer(
         )
     }
     LaunchedEffect(ActiveIndex) {
-        val safeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
-        ValueShift(Items[safeIndex])
-        runCatching {
-            Haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            View.playSoundEffect(SoundEffectConstants.CLICK)
+        if (Items.isNotEmpty()) {
+            val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
+            ValueShift(Items[SafeIndex])
+            runCatching {
+                Haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                View.playSoundEffect(SoundEffectConstants.CLICK)
+            }
         }
     }
     Box(
-        modifier = Modifier
-            .wrapContentSize(),
-        contentAlignment = Alignment.Center,
+        modifier = Modifier.wrapContentSize(),
+        contentAlignment = Alignment.Center
     ) {
         if (BackgroundSlot != null) {
             BackgroundSlot(VisualState)
@@ -256,16 +346,18 @@ fun NumberContainer(
             flingBehavior = rememberSnapFlingBehavior(lazyListState = State),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 25.dp)
         ) {
-            items(Items.size) { index ->
+            items(Items.size) { Index ->
                 Box(
-                    modifier = Modifier.height(50.dp).fillMaxWidth(),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = Items[index].Display,
+                        text = Items[Index].Display,
                         style = MaterialTheme.typography.bodyLarge,
                         fontSize = 30.sp,
-                        color = Items[index].TextColor ?: BackgroundColor,
+                        color = Items[Index].TextColor ?: BackgroundColor
                     )
                 }
             }

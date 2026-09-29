@@ -41,7 +41,7 @@ import com.shine.auxi.AssessmentHistory
 import com.shine.auxi.EquationBlock
 import com.shine.auxi.MathBlockState
 import com.shine.auxi.OperationList
-import com.shine.auxi.ProblemGenerationConfig
+import com.shine.auxi.ProbGenConf
 import com.shine.auxi.skins.MaterialDesign
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
@@ -119,7 +119,7 @@ fun AddAssesment(
         List(PageCount) {
             List(BlocksPerPage) {
                 MathBlockState.Generate(
-                    Config = ProblemGenerationConfig(
+                    Config = ProbGenConf(
                         RandomizeX = true,
                         RandomizeY = true,
                         RandomizeOP = false,

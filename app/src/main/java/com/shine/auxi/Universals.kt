@@ -34,30 +34,52 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /* MATHEMATICAL CONFIGURATIONS */
-object MathEngine{
-    fun IsTrivial(v1: Float, op: String, v2: Float): Boolean {
-        return when (op) {
-            "+", "-" -> v1 == 0f || v2 == 0f
-            "*", "×" -> v1 == 0f || v2 == 0f || v1 == 1f || v2 == 1f
-            "/", "÷" -> v1 == 0f || v2 == 1f || v1 == v2
+data class AnswerPosition(
+    val HorizontalIndex: Int,
+    val VerticalIndex: Int
+)
+object MathEngine {
+    fun IsTrivial(V1: Float, OpVal: String, V2: Float): Boolean {
+        return when (OpVal) {
+            "+", "-" -> V1 == 0f || V2 == 0f
+            "*", "×" -> V1 == 0f || V2 == 0f || V1 == 1f || V2 == 1f
+            "/", "÷" -> V1 == 0f || V2 == 1f || V1 == V2
             else -> false
         }
     }
-    fun Calculate(v1: Float, op: String, v2: Float): Float? {
-        if ((op == "/" || op == "÷") && v2 == 0f) return null
-        return when (op) {
-            "+" -> v1 + v2
-            "-" -> v1 - v2
-            "*", "×" -> v1 * v2
-            "/", "÷" -> (v1 / v2 * 100f).roundToInt() / 100f
+    fun Calculate(V1: Float, OpVal: String, V2: Float): Float? {
+        if ((OpVal == "/" || OpVal == "÷") && V2 == 0f) return null
+        return when (OpVal) {
+            "+" -> V1 + V2
+            "-" -> V1 - V2
+            "*", "×" -> V1 * V2
+            "/", "÷" -> (V1 / V2 * 100f).roundToInt() / 100f
             else -> null
         }
     }
-    fun CoerceIndex(XVal: String, OpVal: String, YVal: String): Int {
+    fun CoerceHorizontalIndex(OpVal: String): Int {
+        return when (OpVal) {
+            "+" -> 0
+            "-" -> 1
+            "*", "×" -> 2
+            "/", "÷" -> 3
+            else -> -1
+        }
+    }
+    fun CoerceVerticalIndex(
+        XVal: String,
+        OpVal: String,
+        YVal: String,
+        HorizIdx: Int = CoerceHorizontalIndex(OpVal)
+    ): Int {
+        if (HorizIdx == -1) return -1
         val V1 = XVal.toFloatOrNull() ?: return -1
         val V2 = YVal.toFloatOrNull() ?: return -1
+
+        val TargetMap = OperationLookupMaps[HorizIdx]
+
         if ((OpVal == "/" || OpVal == "÷") && V2 == 0f) {
-            return AnswerLookupMap["?"] ?: -1
+            return TargetMap["?"] ?: -1
         }
         val ActualValue = Calculate(V1, OpVal, V2) ?: return -1
         val TargetDisplay = if (ActualValue % 1f == 0f) {
@@ -65,7 +87,15 @@ object MathEngine{
         } else {
             ActualValue.toString()
         }
-        return AnswerLookupMap[TargetDisplay] ?: -1
+        return TargetMap[TargetDisplay] ?: -1
+    }
+    fun CoercePosition(XVal: String, OpVal: String, YVal: String): AnswerPosition {
+        val HorizIdx = CoerceHorizontalIndex(OpVal)
+        val VertIdx = CoerceVerticalIndex(XVal, OpVal, YVal, HorizIdx)
+        return AnswerPosition(
+            HorizontalIndex = HorizIdx,
+            VerticalIndex = VertIdx
+        )
     }
 }
 enum class Anstate {
@@ -133,36 +163,53 @@ val OperationList = listOf(
         Value = "/"
     ),
 )
-val AnswerLibrary: List<MathItemSource> by lazy {
-    val MErr = MathItemSource (Display = "?", Value = "?", TextColor = JustWrong)
+val AdditionLibrary: List<MathItemSource> by lazy {
+    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x + y).toFloat() } }.toSortedSet()
+    Results.map { Value ->
+        val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
+        MathItemSource(Display = DisplayText, Value = Value.toString())
+    }
+}
+val SubtractionLibrary: List<MathItemSource> by lazy {
+    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x - y).toFloat() } }.toSortedSet()
+    Results.map { Value ->
+        val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
+        MathItemSource(Display = DisplayText, Value = Value.toString())
+    }
+}
+val MultiplicationLibrary: List<MathItemSource> by lazy {
+    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x * y).toFloat() } }.toSortedSet()
+    Results.map { Value ->
+        val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
+        MathItemSource(Display = DisplayText, Value = Value.toString())
+    }
+}
+val DivisionLibrary: List<MathItemSource> by lazy {
+    val MErr = MathItemSource(Display = "?", Value = "?", TextColor = JustWrong)
     val Results = mutableSetOf<Float>()
     for (x in 0..10) {
-        for (y in 0..10) {
-            Results.add((x + y).toFloat())
-            Results.add((x - y).toFloat())
-            Results.add((x * y).toFloat())
-            if (y != 0) {
-                val RawDiv = x.toFloat() / y.toFloat()
-                val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
-                Results.add(RoundedDiv)
-            }
+        for (y in 1..10) {
+            val RawDiv = x.toFloat() / y.toFloat()
+            val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
+            Results.add(RoundedDiv)
         }
     }
     val GenList = Results.sorted().map { Value ->
-        val DisplayText = if (Value % 1f == 0f) {
-            Value.toInt().toString()
-        } else {
-            Value.toString()
-        }
-        MathItemSource(
-            Display = DisplayText,
-            Value = Value.toString()
-        )
+        val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
+        MathItemSource(Display = DisplayText, Value = Value.toString())
     }
     listOf(MErr) + GenList
 }
-val AnswerLookupMap: Map<String, Int> by lazy {
-    AnswerLibrary.mapIndexed { index, item -> item.Display to index }.toMap()
+val OperationLibraries: List<List<MathItemSource>> = listOf(
+    AdditionLibrary,
+    SubtractionLibrary,
+    MultiplicationLibrary,
+    DivisionLibrary
+)
+val OperationLookupMaps: List<Map<String, Int>> by lazy {
+    OperationLibraries.map { Lib ->
+        Lib.mapIndexed { Index, Item -> Item.Display to Index }.toMap()
+    }
 }
 @Composable
 fun LoadIndicator(
@@ -172,14 +219,12 @@ fun LoadIndicator(
 ) {
     val defaultCircle = remember { RoundedPolygon.circle() }
     val customEasing = remember { CubicBezierEasing(0.20f, 0.5f, 0f, 1f) }
-
     val shapes = remember(deck) {
         if (deck.isEmpty()) listOf(defaultCircle) else deck.map { it.displayShape }
     }
     val colors = remember(deck) {
         if (deck.isEmpty()) listOf(Color.Gray) else deck.map { it.rarity.color }
     }
-
     var currentIndex by remember { mutableIntStateOf(0) }
     val stepAnimatable = remember { Animatable(0f) }
 
@@ -196,7 +241,6 @@ fun LoadIndicator(
             onAnimationComplete?.invoke()
         }
     }
-
     val currentShape = if (currentIndex == 0 && stepAnimatable.value == 0f) defaultCircle else shapes[currentIndex]
     val nextShape = shapes[(currentIndex + 1).coerceAtMost(shapes.size - 1)]
 
@@ -206,7 +250,6 @@ fun LoadIndicator(
     val currentColor = colors[currentIndex]
     val nextColor = colors[(currentIndex + 1).coerceAtMost(colors.size - 1)]
     val animatedColor = lerp(currentColor, nextColor, easedProgress)
-
     Box(
         modifier = modifier
             .size(100.dp)
@@ -237,7 +280,6 @@ fun LoadIndicator(
             }
     )
 }
-
 interface AuxiTheme {
     val Name: String
     @Composable
@@ -303,7 +345,6 @@ val ScreenRarity.color: Color
         ScreenRarity.RARE -> Color(0xFFB388FF)
         ScreenRarity.EPIC -> Color(0xFFFFD54F) 
     }
-
 /* SCREEN LOGIC SENTINELS */
 class AssessmentHistory{
     private val UsedCombinations = mutableSetOf<String>()
@@ -315,9 +356,6 @@ class AssessmentHistory{
         val Key = "$XValue$OPValue$YValue"
         UsedCombinations.add(Key)
     }
-    fun Clear() {
-        UsedCombinations.clear()
-    }
 }
 data class ProblemSeed(
     val XItem: MathItemSource,
@@ -325,7 +363,7 @@ data class ProblemSeed(
     val YItem: MathItemSource,
     val AnsItem: MathItemSource
 )
-data class ProblemGenerationConfig(
+data class ProbGenConf(
     val RandomizeX: Boolean = true,
     val RandomizeY: Boolean = true,
     val RandomizeOP: Boolean = false,
@@ -338,10 +376,10 @@ data class ProblemGenerationConfig(
 )
 object ProblemGenerator {
     fun GenerateProblem(
-        Config: ProblemGenerationConfig = ProblemGenerationConfig(),
+        Config: ProbGenConf = ProbGenConf(),
         AvailableNumbers: List<MathItemSource> = NumberList,
         AvailableOperations: List<MathItemSource> = OperationList,
-        AvailableAnswers: List<MathItemSource> = AnswerLibrary,
+        AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
         History: AssessmentHistory? = null,
         MaxAttempts: Int = 200
     ): ProblemSeed {
@@ -350,29 +388,46 @@ object ProblemGenerator {
         var FinalOP: MathItemSource
         var FinalAns: MathItemSource
         var Attempts = 0
+
         do {
             Attempts++
-            FinalX =
-                if (Config.RandomizeX) AvailableNumbers.random()
-                else (Config.OverrideX ?: AvailableNumbers[0])
-            FinalY =
-                if (Config.RandomizeY) AvailableNumbers.random()
-                else (Config.OverrideY ?: AvailableNumbers[0])
-            FinalOP =
-                if (Config.RandomizeOP) AvailableOperations.random()
-                else (Config.OverrideOP ?: OperationList[0])
-            FinalAns =
-                if (Config.RandomizeAns) AvailableAnswers.random()
-                else (Config.OverrideAns ?: AnswerLibrary[0])
+
+            // 1. Pick X, Y, and OP first
+            FinalX = if (Config.RandomizeX) AvailableNumbers.random()
+            else (Config.OverrideX ?: AvailableNumbers[0])
+
+            FinalY = if (Config.RandomizeY) AvailableNumbers.random()
+            else (Config.OverrideY ?: AvailableNumbers[0])
+
+            FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
+            else (Config.OverrideOP ?: AvailableOperations[0])
+
+            // 2. Determine the matching answer library for FinalOP
+            val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
+            val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
+                AvailableAnswerLibraries.firstOrNull() ?: emptyList()
+            }
+
+            // 3. Select FinalAns from the operation-specific library
+            FinalAns = if (Config.RandomizeAns) {
+                CurrentOpAnswers.random()
+            } else {
+                Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
+            }
+
             val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
             val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
             val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
             if (!Config.AllowTrivial && IsTrivial) continue
+
             val IsDuplicate = History?.AlreadyUsed(FinalX.Value, FinalOP.Value, FinalY.Value) ?: false
             if (IsDuplicate) continue
+
             break
         } while (Attempts < MaxAttempts)
+
         History?.Record(FinalX.Value, FinalOP.Value, FinalY.Value)
+
         return ProblemSeed(
             XItem = FinalX,
             YItem = FinalY,

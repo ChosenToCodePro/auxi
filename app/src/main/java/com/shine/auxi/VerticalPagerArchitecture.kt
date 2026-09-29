@@ -271,7 +271,7 @@ fun ExpandingVerticalPager(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
-                        translationY = (pullFraction * 120.dp.toPx()).coerceAtMost(160.dp.toPx())
+                        translationY = (pullFraction * 90.dp.toPx()).coerceAtMost(60.dp.toPx())
                         scaleX = pullFraction.coerceIn(0.2f, 1f)
                         scaleY = pullFraction.coerceIn(0.2f, 1f)
                         alpha = pullFraction.coerceIn(0f, 1f)

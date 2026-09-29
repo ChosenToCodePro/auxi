@@ -25,7 +25,6 @@ import com.shine.auxi.ui.theme.PrimaryContainer
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.Secondary
 import com.shine.auxi.ui.theme.Tertiary
-
 object MaterialDesign: AuxiTheme {
     override val Name = "MaterialDesign"
     @Composable
@@ -52,7 +51,7 @@ object MaterialDesign: AuxiTheme {
                     Ticks = state.ActiveIndex,
                     modifier = Modifier.size(50.dp),
                     Rad = 6,
-                    Color = Primary
+                    Color = Tertiary
                 )
             }
             BlockRole.OPLOCKED -> {
