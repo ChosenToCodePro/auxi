@@ -1,5 +1,4 @@
 package com.shine.auxi
-
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -7,7 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -16,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
@@ -43,43 +46,24 @@ import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScreen() {
     val gachaManager = remember { GachaManager() }
-    var isRefreshing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val movableDeck = remember(gachaManager.activeDeck) {
-        gachaManager.activeDeck.map { profile ->
-            movableContentOf {
-                profile.Content { earnedPoints ->
-                    gachaManager.addPoints(earnedPoints)
-                }
-            }
-        }
-    }
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
+
+    ExpandingVerticalPager(
+        deck = gachaManager.activeDeck,
+        pageCount = gachaManager.activeDeck.size,
+        totalPoints = gachaManager.totalPoints,
         onRefresh = {
-            scope.launch {
-                isRefreshing = true
-                gachaManager.executePull()
-                delay(1200.milliseconds)
-                isRefreshing = false
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    ) {
-        ExpandingVerticalPager(
-            deck = gachaManager.activeDeck,
-            pageCount = gachaManager.activeDeck.size,
-            onRefresh = {
-                gachaManager.executePull()
-            }
-        ) { pageIndex ->
-            val content = movableDeck.getOrNull(pageIndex % movableDeck.size)
-            content?.invoke()
+            gachaManager.executePull()
+        }
+    ) { pageIndex ->
+        val profile = gachaManager.activeDeck.getOrNull(pageIndex % gachaManager.activeDeck.size)
+        profile?.Content { earnedPoints ->
+            gachaManager.addPoints(earnedPoints)
         }
     }
 }
@@ -89,7 +73,8 @@ fun ExpandingVerticalPager(
     modifier: Modifier = Modifier,
     deck: List<PagesProfiles> = emptyList(),
     pageCount: Int = 10,
-    onRefresh: suspend () -> Unit,
+    totalPoints: Float = 0f,
+    onRefresh: () -> Unit,
     pageContent: @Composable (pageIndex: Int) -> Unit
 ) {
     var currentPage by remember { mutableIntStateOf(0) }
@@ -108,8 +93,28 @@ fun ExpandingVerticalPager(
 
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
-
     var animCompletionDeferred by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+
+    val scoreListState = rememberLazyListState()
+    val targetPointIndex = remember(totalPoints) {
+        totalPoints.toInt().coerceIn(0, ScoreLibrary.lastIndex)
+    }
+
+    LaunchedEffect(deck) {
+        currentPage = 0
+    }
+
+    LaunchedEffect(targetPointIndex) {
+        scoreListState.animateScrollToItem(targetPointIndex)
+    }
+
+    // 1. Single source of truth for active page indices
+    val visiblePages = if ((dragY.value < 0f || isExpanding) && hasNextPage) {
+        listOf(currentPage, currentPage + 1)
+    } else {
+        listOf(currentPage)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -129,27 +134,28 @@ fun ExpandingVerticalPager(
                                 isExpanding = true
                                 scope.launch {
                                     expansionProgress.animateTo(1f, tween(500, easing = interpolation))
-                                    currentPage++
+                                    isExpanding = false
                                     expansionProgress.snapTo(0f)
                                     dragY.snapTo(0f)
-                                    isExpanding = false
+                                    currentPage++
                                 }
                             } else {
                                 scope.launch {
                                     dragY.animateTo(0f, tween(700, easing = interpolation))
                                 }
                             }
-                        }
-                        // DOWNWARD DRAG RELEASE (Trigger Refresh)
-                        else if (pullToRefreshState.distanceFraction > 0f) {
+                        } else if (pullToRefreshState.distanceFraction > 0f) {
                             if (pullToRefreshState.distanceFraction >= 1f && !isRefreshing) {
                                 scope.launch {
                                     isRefreshing = true
                                     pullToRefreshState.animateToThreshold()
                                     onRefresh()
+
                                     val deferred = CompletableDeferred<Unit>()
                                     animCompletionDeferred = deferred
-                                    deferred.await()
+                                    withTimeoutOrNull(2500.milliseconds) {
+                                        deferred.await()
+                                    }
                                     isRefreshing = false
                                     pullToRefreshState.animateToHidden()
                                 }
@@ -181,61 +187,82 @@ fun ExpandingVerticalPager(
             },
         contentAlignment = Alignment.Center
     ) {
-        key(currentPage) {
-            pageContent(currentPage)
-        }
-        if ((dragY.value < 0f || isExpanding) && hasNextPage) {
-            val density = LocalDensity.current
-            val minSquarePx = with(density) { 100.dp.toPx() }
-            val expansion = expansionProgress.value
+        // 2. Render all visible pages in ONE unified slot position
+        visiblePages.forEach { pageIndex ->
+            key(pageIndex) {
+                val isNextPage = (pageIndex == currentPage + 1)
 
-            val totalWidth = containerSize.width.toFloat()
-            val totalHeight = containerSize.height.toFloat()
+                val density = LocalDensity.current
+                val expansion = expansionProgress.value
+                val minSquarePx = with(density) { 100.dp.toPx() }
+                val totalWidth = containerSize.width.toFloat()
+                val totalHeight = containerSize.height.toFloat()
 
-            val currentWidthPx = minSquarePx + (totalWidth - minSquarePx) * expansion
-            val currentHeightPx = minSquarePx + (totalHeight - minSquarePx) * expansion
-            val currentCornerRadiusPx = with(density) { (100 * (1f - expansion)).dp.toPx() }
+                val currentWidthPx = minSquarePx + (totalWidth - minSquarePx) * expansion
+                val currentHeightPx = minSquarePx + (totalHeight - minSquarePx) * expansion
+                val currentCornerRadiusPx = with(density) { (100 * (1f - expansion)).dp.toPx() }
 
-            val levitationProgress = (dragProgress / 0.6f).coerceIn(0f, 1f)
-            val startY = (totalHeight + currentHeightPx) / 2f
-            val currentOffsetY = if (isExpanding) 0f else startY * (1f - levitationProgress)
+                val levitationProgress = (dragProgress / 0.6f).coerceIn(0f, 1f)
+                val startY = (totalHeight + currentHeightPx) / 2f
+                val currentOffsetY = if (isExpanding) 0f else startY * (1f - levitationProgress)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        clip = true
-                        shape = GenericShape { size, _ ->
-                            val left = (size.width - currentWidthPx) / 2f
-                            val top = ((size.height - currentHeightPx) / 2f) + currentOffsetY
-                            addRoundRect(
-                                RoundRect(
-                                    rect = Rect(
-                                        left,
-                                        top,
-                                        left + currentWidthPx,
-                                        top + currentHeightPx
-                                    ),
-                                    cornerRadius = CornerRadius(currentCornerRadiusPx)
-                                )
-                            )
-                        }
-                    }
-            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val innerScale = 1.20f - (expansion * 0.20f)
-                            scaleX = innerScale
-                            scaleY = innerScale
-                        }
+                        .then(
+                            if (isNextPage) {
+                                Modifier.graphicsLayer {
+                                    clip = true
+                                    shape = GenericShape { size, _ ->
+                                        val left = (size.width - currentWidthPx) / 2f
+                                        val top = ((size.height - currentHeightPx) / 2f) + currentOffsetY
+                                        addRoundRect(
+                                            RoundRect(
+                                                rect = Rect(
+                                                    left,
+                                                    top,
+                                                    left + currentWidthPx,
+                                                    top + currentHeightPx
+                                                ),
+                                                cornerRadius = CornerRadius(currentCornerRadiusPx)
+                                            )
+                                        )
+                                    }
+                                }
+                            } else Modifier
+                        )
                 ) {
-                    key(currentPage + 1) {
-                        pageContent(currentPage + 1)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isNextPage) {
+                                    Modifier.graphicsLayer {
+                                        val innerScale = 1.20f - (expansion * 0.20f)
+                                        scaleX = innerScale
+                                        scaleY = innerScale
+                                    }
+                                } else Modifier
+                            )
+                    ) {
+                        pageContent(pageIndex)
                     }
                 }
             }
+        }
+
+        // Overlay decorations ("Skip Page" badge)
+        if ((dragY.value < 0f || isExpanding) && hasNextPage) {
+            val expansion = expansionProgress.value
+            val density = LocalDensity.current
+            val minSquarePx = with(density) { 100.dp.toPx() }
+            val totalWidth = containerSize.width.toFloat()
+            val totalHeight = containerSize.height.toFloat()
+            val currentWidthPx = minSquarePx + (totalWidth - minSquarePx) * expansion
+            val currentHeightPx = minSquarePx + (totalHeight - minSquarePx) * expansion
+            val levitationProgress = (dragProgress / 0.6f).coerceIn(0f, 1f)
+            val startY = (totalHeight + currentHeightPx) / 2f
+            val currentOffsetY = if (isExpanding) 0f else startY * (1f - levitationProgress)
 
             if (expansion < 0.99f) {
                 Box(
@@ -265,6 +292,8 @@ fun ExpandingVerticalPager(
                 }
             }
         }
+
+        // Pull to refresh spinner
         val pullFraction = pullToRefreshState.distanceFraction
         if (pullFraction > 0f || isRefreshing) {
             Box(
@@ -286,6 +315,22 @@ fun ExpandingVerticalPager(
                     }
                 )
             }
+        }
+
+        // Points counter
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 16.dp, end = 16.dp)
+        ) {
+            NumberContainer(
+                Items = ScoreLibrary,
+                State = scoreListState,
+                Width = 55.dp,
+                IsScrollEnabled = false,
+                ValueShift = {}
+            )
         }
     }
 }

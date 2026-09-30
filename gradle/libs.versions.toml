@@ -18,6 +18,7 @@ remoteCreationCore = "1.0.0-alpha19"
 ui = "1.12.1"
 uiGeometry = "1.12.1"
 roomKtx = "2.8.5"
+foundationLayout = "1.12.1"
 
 [libraries]
 androidx-compose-ui-text-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts", version.ref = "uiTextGoogleFonts" }
@@ -44,6 +45,7 @@ androidx-compose-remote-creation-core = { group = "androidx.compose.remote", nam
 androidx-ui = { group = "androidx.compose.ui", name = "ui", version.ref = "ui" }
 androidx-compose-ui-geometry = { group = "androidx.compose.ui", name = "ui-geometry", version.ref = "uiGeometry" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "roomKtx" }
+androidx-compose-foundation-layout = { group = "androidx.compose.foundation", name = "foundation-layout", version.ref = "foundationLayout" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

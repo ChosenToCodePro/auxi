@@ -36,6 +36,7 @@ android {
 }
 dependencies {
     implementation(libs.androidx.compose.animation)
+    implementation(libs.androidx.compose.foundation.layout)
     implementation(libs.androidx.compose.remote.creation.core)
     implementation(libs.androidx.compose.ui.geometry)
     implementation(libs.androidx.compose.ui.text.google.fonts)

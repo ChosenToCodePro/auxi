@@ -200,6 +200,14 @@ val DivisionLibrary: List<MathItemSource> by lazy {
     }
     listOf(MErr) + GenList
 }
+val ScoreLibrary: List<MathItemSource> by lazy {
+    (0..5000).map { value ->
+        MathItemSource(
+            Display = value.toString(),
+            Value = value.toString()
+        )
+    }
+}
 val OperationLibraries: List<List<MathItemSource>> = listOf(
     AdditionLibrary,
     SubtractionLibrary,
@@ -238,6 +246,8 @@ fun LoadIndicator(
                     animationSpec = tween(durationMillis = 450)
                 )
             }
+            onAnimationComplete?.invoke()
+        } else {
             onAnimationComplete?.invoke()
         }
     }
@@ -407,14 +417,11 @@ object ProblemGenerator {
             val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
             }
-
-            // 3. Select FinalAns from the operation-specific library
             FinalAns = if (Config.RandomizeAns) {
                 CurrentOpAnswers.random()
             } else {
                 Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
             }
-
             val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
             val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
             val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
@@ -441,50 +448,38 @@ class GachaManager {
         private set
     var totalPulls by mutableIntStateOf(0)
         private set
-
     var rarePityCounter by mutableIntStateOf(0)
         private set
     var epicPityCounter by mutableIntStateOf(0)
         private set
-
     var activeDeck by mutableStateOf(generateInitialDeck())
         private set
-
-    val availablePulls: Int
-        get() = (totalPoints / 50f).toInt()
-
     fun addPoints(amount: Float) {
         totalPoints += amount
     }
-
     val currentRareRate: Float
         get() {
-            if (totalPoints <= 0f) return 0f
             val baseRate = 0.08f
-            val bonusRate = (totalPoints / 500f) * 0.02f
+            val bonusRate = (totalPulls / 500f) * 0.02f
             return (baseRate + bonusRate).coerceAtMost(0.30f)
         }
-
     val currentEpicRate: Float
         get() {
-            if (totalPoints <= 0f) return 0f
             val baseRate = 0.01f
-            val bonusRate = (totalPoints / 1000f) * 0.01f
+            val bonusRate = (totalPulls / 1000f) * 0.01f
             return (baseRate + bonusRate).coerceAtMost(0.10f)
         }
-
     fun executePull(): Boolean {
-        val pullsToUse = availablePulls
-        if (pullsToUse > 0) {
-            totalPoints -= (pullsToUse * 50f)
-            totalPulls += pullsToUse
-        }
         activeDeck = List(10) { drawSingleScreen() }
         return true
     }
     private fun drawSingleScreen(): PagesProfiles {
+        if (totalPoints <= 0f) {
+            return PagesProfiles.COMMON_POOL.random()()
+        }
+        totalPoints = (totalPoints - 1f).coerceAtLeast(0f)
+        totalPulls += 1
         val roll = (1..10000).random() / 10000f
-
         val isEpicHardPity = epicPityCounter >= 49
         val isRareHardPity = rarePityCounter >= 9
         val pageFactory = when {
