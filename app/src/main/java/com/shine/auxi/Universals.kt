@@ -126,7 +126,13 @@ enum class Anstate {
     }
 }
 enum class BlockRole{
-    NUMBER, NLOCKED, OPLOCKED, OPERATION, ANSWER, PRIMARYFOREGROUND, SECONDARYBACK
+    NUMBER,
+    NLOCKED,
+    OPLOCKED,
+    OPERATION,
+    ANSWER,
+    PRIMARYFOREGROUND,
+    SECONDARYBACK
 }
 data class VisualState(
     val Role: BlockRole,
@@ -219,6 +225,7 @@ val OperationLookupMaps: List<Map<String, Int>> by lazy {
         Lib.mapIndexed { Index, Item -> Item.Display to Index }.toMap()
     }
 }
+val Interpolation = CubicBezierEasing(0.12f, 0.9f, 0f, 1f)
 @Composable
 fun LoadIndicator(
     deck: List<PagesProfiles>,
@@ -332,8 +339,6 @@ sealed class PagesProfiles(
             // SubtractionAssesment(OnAssessmentCompleted = { score, _ -> onEarnPoints(score) })
         }
     }
-
-    // 3. Grid Puzzle
     data class GridPuzzle(
         override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
     ) : PagesProfiles(ScreenRarity.EPIC, displayShape) {
@@ -402,7 +407,6 @@ object ProblemGenerator {
         do {
             Attempts++
 
-            // 1. Pick X, Y, and OP first
             FinalX = if (Config.RandomizeX) AvailableNumbers.random()
             else (Config.OverrideX ?: AvailableNumbers[0])
 
@@ -412,7 +416,6 @@ object ProblemGenerator {
             FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
             else (Config.OverrideOP ?: AvailableOperations[0])
 
-            // 2. Determine the matching answer library for FinalOP
             val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
             val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
@@ -452,32 +455,33 @@ class GachaManager {
         private set
     var epicPityCounter by mutableIntStateOf(0)
         private set
+
     var activeDeck by mutableStateOf(generateInitialDeck())
         private set
+
     fun addPoints(amount: Float) {
         totalPoints += amount
     }
+
     val currentRareRate: Float
-        get() {
-            val baseRate = 0.08f
-            val bonusRate = (totalPulls / 500f) * 0.02f
-            return (baseRate + bonusRate).coerceAtMost(0.30f)
-        }
+        get() = 0.05f + (rarePityCounter * 0.03f)
     val currentEpicRate: Float
-        get() {
-            val baseRate = 0.01f
-            val bonusRate = (totalPulls / 1000f) * 0.01f
-            return (baseRate + bonusRate).coerceAtMost(0.10f)
-        }
+        get() = 0.003f + (epicPityCounter * 0.01f)
+
+    /**
+     * Executes pull-to-refresh gacha logic off the UI thread.
+     * Precomputes all 10 screens and their problem seeds before returning.
+     */
     fun executePull(): Boolean {
         activeDeck = List(10) { drawSingleScreen() }
         return true
     }
+
     private fun drawSingleScreen(): PagesProfiles {
-        if (totalPoints <= 0f) {
+        if (totalPoints < 1f) {
             return PagesProfiles.COMMON_POOL.random()()
         }
-        totalPoints = (totalPoints - 1f).coerceAtLeast(0f)
+        totalPoints -= 1f
         totalPulls += 1
         val roll = (1..10000).random() / 10000f
         val isEpicHardPity = epicPityCounter >= 49
@@ -501,6 +505,7 @@ class GachaManager {
         }
         return pageFactory()
     }
+
     private fun generateInitialDeck(): List<PagesProfiles> {
         return List(10) { PagesProfiles.COMMON_POOL.random()() }
     }

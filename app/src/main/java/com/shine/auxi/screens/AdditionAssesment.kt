@@ -1,6 +1,4 @@
 package com.shine.auxi.screens
-
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentHistory
 import com.shine.auxi.EquationBlock
+import com.shine.auxi.Interpolation
 import com.shine.auxi.MathBlockState
 import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
@@ -114,8 +113,7 @@ fun AddAssesment(
     val AssesmentPager = rememberState(PageCount = PageCount)
     val History = remember { AssessmentHistory() }
     val BC = BackgroundColor
-    val Interpolation = CubicBezierEasing(0.12f, 0.9f, 0f, 1f)
-    val PageStates = remember {
+    val PageStates = remember(PageCount, BlocksPerPage) {
         List(PageCount) {
             List(BlocksPerPage) {
                 MathBlockState.Generate(

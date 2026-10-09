@@ -179,7 +179,7 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
-                IsScrollEnabled = XScrolling
+                VertScrollEnabled = XScrolling
             )
             NumberContainer(
                 Items = OperationList,
@@ -187,7 +187,7 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
-                IsScrollEnabled = OPScrolling
+                VertScrollEnabled = OPScrolling
             )
             NumberContainer(
                 Items = NumberList,
@@ -195,7 +195,7 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
-                IsScrollEnabled = YScrolling
+                VertScrollEnabled = YScrolling
             )
             Box(
                 modifier = Modifier.height(100.dp),
@@ -219,7 +219,7 @@ fun EquationBlock(
                 AnswerState = CurrentState,
                 ActiveTheme = Theme,
                 ValueShift = { BlockState.Ans = it },
-                IsScrollEnabled = AnsScrolling
+                VertScrollEnabled = AnsScrolling
             )
         }
     }
@@ -238,12 +238,13 @@ fun NumberContainer(
     PagerState: PagerState = rememberPagerState { PagedItems.size },
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
-    IsScrollEnabled: Boolean = true
+    VertScrollEnabled: Boolean = true,
+    HorScrollEnabled: Boolean = false
 ) {
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
             state = PagerState,
-            userScrollEnabled = IsScrollEnabled,
+            userScrollEnabled = HorScrollEnabled,
             modifier = Modifier
                 .width(Width)
                 .height(100.dp)
@@ -259,7 +260,7 @@ fun NumberContainer(
                 State = TargetState,
                 BackgroundSlot = BackgroundSlot,
                 ValueShift = ValueShift,
-                IsScrollEnabled = IsScrollEnabled
+                IsScrollEnabled = VertScrollEnabled
             )
         }
     } else {
@@ -272,7 +273,7 @@ fun NumberContainer(
             State = State,
             BackgroundSlot = BackgroundSlot,
             ValueShift = ValueShift,
-            IsScrollEnabled = IsScrollEnabled
+            IsScrollEnabled = VertScrollEnabled
         )
     }
 }

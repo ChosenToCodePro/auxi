@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.androidx.foundation)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.material3)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.ui)
     testImplementation(libs.junit)
