@@ -1,5 +1,4 @@
 package com.shine.auxi.screens
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,10 +26,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.RoundedPolygon
+import com.shine.auxi.AssessmentSession
+import com.shine.auxi.GACHA_SHAPE_POOL
+import com.shine.auxi.PagesProfiles
+import com.shine.auxi.PreparedAssessment
+import com.shine.auxi.ScreenRarity
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor
-
+data class GridPuzzle(
+    override val displayShape: RoundedPolygon =
+        GACHA_SHAPE_POOL.random()
+) : PagesProfiles(
+    rarity = ScreenRarity.EPIC,
+    displayShape = displayShape
+) {
+    @Composable
+    override fun Content(
+        Prepared: PreparedAssessment?,
+        Session: AssessmentSession?,
+        onEarnPoints: (Float) -> Unit
+    ) {
+        GridPuzzleScreenPreview()
+    }
+}
 enum class ColorType { RED, BLUE, GREEN, YELLOW }
 fun ColorType.toComposeColor(): Color = when (this) {
     ColorType.RED -> Color(0xFFE53935)
@@ -44,7 +64,6 @@ data class Cell(
     val isBlocked: Boolean = false,
     val linkedPortal: Point? = null
 )
-
 class GridEngine(
     val rows: Int,
     val cols: Int,

@@ -1,5 +1,6 @@
 package com.shine.auxi
 import android.view.SoundEffectConstants
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,19 +35,23 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
+
 class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
@@ -72,22 +78,7 @@ class MathBlockState(
             Anstate.INVALID
         }
     }
-    companion object{
-        fun Generate(
-            Config: ProbGenConf = ProbGenConf(),
-            History: AssessmentHistory? = null
-        ): MathBlockState {
-            val seed = ProblemGenerator.GenerateProblem(Config = Config, History = History)
-            return MathBlockState(
-                iX = seed.XItem,
-                iY = seed.YItem,
-                iOP = seed.OPItem,
-                iAns = seed.AnsItem
-            )
-        }
-    }
 }
-
 @Composable
 fun EquationBlock(
     BlockState: MathBlockState = remember { MathBlockState() },
@@ -108,31 +99,24 @@ fun EquationBlock(
     val InitOp = remember(BlockState) {
         OperationList.indexOfFirst { it.Value == BlockState.OP.Value }.coerceAtLeast(0)
     }
-
     val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
     val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
     val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
-
     val TargetOpIndex = remember(BlockState.OP) { MathEngine.CoerceHorizontalIndex(BlockState.OP.Value) }
     val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { 4 }
-
     val AnsListStates = List(4) { PageIdx ->
         val InitAnsIdx = if (PageIdx == TargetOpIndex) {
             OperationLookupMaps[PageIdx][BlockState.Ans.Display] ?: 0
         } else 0
         rememberLazyListState(initialFirstVisibleItemIndex = InitAnsIdx)
     }
-
-    // 1. OPERATION OR VALUE CHANGED -> ANIMATE ANSWER PAGER & VERTICAL SCROLL
     LaunchedEffect(BlockState.X.Value, BlockState.Y.Value, BlockState.OP.Value, HasCoercionEnabled) {
         if (!HasCoercionEnabled) return@LaunchedEffect
-
         val Position = MathEngine.CoercePosition(
             XVal = BlockState.X.Value,
             OpVal = BlockState.OP.Value,
             YVal = BlockState.Y.Value
         )
-
         if (Position.HorizontalIndex != -1) {
             if (AnsPagerState.currentPage != Position.HorizontalIndex) {
                 AnsPagerState.animateScrollToPage(Position.HorizontalIndex)
@@ -143,8 +127,6 @@ fun EquationBlock(
             }
         }
     }
-
-    // 2. ANSWER PAGER SWIPED -> SCROLL OPERATION WHEEL
     LaunchedEffect(AnsPagerState.currentPage) {
         if (AnsPagerState.currentPage in OperationList.indices) {
             val TargetOp = OperationList[AnsPagerState.currentPage]
@@ -154,13 +136,13 @@ fun EquationBlock(
             }
         }
     }
-
     val CurrentState = remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
         BlockState.Evaluate(IsAutoEvalEnabled)
     }
-
     Box(
-        modifier = Modifier.requiredSize(width = 330.dp, height = 110.dp),
+        modifier = Modifier
+            .requiredSize(width = 330.dp, height = 110.dp)
+            .systemGestureExclusion(),
         contentAlignment = Alignment.Center
     ) {
         BlockBackground(
@@ -296,29 +278,19 @@ private fun SingleNumberColumn(
     val VisualState = remember(Role, ActiveIndex, AnswerState) {
         VisualState(Role = Role, ActiveIndex = ActiveIndex, NumberState = AnswerState)
     }
-    val TopGr = remember {
-        Brush.verticalGradient(
-            colors = listOf(Color.Transparent, Color.Black),
-            startY = 0f,
-            endY = 150f
-        )
-    }
-    val BotGr = remember {
-        Brush.verticalGradient(
-            colors = listOf(Color.Black, Color.Transparent),
-            startY = 150f,
-            endY = 300f
-        )
-    }
-    LaunchedEffect(ActiveIndex) {
-        if (Items.isNotEmpty()) {
-            val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
+    var PreviousValue by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ActiveIndex, Items) {
+        if (Items.isEmpty()) return@LaunchedEffect
+        val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
+        val CurrentValue = Items[SafeIndex].Display
+        if (PreviousValue != null && PreviousValue != CurrentValue) {
             ValueShift(Items[SafeIndex])
             runCatching {
                 Haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 View.playSoundEffect(SoundEffectConstants.CLICK)
             }
         }
+        PreviousValue = CurrentValue
     }
     Box(
         modifier = Modifier.wrapContentSize(),
@@ -332,6 +304,19 @@ private fun SingleNumberColumn(
                 modifier = Modifier.size(Width)
             )
         }
+        if (!IsScrollEnabled) {
+            Image(
+                painter = painterResource(R.drawable.outlock),
+                contentDescription = "Scrolling locked",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 10.dp, top = 10.dp)
+                    .size(14.dp),
+                colorFilter = ColorFilter.tint(
+                    TextColor
+                )
+            )
+        }
         LazyColumn(
             state = State,
             userScrollEnabled = IsScrollEnabled,
@@ -340,10 +325,19 @@ private fun SingleNumberColumn(
                 .width(Width)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
-                    drawContent()
-                    drawRect(brush = TopGr, blendMode = BlendMode.DstIn)
-                    drawRect(brush = BotGr, blendMode = BlendMode.DstIn)
-                },
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.25f to Color.Black,
+                            0.75f to Color.Black,
+                            1.0f to Color.Transparent
+                        )
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            },
             flingBehavior = rememberSnapFlingBehavior(lazyListState = State),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 25.dp)
         ) {

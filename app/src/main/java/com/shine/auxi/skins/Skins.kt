@@ -14,7 +14,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.Anstate
-import com.shine.auxi.AuxiTheme
 import com.shine.auxi.BlockRole
 import com.shine.auxi.VisualState
 import com.shine.auxi.ui.theme.Correct
@@ -25,6 +24,14 @@ import com.shine.auxi.ui.theme.PrimaryContainer
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.Secondary
 import com.shine.auxi.ui.theme.Tertiary
+interface AuxiTheme {
+    val Name: String
+    @Composable
+    fun DrawBackground(
+        state: VisualState,
+        modifier: Modifier
+    )
+}
 object MaterialDesign: AuxiTheme {
     override val Name = "MaterialDesign"
     @Composable

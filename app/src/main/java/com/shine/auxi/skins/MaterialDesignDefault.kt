@@ -33,7 +33,6 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import com.shine.auxi.Anstate
-import com.shine.auxi.AuxiTheme
 import com.shine.auxi.BlockRole
 import com.shine.auxi.VisualState
 import com.shine.auxi.ui.theme.SecCont
@@ -56,7 +55,7 @@ fun MaterialWheel(
         label = "ContinuousAngle"
     )
     val targetAngle = Ticks * 20f
-    val FlowerShape = FlowerShape(Rad)
+    val FlowerShape = flowerShape(Rad)
     val TickSpin by animateFloatAsState(
         targetValue = targetAngle,
         animationSpec = tween(
@@ -73,7 +72,7 @@ fun MaterialWheel(
     )
 }
 @Composable
-fun FlowerShape(
+fun flowerShape(
     rad: Int
 ): Shape {
     return remember (rad){

@@ -27,9 +27,11 @@ import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.pill
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
-import com.shine.auxi.screens.AddAssesment
-import com.shine.auxi.screens.GridPuzzleScreenPreview
+import com.shine.auxi.screens.AdditionAssessment
+import com.shine.auxi.screens.GridPuzzle
 import com.shine.auxi.ui.theme.JustWrong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -225,25 +227,38 @@ val OperationLookupMaps: List<Map<String, Int>> by lazy {
         Lib.mapIndexed { Index, Item -> Item.Display to Index }.toMap()
     }
 }
-val Interpolation = CubicBezierEasing(0.12f, 0.9f, 0f, 1f)
+val Interpolation = CubicBezierEasing(0.14f, 0.77f, 0f, 1f)
 @Composable
 fun LoadIndicator(
     deck: List<PagesProfiles>,
+    isCommitted: Boolean,
     modifier: Modifier = Modifier,
     onAnimationComplete: (() -> Unit)? = null
 ) {
-    val defaultCircle = remember { RoundedPolygon.circle() }
-    val customEasing = remember { CubicBezierEasing(0.20f, 0.5f, 0f, 1f) }
+    val previewShape = remember { GACHA_SHAPE_POOL.random() }
+    val previewColor = remember { ScreenRarity.COMMON.color }
     val shapes = remember(deck) {
-        if (deck.isEmpty()) listOf(defaultCircle) else deck.map { it.displayShape }
+        if (deck.isEmpty()) {
+            listOf(previewShape)
+        } else {
+            deck.map { it.displayShape }
+        }
     }
     val colors = remember(deck) {
-        if (deck.isEmpty()) listOf(Color.Gray) else deck.map { it.rarity.color }
+        if (deck.isEmpty()) {
+            listOf(previewColor)
+        } else {
+            deck.map { it.rarity.color }
+        }
     }
     var currentIndex by remember { mutableIntStateOf(0) }
     val stepAnimatable = remember { Animatable(0f) }
-
-    LaunchedEffect(deck) {
+    LaunchedEffect(isCommitted, deck) {
+        if (!isCommitted) {
+            currentIndex = 0
+            stepAnimatable.snapTo(0f)
+            return@LaunchedEffect
+        }
         if (shapes.size > 1) {
             for (i in 0 until shapes.size - 1) {
                 currentIndex = i
@@ -253,19 +268,37 @@ fun LoadIndicator(
                     animationSpec = tween(durationMillis = 450)
                 )
             }
-            onAnimationComplete?.invoke()
-        } else {
-            onAnimationComplete?.invoke()
         }
+        onAnimationComplete?.invoke()
     }
-    val currentShape = if (currentIndex == 0 && stepAnimatable.value == 0f) defaultCircle else shapes[currentIndex]
-    val nextShape = shapes[(currentIndex + 1).coerceAtMost(shapes.size - 1)]
-
-    val activeMorph = remember(currentShape, nextShape) { Morph(currentShape, nextShape) }
-    val easedProgress = customEasing.transform(stepAnimatable.value)
-
-    val currentColor = colors[currentIndex]
-    val nextColor = colors[(currentIndex + 1).coerceAtMost(colors.size - 1)]
+    val currentShape = if (!isCommitted) {
+        previewShape
+    } else {
+        shapes[currentIndex.coerceIn(0, shapes.lastIndex)]
+    }
+    val nextShape = if (!isCommitted) {
+        previewShape
+    } else {
+        shapes[(currentIndex + 1).coerceAtMost(shapes.lastIndex)]
+    }
+    val activeMorph = remember(currentShape, nextShape) {
+        Morph(currentShape, nextShape)
+    }
+    val easedProgress = if (isCommitted) {
+        Interpolation.transform(stepAnimatable.value)
+    } else {
+        0f
+    }
+    val currentColor = if (!isCommitted) {
+        previewColor
+    } else {
+        colors[currentIndex.coerceIn(0, colors.lastIndex)]
+    }
+    val nextColor = if (!isCommitted) {
+        previewColor
+    } else {
+        colors[(currentIndex + 1).coerceAtMost(colors.lastIndex)]
+    }
     val animatedColor = lerp(currentColor, nextColor, easedProgress)
     Box(
         modifier = modifier
@@ -297,14 +330,7 @@ fun LoadIndicator(
             }
     )
 }
-interface AuxiTheme {
-    val Name: String
-    @Composable
-    fun DrawBackground(
-        state: VisualState,
-        modifier: Modifier
-    )
-}
+
 val GACHA_SHAPE_POOL = listOf(
     RoundedPolygon.star(numVerticesPerRadius = 4, innerRadius = 0.5f, rounding = CornerRounding(0.1f)),
     RoundedPolygon.pill(),
@@ -317,48 +343,51 @@ val GACHA_SHAPE_POOL = listOf(
     RoundedPolygon.pill(),
     RoundedPolygon.circle()
 )
-sealed class PagesProfiles(
+abstract class PagesProfiles(
     val rarity: ScreenRarity,
-    open val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+    open val displayShape: RoundedPolygon =
+        GACHA_SHAPE_POOL.random(),
+    val assessmentType: AssessmentType? = null,
+    val assessmentConfig: ProbGenConf? = null
 ) {
     @Composable
-    abstract fun Content(onEarnPoints: (Float) -> Unit)
-    data class AdditionAssessment(
-        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
-    ) : PagesProfiles(ScreenRarity.COMMON, displayShape) {
-        @Composable
-        override fun Content(onEarnPoints: (Float) -> Unit) {
-            AddAssesment(OnAssessmentCompleted = { score, _ -> onEarnPoints(score) })
-        }
-    }
-    data class SubtractionAssessment(
-        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
-    ) : PagesProfiles(ScreenRarity.RARE, displayShape) {
-        @Composable
-        override fun Content(onEarnPoints: (Float) -> Unit) {
-            // SubtractionAssesment(OnAssessmentCompleted = { score, _ -> onEarnPoints(score) })
-        }
-    }
-    data class GridPuzzle(
-        override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
-    ) : PagesProfiles(ScreenRarity.EPIC, displayShape) {
-        @Composable
-        override fun Content(onEarnPoints: (Float) -> Unit) {
-            GridPuzzleScreenPreview()
-        }
-    }
-    companion object {
-        val COMMON_POOL: List<() -> PagesProfiles> = listOf { AdditionAssessment() }
-        val RARE_POOL: List<() -> PagesProfiles> = listOf { SubtractionAssessment() }
-        val EPIC_POOL: List<() -> PagesProfiles> = listOf { GridPuzzle() }
-    }
+    abstract fun Content(
+        Prepared: PreparedAssessment?,
+        Session: AssessmentSession?,
+        onEarnPoints: (Float) -> Unit
+    )
 }
-enum class ScreenRarity { COMMON, RARE, EPIC }
-val ScreenRarity.color: Color
+object PageRegistry {
+
+    val COMMON_POOL: List<() -> PagesProfiles> =
+        listOf(
+            { AdditionAssessment() },
+            { GridPuzzle() }
+        )
+
+    val RARE_POOL: List<() -> PagesProfiles> =
+        listOf(
+            { GridPuzzle()}
+        )
+
+    val EPIC_POOL: List<() -> PagesProfiles> =
+        listOf(
+            { GridPuzzle() }
+        )
+}
+enum class AssessmentType {
+    ADDITION,
+    SUBTRACTION,
+    MULTIPLICATION,
+    DIVISION,
+    RANDOM
+}
+enum class ScreenRarity { COMMON, RARE, EPIC }                                  
+val ScreenRarity.color: Color                                                   
     get() = when (this) {
         ScreenRarity.COMMON -> Color(0xFF81D4FA)
         ScreenRarity.RARE -> Color(0xFFB388FF)
-        ScreenRarity.EPIC -> Color(0xFFFFD54F) 
+        ScreenRarity.EPIC -> Color(0xFFFFD54F)
     }
 /* SCREEN LOGIC SENTINELS */
 class AssessmentHistory{
@@ -396,26 +425,21 @@ object ProblemGenerator {
         AvailableOperations: List<MathItemSource> = OperationList,
         AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
         History: AssessmentHistory? = null,
-        MaxAttempts: Int = 200
+        MaxAttempts: Int = 50
     ): ProblemSeed {
         var FinalX: MathItemSource
         var FinalY: MathItemSource
         var FinalOP: MathItemSource
         var FinalAns: MathItemSource
         var Attempts = 0
-
         do {
             Attempts++
-
             FinalX = if (Config.RandomizeX) AvailableNumbers.random()
             else (Config.OverrideX ?: AvailableNumbers[0])
-
             FinalY = if (Config.RandomizeY) AvailableNumbers.random()
             else (Config.OverrideY ?: AvailableNumbers[0])
-
             FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
             else (Config.OverrideOP ?: AvailableOperations[0])
-
             val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
             val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
@@ -429,15 +453,11 @@ object ProblemGenerator {
             val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
             val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
             if (!Config.AllowTrivial && IsTrivial) continue
-
             val IsDuplicate = History?.AlreadyUsed(FinalX.Value, FinalOP.Value, FinalY.Value) ?: false
             if (IsDuplicate) continue
-
             break
         } while (Attempts < MaxAttempts)
-
         History?.Record(FinalX.Value, FinalOP.Value, FinalY.Value)
-
         return ProblemSeed(
             XItem = FinalX,
             YItem = FinalY,
@@ -451,62 +471,237 @@ class GachaManager {
         private set
     var totalPulls by mutableIntStateOf(0)
         private set
-    var rarePityCounter by mutableIntStateOf(0)
+    var rarePityCounter by mutableFloatStateOf(0f)
         private set
-    var epicPityCounter by mutableIntStateOf(0)
+    var epicPityCounter by mutableFloatStateOf(0f)
         private set
-
-    var activeDeck by mutableStateOf(generateInitialDeck())
+    private var nextEntryId = 0L
+    private var nextAssessmentId = 0L
+    var activeDeck by mutableStateOf(emptyList<DeckEntry>())
         private set
-
+    private fun calculateRareRate(pity: Float): Float =
+        0.05f + pity * 0.03f
+    private fun calculateEpicRate(pity: Float): Float =
+        0.0003f + pity * 0.01f
     fun addPoints(amount: Float) {
         totalPoints += amount
     }
+    private data class GachaSnapshot(
+        val points: Float,
+        val pulls: Int,
+        val rarePity: Float,
+        val epicPity: Float,
+        val nextEntryId: Long,
+        val nextAssessmentId: Long
+    )
+    private data class PullResult(
+        val deck: List<DeckEntry>,
+        val points: Float,
+        val pulls: Int,
+        val rarePity: Float,
+        val epicPity: Float,
+        val nextEntryId: Long,
+        val nextAssessmentId: Long
+    )
+    private fun createEntry(
+        profile: PagesProfiles,
+        entryId: Long,
+        assessmentId: Long
+    ): DeckEntry {
+        val type = profile.assessmentType
+        val config = profile.assessmentConfig
+        val prepared = if (type != null && config != null) {
+            AssessmentPreparer.Prepare(
+                id = assessmentId,
+                type = type,
+                config = config,
+                pageCount = 3,
+                blocksPerPage = 3
+            )
+        } else {
+            null
+        }
+        return DeckEntry(
+            id = entryId,
+            profile = profile,
+            assessment = prepared
+        )
+    }
+    suspend fun initialize() {
+        if (activeDeck.isNotEmpty()) return
 
-    val currentRareRate: Float
-        get() = 0.05f + (rarePityCounter * 0.03f)
-    val currentEpicRate: Float
-        get() = 0.003f + (epicPityCounter * 0.01f)
+        val firstEntryId = nextEntryId
+        val firstAssessmentId = nextAssessmentId
 
-    /**
-     * Executes pull-to-refresh gacha logic off the UI thread.
-     * Precomputes all 10 screens and their problem seeds before returning.
-     */
-    fun executePull(): Boolean {
-        activeDeck = List(10) { drawSingleScreen() }
+        val result = withContext(Dispatchers.Default) {
+            var entryId = firstEntryId
+            var assessmentId = firstAssessmentId
+
+            val deck = List(10) {
+                val profile = PageRegistry.COMMON_POOL.random()()
+                val needsAssessment = profile.assessmentType != null
+
+                createEntry(
+                    profile = profile,
+                    entryId = ++entryId,
+                    assessmentId = if (needsAssessment) {
+                        ++assessmentId
+                    } else {
+                        assessmentId
+                    }
+                )
+            }
+            Triple(deck, entryId, assessmentId)
+        }
+        nextEntryId = result.second
+        nextAssessmentId = result.third
+        activeDeck = result.first
+    }
+    suspend fun executePull(): Boolean {
+        val snapshot = GachaSnapshot(
+            points = totalPoints,
+            pulls = totalPulls,
+            rarePity = rarePityCounter,
+            epicPity = epicPityCounter,
+            nextEntryId = nextEntryId,
+            nextAssessmentId = nextAssessmentId
+        )
+        val result = withContext(Dispatchers.Default) {
+            preparePull(snapshot)
+        }
+        totalPoints = result.points
+        totalPulls = result.pulls
+        rarePityCounter = result.rarePity
+        epicPityCounter = result.epicPity
+        nextEntryId = result.nextEntryId
+        nextAssessmentId = result.nextAssessmentId
+        activeDeck = result.deck
         return true
     }
+    private fun preparePull(
+        initial: GachaSnapshot
+    ): PullResult {
+        var points = initial.points
+        var pulls = initial.pulls
+        var rarePity = initial.rarePity
+        var epicPity = initial.epicPity
+        var entryId = initial.nextEntryId
+        var assessmentId = initial.nextAssessmentId
 
-    private fun drawSingleScreen(): PagesProfiles {
-        if (totalPoints < 1f) {
-            return PagesProfiles.COMMON_POOL.random()()
-        }
-        totalPoints -= 1f
-        totalPulls += 1
-        val roll = (1..10000).random() / 10000f
-        val isEpicHardPity = epicPityCounter >= 49
-        val isRareHardPity = rarePityCounter >= 9
-        val pageFactory = when {
-            isEpicHardPity || roll <= currentEpicRate -> {
-                epicPityCounter = 0
-                rarePityCounter++
-                PagesProfiles.EPIC_POOL.random()
-            }
-            isRareHardPity || roll <= (currentEpicRate + currentRareRate) -> {
-                rarePityCounter = 0
-                epicPityCounter++
-                PagesProfiles.RARE_POOL.random()
-            }
-            else -> {
-                rarePityCounter++
-                epicPityCounter++
-                PagesProfiles.COMMON_POOL.random()
-            }
-        }
-        return pageFactory()
-    }
+        val deck = List(10) {
+            val profile: PagesProfiles
+            when {
+                points < 0f -> {
+                    rarePity += 0.25f
+                    epicPity += 0.25f
+                    profile = PageRegistry.COMMON_POOL.random()()
+                }
+                points < 1f -> {
+                    rarePity += 0.5f
+                    epicPity += 0.5f
+                    profile = PageRegistry.COMMON_POOL.random()()
+                }
+                else -> {
+                    points -= 1f
+                    pulls++
+                    val roll = kotlin.random.Random.nextFloat()
+                    val epicRate = calculateEpicRate(epicPity)
+                    val rareRate = calculateRareRate(rarePity)
 
-    private fun generateInitialDeck(): List<PagesProfiles> {
-        return List(10) { PagesProfiles.COMMON_POOL.random()() }
+                    val factory = when {
+                        epicPity >= 49f || roll < epicRate -> {
+                            rarePity = 0f
+                            epicPity = 0f
+                            PageRegistry.EPIC_POOL.random()
+                        }
+                        rarePity >= 9f ||
+                                roll < epicRate + rareRate -> {
+                            rarePity = 0f
+                            epicPity += 1f
+                            PageRegistry.RARE_POOL.random()
+                        }
+                        else -> {
+                            rarePity += 1f
+                            epicPity += 1f
+                            PageRegistry.COMMON_POOL.random()
+                        }
+                    }
+                    profile = factory()
+                }
+            }
+            val needsAssessment = profile.assessmentType != null
+            createEntry(
+                profile = profile,
+                entryId = ++entryId,
+                assessmentId = if (needsAssessment) {
+                    ++assessmentId
+                } else {
+                    assessmentId
+                }
+            )
+        }
+        return PullResult(
+            deck = deck,
+            points = points,
+            pulls = pulls,
+            rarePity = rarePity,
+            epicPity = epicPity,
+            nextEntryId = entryId,
+            nextAssessmentId = assessmentId
+        )
     }
+}
+data class PreparedAssessment(
+    val id: Long,
+    val type: AssessmentType,
+    val problems: List<List<ProblemSeed>>
+)
+object AssessmentPreparer {
+    fun Prepare(
+        id: Long,
+        type: AssessmentType,
+        config: ProbGenConf,
+        pageCount: Int = 3,
+        blocksPerPage: Int = 3
+    ): PreparedAssessment {
+        val history = AssessmentHistory()
+
+        val problems = List(pageCount) {
+            List(blocksPerPage) {
+                ProblemGenerator.GenerateProblem(
+                    Config = config,
+                    History = history
+                )
+            }
+        }
+
+        return PreparedAssessment(
+            id = id,
+            type = type,
+            problems = problems
+        )
+    }
+}
+data class DeckEntry(
+    val id: Long,
+    val profile: PagesProfiles,
+    val assessment: PreparedAssessment?
+)
+class AssessmentSession(
+    prepared: PreparedAssessment
+) {
+    val pageStates: List<List<MathBlockState>> =
+        prepared.problems.map { page ->
+            page.map { seed ->
+                MathBlockState(
+                    iX = seed.XItem,
+                    iY = seed.YItem,
+                    iOP = seed.OPItem,
+                    iAns = seed.AnsItem
+                )
+            }
+        }
+    var currentPage by mutableIntStateOf(0)
+    var isCompleted by mutableStateOf(false)
+    var scoreAwarded by mutableStateOf(false)
 }
