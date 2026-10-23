@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.skins.AuxiTheme
@@ -51,7 +53,6 @@ import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
-
 class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
@@ -155,7 +156,7 @@ fun EquationBlock(
             horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NumberContainer(
+            EntityContainer(
                 Items = NumberList,
                 Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
@@ -163,15 +164,16 @@ fun EquationBlock(
                 ValueShift = { BlockState.X = it },
                 VertScrollEnabled = XScrolling
             )
-            NumberContainer(
+            EntityContainer(
                 Items = OperationList,
                 Role = BlockRole.OPLOCKED,
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
-                VertScrollEnabled = OPScrolling
+                VertScrollEnabled = OPScrolling,
+                TextSize = 25.sp
             )
-            NumberContainer(
+            EntityContainer(
                 Items = NumberList,
                 Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 ActiveTheme = Theme,
@@ -192,7 +194,7 @@ fun EquationBlock(
                     color = TextColor
                 )
             }
-            NumberContainer(
+            EntityContainer(
                 PagedItems = OperationLibraries,
                 PagedStates = AnsListStates,
                 PagerState = AnsPagerState,
@@ -207,21 +209,25 @@ fun EquationBlock(
     }
 }
 @Composable
-fun NumberContainer(
+fun EntityContainer(
     Items: List<MathItemSource> = emptyList(),
     PagedItems: List<List<MathItemSource>> = emptyList(),
     IsHorizontalPaged: Boolean = false,
     Role: BlockRole = BlockRole.NUMBER,
     AnswerState: Anstate = Anstate.INVALID,
     ActiveTheme: AuxiTheme = MaterialDesign,
-    Width: Dp = if (Role == BlockRole.OPERATION || Role == BlockRole.OPLOCKED) 50.dp else 85.dp,
+    Width: Dp = if (
+        Role == BlockRole.OPERATION ||
+        Role == BlockRole.OPLOCKED
+        ) 50.dp else 85.dp,
     State: LazyListState = rememberLazyListState(),
     PagedStates: List<LazyListState> = emptyList(),
     PagerState: PagerState = rememberPagerState { PagedItems.size },
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
     VertScrollEnabled: Boolean = true,
-    HorScrollEnabled: Boolean = false
+    HorScrollEnabled: Boolean = false,
+    TextSize : TextUnit = 30.sp
 ) {
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
@@ -242,7 +248,8 @@ fun NumberContainer(
                 State = TargetState,
                 BackgroundSlot = BackgroundSlot,
                 ValueShift = ValueShift,
-                IsScrollEnabled = VertScrollEnabled
+                IsScrollEnabled = VertScrollEnabled,
+                TextSize = TextSize
             )
         }
     } else {
@@ -255,7 +262,8 @@ fun NumberContainer(
             State = State,
             BackgroundSlot = BackgroundSlot,
             ValueShift = ValueShift,
-            IsScrollEnabled = VertScrollEnabled
+            IsScrollEnabled = VertScrollEnabled,
+            TextSize = TextSize
         )
     }
 }
@@ -269,12 +277,12 @@ private fun SingleNumberColumn(
     State: LazyListState,
     BackgroundSlot: (@Composable (VisualState) -> Unit)?,
     ValueShift: (MathItemSource) -> Unit,
-    IsScrollEnabled: Boolean
+    IsScrollEnabled: Boolean,
+    TextSize: TextUnit = 30.sp
 ) {
     val Haptic = LocalHapticFeedback.current
     val View = LocalView.current
     val ActiveIndex by remember { derivedStateOf { State.firstVisibleItemIndex } }
-
     val VisualState = remember(Role, ActiveIndex, AnswerState) {
         VisualState(Role = Role, ActiveIndex = ActiveIndex, NumberState = AnswerState)
     }
@@ -304,7 +312,7 @@ private fun SingleNumberColumn(
                 modifier = Modifier.size(Width)
             )
         }
-        if (!IsScrollEnabled) {
+        if (!IsScrollEnabled && Role != BlockRole.SCORE) {
             Image(
                 painter = painterResource(R.drawable.outlock),
                 contentDescription = "Scrolling locked",
@@ -323,21 +331,23 @@ private fun SingleNumberColumn(
             modifier = Modifier
                 .height(100.dp)
                 .width(Width)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
                 .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.Transparent,
-                            0.25f to Color.Black,
-                            0.75f to Color.Black,
-                            1.0f to Color.Transparent
-                        )
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            },
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.25f to Color.Black,
+                                0.75f to Color.Black,
+                                1.0f to Color.Transparent
+                            )
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                },
             flingBehavior = rememberSnapFlingBehavior(lazyListState = State),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 25.dp)
         ) {
@@ -351,7 +361,7 @@ private fun SingleNumberColumn(
                     Text(
                         text = Items[Index].Display,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 30.sp,
+                        fontSize = TextSize,
                         color = Items[Index].TextColor ?: BackgroundColor
                     )
                 }

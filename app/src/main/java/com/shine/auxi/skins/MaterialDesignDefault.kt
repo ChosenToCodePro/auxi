@@ -1,5 +1,4 @@
 package com.shine.auxi.skins
-
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode

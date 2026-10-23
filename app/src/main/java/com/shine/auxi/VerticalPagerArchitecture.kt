@@ -1,7 +1,12 @@
 package com.shine.auxi
 import android.annotation.SuppressLint
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -9,18 +14,37 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -28,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,23 +67,33 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.PrimaryContainer
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.content.edit
+import com.shine.auxi.settings.ScoreStorage
 @Composable
 fun MainAppScreen() {
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
     var isShufflingComplete by remember { mutableStateOf(false) }
     var pointsUsed by remember { mutableFloatStateOf(0f) }
-    val gachaManager = remember { GachaManager() }
+    val context = LocalContext.current
+    val gachaManager = remember { GachaManager(context, scope) }
     var isRefreshing by remember { mutableStateOf(false) }
     var isCommitted by remember { mutableStateOf(false) }
     LaunchedEffect(gachaManager) { gachaManager.initialize() }
@@ -75,6 +110,8 @@ fun MainAppScreen() {
         onShufflingCompleteChange = { isShufflingComplete = it },
         pointsUsed = pointsUsed,
         onRefreshAnimationComplete = {},
+        onAccountSignIn = { gachaManager.loadAccountProgress() },
+        onSignOut = { gachaManager.resetProgress() },
         onRefresh = {
             if (!isRefreshing) {
                 scope.launch {
@@ -90,7 +127,7 @@ fun MainAppScreen() {
                                 pointsBefore - gachaManager.totalPoints
                                 ).coerceAtLeast(0f)
                         isCommitted = true
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         isCommitted = false
                         isRefreshing = false
                         isShufflingComplete = false
@@ -144,11 +181,14 @@ fun ExpandingVerticalPager(
     onShufflingCompleteChange: (Boolean) -> Unit,
     pointsUsed: Float,
     onRefreshAnimationComplete: () -> Unit,
+    onAccountSignIn: suspend () -> Unit,
+    onSignOut: suspend () -> Unit,
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
     val scoreListState = rememberLazyListState()
     val targetPointIndex = remember(totalPoints) {
         totalPoints.toInt().coerceIn(0, ScoreLibrary.lastIndex)
@@ -250,25 +290,31 @@ fun ExpandingVerticalPager(
                                 }
                             }
                     ) {
-                        pageContent(pageIndex)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    top = with(LocalDensity.current) {
+                                        (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
+                                    }
+                                )
+                        ) {
+                            pageContent(pageIndex)
+                        }
                     }
                 }
             }
         }
-        Box(
+        TopBar(
+            scoreListState = scoreListState,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 16.dp, end = 16.dp)
-        ) {
-            NumberContainer(
-                Items = ScoreLibrary,
-                State = scoreListState,
-                Width = 55.dp,
-                VertScrollEnabled = false,
-                ValueShift = {}
-            )
-        }
+                .align(Alignment.TopCenter)
+                .onSizeChanged { topBarHeightPx = it.height },
+            onSettingsClick = {
+            },
+            onAccountSignIn = onAccountSignIn,
+            onSignedOut = onSignOut
+        )
         LoadingOverlay(
             isVisible = isRefreshing,
             isShufflingComplete = isShufflingComplete,
@@ -280,6 +326,24 @@ fun ExpandingVerticalPager(
                 onRefreshAnimationComplete()
             }
         )
+        AnimatedVisibility(
+            visible = pagerState.currentPage > 0 && !isRefreshing,
+            enter = fadeIn() + slideInVertically { fullHeight -> fullHeight },
+            exit = fadeOut() + slideOutVertically { fullHeight -> fullHeight },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 40.dp, end = 16.dp)
+        ) {
+            FloatingActionButton(
+                onClick = onRefresh,
+                modifier = Modifier
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Refresh deck"
+                )
+            }
+        }
         val pullProgress = refreshState.distanceFraction.coerceIn(0f, 1f)
         val indicatorOffset = with(LocalDensity.current) {
             (pullProgress * 100.dp.toPx()).toDp()
@@ -458,13 +522,11 @@ fun LoadingOverlay(
             ) {
                 FloatingLoadingText(
                     text = "Shuffling Your Decks and Loading Them In",
-                    style = MaterialTheme.typography.headlineSmall,
                     color = TextColor,
                     start = textAnimationStarted
                 )
                 FloatingLoadingText(
                     text = "Used: $usedText Points",
-                    style = MaterialTheme.typography.bodyMedium,
                     color = TextColor,
                     start = textAnimationStarted,
                     delayMillis = 1000L
@@ -477,23 +539,19 @@ fun LoadingOverlay(
 @Composable
 private fun FloatingLoadingText(
     text: String,
-    style: androidx.compose.ui.text.TextStyle,
     color: Color,
     start: Boolean,
     delayMillis: Long = 0L
 ) {
     val offsetY = remember { Animatable(24f) }
     val textAlpha = remember { Animatable(0f) }
-
     LaunchedEffect(start) {
         if (!start) {
             offsetY.snapTo(24f)
             textAlpha.snapTo(0f)
             return@LaunchedEffect
         }
-
         delay(delayMillis.milliseconds)
-
         kotlinx.coroutines.coroutineScope {
             launch {
                 offsetY.animateTo(
@@ -504,9 +562,7 @@ private fun FloatingLoadingText(
                     )
                 )
             }
-
             launch {
-                // A quick ignition, followed by progressively softer flickers.
                 textAlpha.animateTo(
                     1f,
                     tween(100, easing = Interpolation)
@@ -530,10 +586,8 @@ private fun FloatingLoadingText(
             }
         }
     }
-
     Text(
         text = text,
-        style = style,
         color = color,
         textAlign = TextAlign.Center,
         modifier = Modifier
@@ -542,4 +596,393 @@ private fun FloatingLoadingText(
                 alpha = textAlpha.value
             }
     )
+}
+@Composable
+fun TopBar(
+    modifier: Modifier = Modifier,
+    scoreListState: LazyListState,
+    currentPoints: Float = 0f,
+    lifetimePoints: Float = 0f,
+    onSettingsClick: () -> Unit = {},
+    onAccountSignIn: suspend () -> Unit,
+    onSignedOut: suspend () -> Unit
+) {
+    var showProfileCard by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Spacer(Modifier.width(8.dp))
+        EntityContainer(
+            Items = ScoreLibrary,
+            State = scoreListState,
+            Width = 40.dp,
+            VertScrollEnabled = false,
+            ValueShift = {},
+            TextSize = 20.sp,
+            Role = BlockRole.SCORE
+        )
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = { showProfileCard = true }) {
+            Icon(
+                painter = painterResource(R.drawable.account_circle),
+                contentDescription = "Open profile",
+                modifier = Modifier.size(25.dp),
+                tint = TextColor
+            )
+        }
+    }
+    if (showProfileCard) {
+        Dialog(
+            onDismissRequest = { showProfileCard = false }
+        ) {
+            ProfileAccountCard(
+                currentPoints = currentPoints,
+                lifetimePoints = lifetimePoints,
+                onSettingsClick = {
+                    showProfileCard = false
+                    onSettingsClick()
+                },
+                onDismiss = {
+                    showProfileCard = false
+                },
+                onSignedIn = onAccountSignIn,
+                onSignedOut = onSignedOut
+            )
+        }
+    }
+}
+private enum class ProfileView {
+    HOME,
+    SIGN_IN,
+    SIGN_UP,
+    ACCOUNTS
+}
+@Composable
+private fun ProfileAccountCard(
+    currentPoints: Float,
+    lifetimePoints: Float,
+    onSettingsClick: () -> Unit,
+    onDismiss: () -> Unit,
+    onSignedIn: suspend () -> Unit,
+    onSignedOut: suspend () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var view by remember { mutableStateOf(ProfileView.HOME) }
+    var signedIn by remember {
+        mutableStateOf(AuthManager.isSignedIn())
+    }
+    var busy by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var savedEmails by remember {
+        mutableStateOf(
+            context.getSharedPreferences(
+                "auxiliary_accounts",
+                android.content.Context.MODE_PRIVATE
+            ).getStringSet("emails", emptySet())
+                ?.toList()
+                ?: emptyList()
+        )
+    }
+    fun rememberEmail(value: String) {
+        val normalized = value.trim()
+        if (normalized.isBlank()) return
+        val updated = (savedEmails + normalized).distinct()
+        savedEmails = updated
+        context.getSharedPreferences(
+            "auxiliary_accounts",
+            android.content.Context.MODE_PRIVATE
+        ).edit {
+            putStringSet("emails", updated.toSet())
+        }
+    }
+    fun runAuth(
+        action: suspend () -> Unit,
+        successMessage: String
+    ) {
+        scope.launch {
+            busy = true
+            status = ""
+
+            try {
+                action()
+                signedIn = AuthManager.isSignedIn()
+                if (signedIn && view == ProfileView.SIGN_IN) {
+                    onSignedIn()
+                }
+                status = successMessage
+                if (signedIn) {
+                    rememberEmail(email)
+                    password = ""
+                    view = ProfileView.HOME
+                }
+            } catch (error: Exception) {
+                status = error.message ?: "Authentication failed."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        shape = RoundedCornerShape(28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = Icons.Default.AccountCircle,
+                    contentDescription = "Profile avatar",
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(Modifier.weight(0.5f))
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close profile"
+                    )
+                }
+            }
+            Text(
+                text = when (view) {
+                    ProfileView.SIGN_IN -> "Sign in"
+                    ProfileView.SIGN_UP -> "Create account"
+                    ProfileView.ACCOUNTS -> "Manage accounts"
+                    ProfileView.HOME -> "Your Account"
+                },
+                style = MaterialTheme.typography.headlineSmall
+            )
+            if (view == ProfileView.HOME) {
+                Text(
+                    text = if (signedIn) {
+                        "Signed in"
+                    } else {
+                        "Guest account"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ProfileStat(
+                        label = "Current points",
+                        value = currentPoints,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStat(
+                        label = "Lifetime points",
+                        value = lifetimePoints,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (!signedIn) {
+                    Button(
+                        onClick = {
+                            status = ""
+                            view = ProfileView.SIGN_IN
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sign in")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            status = ""
+                            view = ProfileView.SIGN_UP
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Create account")
+                    }
+                } else {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            runAuth(
+                                action = {
+                                    AuthManager.signOut()
+                                    onSignedOut()
+                                    ScoreStorage.saveScore(context, 0f)
+                                    ScoreStorage.saveLifetimeScore(context, 0f)
+                                },
+                                successMessage = "Signed out. Progress reset."
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sign out")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("General settings")
+                }
+            }
+            if (
+                view == ProfileView.SIGN_IN ||
+                view == ProfileView.SIGN_UP
+            ) {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation =
+                        PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !busy &&
+                            email.isNotBlank() &&
+                            password.isNotBlank(),
+                    onClick = {
+                        if (view == ProfileView.SIGN_IN) {
+                            runAuth(
+                                action = {
+                                    AuthManager.signIn(email, password)
+                                },
+                                successMessage = "Signed in."
+                            )
+                        } else {
+                            runAuth(
+                                action = {
+                                    AuthManager.signUp(email, password)
+                                },
+                                successMessage = "Account created."
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (busy) "Please wait..."
+                        else if (view == ProfileView.SIGN_IN) {
+                            "Sign in"
+                        } else {
+                            "Create account"
+                        }
+                    )
+                }
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        status = ""
+                        view = if (view == ProfileView.SIGN_IN) {
+                            ProfileView.SIGN_UP
+                        } else {
+                            ProfileView.SIGN_IN
+                        }
+                    }
+                ) {
+                    Text(
+                        if (view == ProfileView.SIGN_IN) {
+                            "Need an account? Create one"
+                        } else {
+                            "Already registered? Sign in"
+                        }
+                    )
+                }
+                TextButton(
+                    enabled = !busy,
+                    onClick = { view = ProfileView.HOME }
+                ) {
+                    Text("Back")
+                }
+            }
+            if (view == ProfileView.ACCOUNTS) {
+                if (savedEmails.isEmpty()) {
+                    Text("No previously used accounts.")
+                }
+                savedEmails.forEach { savedEmail ->
+                    OutlinedButton(
+                        onClick = {
+                            email = savedEmail
+                            password = ""
+                            status = ""
+                            view = ProfileView.SIGN_IN
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(savedEmail)
+                    }
+                }
+                Text(
+                    "Choose an email, then enter its password to sign in."
+                )
+                TextButton(
+                    onClick = { view = ProfileView.HOME }
+                ) {
+                    Text("Back")
+                }
+            }
+            if (busy) {
+                CircularProgressIndicator()
+            }
+            if (status.isNotBlank()) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun ProfileStat(
+    label: String,
+    value: Float,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                text = if (value % 1f == 0f) {
+                    value.toInt().toString()
+                } else {
+                    value.toString()
+                },
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+    }
 }

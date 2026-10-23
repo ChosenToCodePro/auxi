@@ -106,6 +106,14 @@ object MaterialDesign: AuxiTheme {
                     modifier = modifier.background(FadeColors)
                 )
             }
+            BlockRole.SCORE -> {
+                MaterialWheel(
+                    Ticks = state.ActiveIndex,
+                    modifier = modifier,
+                    Rad = 4,
+                    Color = Primary
+                )
+            }
         }
     }
 }

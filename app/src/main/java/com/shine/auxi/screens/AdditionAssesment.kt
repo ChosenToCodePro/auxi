@@ -56,14 +56,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
-
 val AdditionAssessmentConfig = ProbGenConf(
     RandomizeX = true,
     RandomizeY = true,
     RandomizeOP = false,
     RandomizeAns = true,
     OverrideOP = OperationList.first { it.Value == "+" },
-    AllowTrivial = false,
+    AllowTrivial = false
 )
 data class AdditionAssessment(
     override val displayShape: RoundedPolygon =
@@ -89,7 +88,7 @@ data class AdditionAssessment(
         AddAssesment(
             Prepared = assessment,
             Session = session,
-            OnAssessmentCompleted = { score, maxScore ->
+            OnAssessmentCompleted = { score, _ ->
                 if (!session.scoreAwarded) {
                     session.scoreAwarded = true
                     onEarnPoints(score)
