@@ -3,11 +3,10 @@ package com.shine.auxi.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-
 val TextColor : Color
     @Composable
     get() = MaterialTheme.colorScheme.onBackground
-val PrimaryContainer : Color
+val PrimaryCont : Color
     @Composable
     get() = MaterialTheme.colorScheme.primaryContainer
 val BackgroundColor : Color
@@ -25,6 +24,9 @@ val Secondary: Color
 val Tertiary: Color
     @Composable
     get() = MaterialTheme.colorScheme.tertiary
+val TertiaryCont: Color
+    @Composable
+    get() = MaterialTheme.colorScheme.tertiaryContainer
 val JustWrong = Color(0xFFFF7171)
 val Correct = Color(0xFF81BE81)
 val PerchColor = Color(0xFFFCCAB0)

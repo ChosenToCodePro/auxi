@@ -33,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
@@ -62,7 +65,7 @@ object SettingsItems {
         ),
         MainSettingItem(
             title = "Accessibility",
-            subtitle = "Motion and clarity",
+            subtitle = "Adjust Motion",
             icon = Icons.Default.AccessibilityNew,
             route = ACCESSIBILITY
         )
@@ -71,43 +74,67 @@ object SettingsItems {
 @Composable
 fun MainSettingsUI(
     settingsConfig: SettingsConfig,
+    onClose: () -> Unit,
+    onHomeChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
-) {
+){
     val navController = rememberNavController()
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != null) {
+            onHomeChanged(currentRoute == SettingsItems.HOME)
+        }
+    }
     NavHost(
         navController = navController,
         startDestination = SettingsItems.HOME,
         modifier = modifier
-            .background(BackgroundColor)
             .fillMaxSize()
+            .background(BackgroundColor)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         enterTransition = {
             slideInHorizontally(
-                animationSpec = tween(300),
+                animationSpec = tween(350),
                 initialOffsetX = { it }
-            ) + fadeIn(animationSpec = tween(180))
+            ) + fadeIn(animationSpec = tween(200))
         },
         exitTransition = {
             slideOutHorizontally(
-                animationSpec = tween(300),
-                targetOffsetX = { -it / 4 }
-            ) + fadeOut(animationSpec = tween(180))
+                animationSpec = tween(350),
+                targetOffsetX = { -it / 3 }
+            ) + fadeOut(animationSpec = tween(200))
         },
         popEnterTransition = {
             slideInHorizontally(
-                animationSpec = tween(300),
-                initialOffsetX = { -it / 4 }
-            ) + fadeIn(animationSpec = tween(180))
+                animationSpec = tween(350),
+                initialOffsetX = { -it / 3 }
+            ) + fadeIn(animationSpec = tween(200))
         },
         popExitTransition = {
             slideOutHorizontally(
-                animationSpec = tween(300),
+                animationSpec = tween(350),
                 targetOffsetX = { it }
-            ) + fadeOut(animationSpec = tween(180))
+            ) + fadeOut(animationSpec = tween(200))
+        },
+        predictivePopEnterTransition = { _ ->
+            slideInHorizontally(
+                animationSpec = tween(350),
+                initialOffsetX = { -it / 3 }
+            ) + fadeIn(animationSpec = tween(200))
+        },
+        predictivePopExitTransition = { _ ->
+            slideOutHorizontally(
+                animationSpec = tween(350),
+                targetOffsetX = { it }
+            ) + fadeOut(animationSpec = tween(200))
         }
     ) {
         composable(SettingsItems.HOME) {
-            SettingsPageLayout(title = "Auxiliary Settings") {
+            SettingsPageLayout(
+                title = "Auxiliary Settings",
+                onBack = onClose
+            ) {
                 SettingsItems.main.forEach { item ->
                     SettingsOptionCard(
                         icon = item.icon,
@@ -133,7 +160,9 @@ fun MainSettingsUI(
                 title = "Accessibility",
                 onBack = { navController.popBackStack() }
             ) {
-                AccessibilityPage()
+                AccessibilityPage(
+                    settingsConfig = settingsConfig
+                )
             }
         }
     }
@@ -214,6 +243,7 @@ fun SettingsPageLayout(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(BackgroundColor)
             .padding(horizontal = 24.dp)
     ) {
         IconButton(

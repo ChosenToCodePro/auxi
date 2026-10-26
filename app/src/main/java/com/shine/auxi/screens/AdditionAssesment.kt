@@ -77,21 +77,18 @@ data class AdditionAssessment(
     override fun Content(
         Prepared: PreparedAssessment?,
         Session: AssessmentSession?,
-        onEarnPoints: (Float) -> Unit
+        onEarnPoints: (String, Float) -> Unit
     ) {
-        val assessment = requireNotNull(Prepared) {
-            "AdditionAssessment requires prepared problems."
-        }
-        val session = requireNotNull(Session) {
-            "AdditionAssessment requires an assessment session."
-        }
+        val assessment = requireNotNull(Prepared) { "AdditionAssessment requires prepared problems." }
+        val session = requireNotNull(Session) { "AdditionAssessment requires an assessment session." }
         AddAssesment(
             Prepared = assessment,
             Session = session,
             OnAssessmentCompleted = { score, _ ->
-                if (!session.scoreAwarded) {
+                if (!session.isCompleted && !session.scoreAwarded) {
+                    session.isCompleted = true
                     session.scoreAwarded = true
-                    onEarnPoints(score)
+                    onEarnPoints(session.id, score)
                 }
             }
         )
@@ -147,7 +144,6 @@ fun rememberState(
         pageCount = { PageCount }
     )
     val Scope = rememberCoroutineScope()
-
     return remember(Pager, PageCount, EventDelay, Scope) {
         AssesmentState(
             Pager = Pager,
@@ -162,8 +158,7 @@ fun AddAssesment(
     Prepared: PreparedAssessment,
     Session: AssessmentSession,
     PageCount: Int = Prepared.problems.size,
-    BlocksPerPage: Int =
-        Prepared.problems.firstOrNull()?.size ?: 3,
+    BlocksPerPage: Int = Prepared.problems.firstOrNull()?.size ?: 3,
     IsHorizontalScrollEnabled: Boolean = false,
     OnAssessmentCompleted: (score: Float, maxPossibleScore: Float) -> Unit = { _, _ -> }
 ) {

@@ -4,8 +4,9 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.flow.first
+
 object Connect {
     private const val SUPABASE_URL = "https://qhyflxnijkzuidzarvgy.supabase.co"
     private const val SUPABASE_KEY = "sb_publishable_n7zP5SALmo4BDAHXxhPZ6w_Z5PNs7Zz"
@@ -18,7 +19,7 @@ object Connect {
     }
 }
 object AuthManager {
-    suspend fun signUp(
+    suspend fun SignUp(
         email: String,
         password: String
     ) {
@@ -27,7 +28,7 @@ object AuthManager {
             this.password = password
         }
     }
-    suspend fun signIn(
+    suspend fun SignIn(
         email: String,
         password: String
     ) {
@@ -36,13 +37,33 @@ object AuthManager {
             this.password = password
         }
     }
-    suspend fun signOut() {
+    suspend fun SignOut() {
         Connect.client.auth.signOut()
     }
-    fun currentUserId(): String? {
+    fun UserId(): String? {
         return Connect.client.auth.currentUserOrNull()?.id
     }
-    fun isSignedIn(): Boolean {
-        return currentUserId() != null
+    fun UserEmail(): String? {
+        return Connect.client.auth.currentUserOrNull()?.email
     }
+    fun IsSignedIn(): Boolean {
+        return UserId() != null
+    }
+    suspend fun AwaitSession() {
+        Connect.client.auth.sessionStatus.first {
+            it !is SessionStatus.Initializing
+        }
+    }
+}
+fun MaskEmail(email: String): String {
+    val atIndex = email.indexOf('@')
+
+    if (atIndex <= 0) return email
+
+    val localPart = email.substring(0, atIndex)
+    val domain = email.substring(atIndex)
+    val visibleCount = (localPart.length * 2) / 5
+    return localPart.take(visibleCount) +
+            "*".repeat(localPart.length - visibleCount) +
+            domain
 }

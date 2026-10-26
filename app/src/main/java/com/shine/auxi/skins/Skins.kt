@@ -20,7 +20,7 @@ import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
 import com.shine.auxi.ui.theme.PerchColor
 import com.shine.auxi.ui.theme.Primary
-import com.shine.auxi.ui.theme.PrimaryContainer
+import com.shine.auxi.ui.theme.PrimaryCont
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.Secondary
 import com.shine.auxi.ui.theme.Tertiary
@@ -80,7 +80,7 @@ object MaterialDesign: AuxiTheme {
                             .wrapContentSize(unbounded = true)
                             .size(300.dp),
                         Rad = 8,
-                        Color = PrimaryContainer,
+                        Color = PrimaryCont,
                         Continuous = state.Spinning
                     )
                 }

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
-
+import kotlinx.serialization.json.put
 object Send {
     suspend inline fun <reified T : @Serializable Any> insert(
         table: String,
@@ -28,6 +28,28 @@ object Send {
                     eq(idColumn, idValue)
                 }
             }
+    }
+    suspend fun awardAssessmentReward(
+        eventId: String,
+        amount: Float
+    ): AssessmentRewardResponse {
+        require(eventId.isNotBlank()) {
+            "Reward event ID must not be blank."
+        }
+        require(amount.isFinite() && amount >= 0f) {
+            "Reward amount must be finite and non-negative."
+        }
+
+        return Connect.client
+            .postgrest
+            .rpc(
+                "award_assessment_reward",
+                buildJsonObject {
+                    put("p_event_id", eventId)
+                    put("p_amount", amount.toDouble())
+                }
+            )
+            .decodeAs<AssessmentRewardResponse>()
     }
     suspend fun commitLocalGachaRefresh(
         results: List<LocalGachaSlotResult>

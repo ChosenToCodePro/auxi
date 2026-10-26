@@ -2,6 +2,8 @@ package com.shine.auxi
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -30,6 +32,7 @@ import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.LocalGachaSlotResult
+import com.shine.auxi.remote.PendingAssessmentReward
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
 import com.shine.auxi.screens.AdditionAssessment
@@ -38,6 +41,7 @@ import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.ui.theme.JustWrong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -237,6 +241,23 @@ val OperationLookupMaps: List<Map<String, Int>> by lazy {
     }
 }
 val Interpolation = CubicBezierEasing(0.14f, 0.77f, 0f, 1f)
+fun motionEasing(reduceMotion: Boolean): Easing {
+    return if (reduceMotion) {
+        LinearEasing
+    } else {
+        Interpolation
+    }
+}
+fun motionDuration(
+    durationMillis: Int,
+    reduceMotion: Boolean
+): Int {
+    return if (reduceMotion) {
+        0
+    } else {
+        durationMillis
+    }
+}
 @Composable
 fun LoadIndicator(
     deck: List<PagesProfiles>,
@@ -339,7 +360,6 @@ fun LoadIndicator(
             }
     )
 }
-
 val GACHA_SHAPE_POOL = listOf(
     RoundedPolygon.star(numVerticesPerRadius = 4, innerRadius = 0.5f, rounding = CornerRounding(0.1f)),
     RoundedPolygon.pill(),
@@ -363,11 +383,10 @@ abstract class PagesProfiles(
     abstract fun Content(
         Prepared: PreparedAssessment?,
         Session: AssessmentSession?,
-        onEarnPoints: (Float) -> Unit
+        onEarnPoints: (String, Float) -> Unit
     )
 }
 object PageRegistry {
-
     val COMMON_POOL: List<() -> PagesProfiles> =
         listOf(
             { AdditionAssessment() },
@@ -488,9 +507,11 @@ class GachaManager(
     var activeDeck by mutableStateOf(emptyList<DeckEntry>())
         private set
     suspend fun loadAccountProgress(): Boolean {
-        if (!AuthManager.isSignedIn()) return false
-
+        val userId = AuthManager.UserId() ?: return false
         val progress = Receive.initializeGachaProgress()
+        if (AuthManager.UserId() != userId) {
+            return false
+        }
         totalPoints = progress.currentPoints.toFloat()
         lifetimePoints = progress.lifetimePoints.toFloat()
         totalPulls = progress.totalPulls.toInt()
@@ -506,11 +527,9 @@ class GachaManager(
         totalPulls = 0
         rarePityCounter = 0f
         epicPityCounter = 0f
-
         nextEntryId = 0L
         nextAssessmentId = 0L
         activeDeck = emptyList()
-
         scope.launch {
             ScoreStorage.saveScore(context, 0f)
             ScoreStorage.saveLifetimeScore(context, 0f)
@@ -520,15 +539,115 @@ class GachaManager(
         0.05f + pity * 0.03f
     private fun calculateEpicRate(pity: Float): Float =
         0.0003f + pity * 0.01f
-    fun addPoints(amount: Float) {
-        totalPoints += amount
-        if (amount > 0f) {
-            lifetimePoints += amount
-            scope.launch {
-                ScoreStorage.addLifetimePoints(context, amount)
+    fun addPoints(eventId: String, amount: Float) {
+        val userId = AuthManager.UserId()
+        if (userId == null) {
+            if (!amount.isFinite() || amount < 0f) {
+                android.util.Log.e(
+                    "GachaManager",
+                    "Rejected invalid guest reward: amount=$amount"
+                )
+                return
+            }
+            totalPoints += amount
+            if (amount > 0f) {
+                lifetimePoints += amount
+            }
+            return
+        }
+        if (eventId.isBlank() || !amount.isFinite() || amount < 0f) {
+            android.util.Log.e(
+                "GachaManager",
+                "Rejected invalid assessment reward: $eventId, amount=$amount"
+            )
+            return
+        }
+        scope.launch {
+            val reward = PendingAssessmentReward(
+                eventId = eventId,
+                amount = amount,
+                userId = userId
+            )
+            try {
+                ScoreStorage.savePendingAssessmentReward(context, reward)
+                val progress = Send.awardAssessmentReward(
+                    eventId = eventId,
+                    amount = amount
+                )
+                if (AuthManager.UserId() != userId) {
+                    android.util.Log.w(
+                        "GachaManager",
+                        "Account changed while saving reward: $eventId"
+                    )
+                    return@launch
+                }
+                totalPoints = progress.currentPoints.toFloat()
+                lifetimePoints = progress.lifetimePoints.toFloat()
+                totalPulls = progress.totalPulls.toInt()
+                rarePityCounter = progress.rarePityCounter.toFloat()
+                epicPityCounter = progress.epicPityCounter.toFloat()
+                ScoreStorage.saveScore(context, totalPoints)
+                ScoreStorage.saveLifetimeScore(context, lifetimePoints)
+                ScoreStorage.removePendingAssessmentReward(
+                    context = context,
+                    eventId = eventId,
+                    userId = userId
+                )
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "GachaManager",
+                    "Assessment reward remains pending for retry: $eventId",
+                    e
+                )
             }
         }
-        persistScore()
+    }
+    fun retryPendingAssessmentRewards() {
+        val userId = AuthManager.UserId() ?: return
+        scope.launch {
+            val pendingRewards = try {
+                ScoreStorage.observePendingAssessmentRewards(context).first()
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "GachaManager",
+                    "Failed to read pending assessment rewards",
+                    e
+                )
+                return@launch
+            }
+            for (reward in pendingRewards) {
+                if (reward.userId != userId) continue
+                try {
+                    val progress = Send.awardAssessmentReward(
+                        eventId = reward.eventId,
+                        amount = reward.amount
+                    )
+                    if (AuthManager.UserId() != userId) {
+                        return@launch
+                    }
+                    totalPoints = progress.currentPoints.toFloat()
+                    lifetimePoints = progress.lifetimePoints.toFloat()
+                    totalPulls = progress.totalPulls.toInt()
+                    rarePityCounter = progress.rarePityCounter.toFloat()
+                    epicPityCounter = progress.epicPityCounter.toFloat()
+
+                    ScoreStorage.saveScore(context, totalPoints)
+                    ScoreStorage.saveLifetimeScore(context, lifetimePoints)
+
+                    ScoreStorage.removePendingAssessmentReward(
+                        context = context,
+                        eventId = reward.eventId,
+                        userId = userId
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "GachaManager",
+                        "Pending reward retry failed: ${reward.eventId}",
+                        e
+                    )
+                }
+            }
+        }
     }
     private fun persistScore() {
         scope.launch {
@@ -624,7 +743,7 @@ class GachaManager(
         val result = withContext(Dispatchers.Default) {
             preparePull(snapshot)
         }
-        if (AuthManager.isSignedIn()) {
+        if (AuthManager.IsSignedIn()) {
             val cloudProgress = Send.commitLocalGachaRefresh(
                 result.slotResults.map { slot ->
                     LocalGachaSlotResult(
@@ -778,6 +897,7 @@ data class DeckEntry(
 class AssessmentSession(
     prepared: PreparedAssessment
 ) {
+    val id: String = java.util.UUID.randomUUID().toString()
     val pageStates: List<List<MathBlockState>> =
         prepared.problems.map { page ->
             page.map { seed ->

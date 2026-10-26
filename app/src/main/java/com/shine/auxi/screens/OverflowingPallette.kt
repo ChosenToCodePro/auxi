@@ -46,7 +46,7 @@ data class GridPuzzle(
     override fun Content(
         Prepared: PreparedAssessment?,
         Session: AssessmentSession?,
-        onEarnPoints: (Float) -> Unit
+        onEarnPoints: (String, Float) -> Unit
     ) {
         GridPuzzleScreenPreview()
     }

@@ -1,5 +1,7 @@
 package com.shine.auxi
 import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,92 +80,219 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.edit
 import com.shine.auxi.remote.AuthManager
+import com.shine.auxi.remote.MaskEmail
+import com.shine.auxi.settings.MainSettingsUI
+import com.shine.auxi.settings.ScoreStorage
+import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.PrimaryContainer
+import com.shine.auxi.ui.theme.TertiaryCont
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.content.edit
-import com.shine.auxi.settings.ScoreStorage
 @Composable
-fun MainAppScreen() {
+fun MainAppScreen(
+    settingsConfig: SettingsConfig
+) {
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
     var isShufflingComplete by remember { mutableStateOf(false) }
     var pointsUsed by remember { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val gachaManager = remember { GachaManager(context, scope) }
+    var showSettings by remember { mutableStateOf(false) }
+    var settingsIsHome by remember { mutableStateOf(true) }
+    val settingsBackProgress = remember {
+        Animatable(0f)
+    }
+    PredictiveBackHandler(
+        enabled = showSettings && settingsIsHome
+    ) { progress ->
+        try {
+            progress.collect { event ->
+                settingsBackProgress.snapTo(event.progress)
+            }
+            settingsBackProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(300, easing = Interpolation)
+            )
+            showSettings = false
+            settingsBackProgress.snapTo(0f)
+        } catch (e: CancellationException) {
+            settingsBackProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(300, easing = Interpolation)
+            )
+            throw e
+        }
+    }
     var isRefreshing by remember { mutableStateOf(false) }
     var isCommitted by remember { mutableStateOf(false) }
-    LaunchedEffect(gachaManager) { gachaManager.initialize() }
+    LaunchedEffect(gachaManager) {
+        AuthManager.AwaitSession()
+        android.util.Log.d(
+            "GachaStartup",
+            "Startup: signedIn=${AuthManager.IsSignedIn()}, " +
+                    "userId=${AuthManager.UserId()}"
+        )
+        try {
+            if (AuthManager.IsSignedIn()) {
+                android.util.Log.d(
+                    "GachaStartup",
+                    "Loading account progress..."
+                )
+                val loaded = gachaManager.loadAccountProgress()
+                android.util.Log.d(
+                    "GachaStartup",
+                    "Account progress loaded: $loaded; " +
+                            "points=${gachaManager.totalPoints}; " +
+                            "lifetime=${gachaManager.lifetimePoints}; " +
+                            "pulls=${gachaManager.totalPulls}; " +
+                            "rarePity=${gachaManager.rarePityCounter}; " +
+                            "epicPity=${gachaManager.epicPityCounter}"
+                )
+                if (loaded) {
+                    gachaManager.retryPendingAssessmentRewards()
+                }
+            } else {
+                android.util.Log.w(
+                    "GachaStartup",
+                    "No signed-in session detected at startup."
+                )
+            }
+            gachaManager.initialize()
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "GachaStartup",
+                "Startup progress loading failed",
+                e
+            )
+        }
+    }
     val deck = gachaManager.activeDeck
-    ExpandingVerticalPager(
-        deck = deck,
-        pageCount = deck.size,
-        totalPoints = gachaManager.totalPoints,
-        isRefreshing = isRefreshing,
-        onRefreshingChange = { isRefreshing = it },
-        isCommitted = isCommitted,
-        onCommittedChange = { isCommitted = it },
-        isShufflingComplete = isShufflingComplete,
-        onShufflingCompleteChange = { isShufflingComplete = it },
-        pointsUsed = pointsUsed,
-        onRefreshAnimationComplete = {},
-        onAccountSignIn = { gachaManager.loadAccountProgress() },
-        onSignOut = { gachaManager.resetProgress() },
-        onRefresh = {
-            if (!isRefreshing) {
-                scope.launch {
-                    isRefreshing = true
-                    isCommitted = false
-                    isShufflingComplete = false
-                    pointsUsed = 0f
-                    try {
-                        val pointsBefore = gachaManager.totalPoints
-                        delay(1000L.milliseconds)
-                        gachaManager.executePull()
-                        pointsUsed = (
-                                pointsBefore - gachaManager.totalPoints
-                                ).coerceAtLeast(0f)
-                        isCommitted = true
-                    } catch (_: Exception) {
+    Box(
+        modifier = Modifier.fillMaxSize()
+    ) {
+        ExpandingVerticalPager(
+            deck = deck,
+            pageCount = deck.size,
+            totalPoints = gachaManager.totalPoints,
+            lifetimePoints = gachaManager.lifetimePoints,
+            isRefreshing = isRefreshing,
+            onRefreshingChange = { isRefreshing = it },
+            isCommitted = isCommitted,
+            onCommittedChange = { isCommitted = it },
+            isShufflingComplete = isShufflingComplete,
+            onShufflingCompleteChange = { isShufflingComplete = it },
+            pointsUsed = pointsUsed,
+            onRefreshAnimationComplete = {},
+            onAccountSignIn = {
+                gachaManager.resetProgress()
+                try {
+                    val loaded = gachaManager.loadAccountProgress()
+                    if (loaded) {
+                        gachaManager.retryPendingAssessmentRewards()
+                    }
+                    gachaManager.initialize()
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "MainAppScreen",
+                        "Failed to reload deck after sign-in",
+                        e
+                    )
+                }
+            },
+            onSignOut = {
+                gachaManager.resetProgress()
+                gachaManager.initialize()
+            },
+            onRefresh = {
+                if (!isRefreshing) {
+                    scope.launch {
+                        isRefreshing = true
                         isCommitted = false
-                        isRefreshing = false
                         isShufflingComplete = false
+                        pointsUsed = 0f
+                        try {
+                            val pointsBefore = gachaManager.totalPoints
+                            delay(1000L.milliseconds)
+                            gachaManager.executePull()
+                            pointsUsed = (
+                                    pointsBefore - gachaManager.totalPoints
+                                    ).coerceAtLeast(0f)
+                            isCommitted = true
+                        } catch (_: Exception) {
+                            isCommitted = false
+                            isRefreshing = false
+                            isShufflingComplete = false
+                        }
+                    }
+                }
+            },
+            onSettingsClick = {
+                showSettings = true
+            }
+        ){ pageIndex ->
+            val entry = deck.getOrNull(pageIndex)
+            if (entry != null) {
+                val assessment = entry.assessment
+                if (assessment != null) {
+                    val session = assessmentSessions.getOrPut(assessment.id) {
+                        AssessmentSession(assessment)
+                    }
+                    key(entry.id) {
+                        entry.profile.Content(
+                            Prepared = assessment,
+                            Session = session,
+                            onEarnPoints = { eventId: String, earnedPoints: Float ->
+                                gachaManager.addPoints(eventId, earnedPoints)
+                            }
+                        )
+                    }
+                } else {
+                    key(entry.id) {
+                        entry.profile.Content(
+                            Prepared = null,
+                            Session = null,
+                            onEarnPoints = {eventId: String, earnedPoints: Float ->
+                                gachaManager.addPoints(eventId, earnedPoints)
+                            }
+                        )
                     }
                 }
             }
-        },
-        ){ pageIndex ->
-        val entry = deck.getOrNull(pageIndex)
-        if (entry != null) {
-            val assessment = entry.assessment
-            if (assessment != null) {
-                val session = assessmentSessions.getOrPut(assessment.id) {
-                    AssessmentSession(assessment)
-                }
-                key(entry.id) {
-                    entry.profile.Content(
-                        Prepared = assessment,
-                        Session = session,
-                        onEarnPoints = { earnedPoints: Float ->
-                            gachaManager.addPoints(earnedPoints)
-                        }
-                    )
-                }
-            } else {
-                key(entry.id) {
-                    entry.profile.Content(
-                        Prepared = null,
-                        Session = null,
-                        onEarnPoints = { earnedPoints: Float ->
-                            gachaManager.addPoints(earnedPoints)
-                        }
-                    )
-                }
-            }
+        }
+        if (showSettings) {
+            MainSettingsUI(
+                settingsConfig = settingsConfig,
+                onClose = {
+                    scope.launch {
+                        settingsBackProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(220, easing = Interpolation)
+                        )
+                        showSettings = false
+                        settingsBackProgress.snapTo(0f)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = settingsBackProgress.value
+                        val scale = 1f - progress
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - progress
+                        shape = RoundedCornerShape(28.dp * progress)
+                        clip = progress > 0f
+                    },
+                onHomeChanged = { isHome ->
+                    settingsIsHome = isHome
+                },
+            )
         }
     }
 }
@@ -172,6 +302,7 @@ fun ExpandingVerticalPager(
     deck: List<DeckEntry> = emptyList(),
     pageCount: Int = 10,
     totalPoints: Float = 0f,
+    lifetimePoints: Float = 0f,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onRefreshingChange: (Boolean) -> Unit,
@@ -183,6 +314,7 @@ fun ExpandingVerticalPager(
     onRefreshAnimationComplete: () -> Unit,
     onAccountSignIn: suspend () -> Unit,
     onSignOut: suspend () -> Unit,
+    onSettingsClick: () -> Unit = {},
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
     val refreshState = rememberPullToRefreshState()
@@ -306,12 +438,13 @@ fun ExpandingVerticalPager(
             }
         }
         TopBar(
+            currentPoints = totalPoints,
+            lifetimePoints = lifetimePoints,
             scoreListState = scoreListState,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { topBarHeightPx = it.height },
-            onSettingsClick = {
-            },
+            onSettingsClick = onSettingsClick,
             onAccountSignIn = onAccountSignIn,
             onSignedOut = onSignOut
         )
@@ -448,7 +581,7 @@ fun LoadingOverlay(
                 }
             }
     ) {
-        val bc = PrimaryContainer
+        val bc = TertiaryCont
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -674,7 +807,7 @@ private fun ProfileAccountCard(
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf(ProfileView.HOME) }
     var signedIn by remember {
-        mutableStateOf(AuthManager.isSignedIn())
+        mutableStateOf(AuthManager.IsSignedIn())
     }
     var busy by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -709,10 +842,9 @@ private fun ProfileAccountCard(
         scope.launch {
             busy = true
             status = ""
-
             try {
                 action()
-                signedIn = AuthManager.isSignedIn()
+                signedIn = AuthManager.IsSignedIn()
                 if (signedIn && view == ProfileView.SIGN_IN) {
                     onSignedIn()
                 }
@@ -722,8 +854,41 @@ private fun ProfileAccountCard(
                     password = ""
                     view = ProfileView.HOME
                 }
+
             } catch (error: Exception) {
-                status = error.message ?: "Authentication failed."
+                android.util.Log.e(
+                    "ProfileAccountCard",
+                    "Authentication failed",
+                    error
+                )
+                status = when (view) {
+                    ProfileView.SIGN_IN -> {
+                        val message = error.message.orEmpty()
+                        if (
+                            message.contains("invalid login credentials", ignoreCase = true) ||
+                            message.contains("invalid credentials", ignoreCase = true)
+                        ) {
+                            "The email or password is incorrect. Please try again."
+                        } else {
+                            "We couldn't sign you in. Please check your connection and try again."
+                        }
+                    }
+                    ProfileView.SIGN_UP -> {
+                        val message = error.message.orEmpty()
+                        when {
+                            message.contains("already registered", ignoreCase = true) ||
+                                    message.contains("user already exists", ignoreCase = true) ->
+                                "An account with this email may already exist. Try signing in."
+
+                            message.contains("password", ignoreCase = true) ->
+                                "Your password doesn't meet the requirements. Please check it and try again."
+
+                            else ->
+                                "We couldn't create your account. Please check your details and try again."
+                        }
+                    }
+                    else -> "Something went wrong. Please try again."
+                }
             } finally {
                 busy = false
             }
@@ -740,19 +905,13 @@ private fun ProfileAccountCard(
                 .fillMaxWidth()
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(Modifier.weight(1f))
-                Icon(
-                    imageVector = Icons.Default.AccountCircle,
-                    contentDescription = "Profile avatar",
-                    modifier = Modifier.size(64.dp)
-                )
-                Spacer(Modifier.weight(0.5f))
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -760,6 +919,11 @@ private fun ProfileAccountCard(
                     )
                 }
             }
+            Icon(
+                imageVector = Icons.Default.AccountCircle,
+                contentDescription = "Profile avatar",
+                modifier = Modifier.size(64.dp)
+            )
             Text(
                 text = when (view) {
                     ProfileView.SIGN_IN -> "Sign in"
@@ -772,9 +936,11 @@ private fun ProfileAccountCard(
             if (view == ProfileView.HOME) {
                 Text(
                     text = if (signedIn) {
-                        "Signed in"
+                        AuthManager.UserEmail()
+                            ?.let { MaskEmail(it) }
+                            ?: "Signed in"
                     } else {
-                        "Guest account"
+                        "Currently Not Signed In"
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -799,7 +965,15 @@ private fun ProfileAccountCard(
                             status = ""
                             view = ProfileView.SIGN_IN
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp),
+                        shape = RoundedCornerShape(
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomStart = 8.dp,
+                            bottomEnd = 8.dp
+                        ),
                     ) {
                         Text("Sign in")
                     }
@@ -809,6 +983,8 @@ private fun ProfileAccountCard(
                             view = ProfileView.SIGN_UP
                         },
                         modifier = Modifier.fillMaxWidth()
+                            .heightIn(min = 60.dp),
+                        shape = RoundedCornerShape(8.dp),
                     ) {
                         Text("Create account")
                     }
@@ -818,7 +994,7 @@ private fun ProfileAccountCard(
                         onClick = {
                             runAuth(
                                 action = {
-                                    AuthManager.signOut()
+                                    AuthManager.SignOut()
                                     onSignedOut()
                                     ScoreStorage.saveScore(context, 0f)
                                     ScoreStorage.saveLifetimeScore(context, 0f)
@@ -826,14 +1002,25 @@ private fun ProfileAccountCard(
                                 successMessage = "Signed out. Progress reset."
                             )
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp),
+                        shape = RoundedCornerShape(8.dp),
                     ) {
                         Text("Sign out")
                     }
                 }
                 OutlinedButton(
                     onClick = onSettingsClick,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp),
+                    shape = RoundedCornerShape(
+                        topStart = 8.dp,
+                        topEnd = 8.dp,
+                        bottomStart = 18.dp,
+                        bottomEnd = 18.dp
+                    )
                 ) {
                     Text("General settings")
                 }
@@ -869,14 +1056,14 @@ private fun ProfileAccountCard(
                         if (view == ProfileView.SIGN_IN) {
                             runAuth(
                                 action = {
-                                    AuthManager.signIn(email, password)
+                                    AuthManager.SignIn(email, password)
                                 },
                                 successMessage = "Signed in."
                             )
                         } else {
                             runAuth(
                                 action = {
-                                    AuthManager.signUp(email, password)
+                                    AuthManager.SignUp(email, password)
                                 },
                                 successMessage = "Account created."
                             )

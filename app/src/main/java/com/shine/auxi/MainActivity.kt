@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 darkTheme = useDarkTheme,
                 dynamicColor = settings.materialYou
             ) {
-                MainAppScreen()
+                MainAppScreen(settingsConfig)
             }
         }
     }
@@ -61,11 +61,11 @@ class MainActivity : ComponentActivity() {
 @Preview(
     name = "Light Mode",
     uiMode = Configuration.UI_MODE_NIGHT_NO,
-    showBackground = false
+    showBackground = false, showSystemUi = false
 )
 @Composable
 fun BlockPreview(){
     AuxiTheme{
-        MainAppScreen()
+
     }
 }
