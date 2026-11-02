@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import com.shine.auxi.settings.DarkModeSetting
 import com.shine.auxi.settings.SettingsConfig
@@ -30,10 +31,10 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT
             )
         )
-
         setContent {
-            val settingsConfig = remember { SettingsConfig() }
             val scope = rememberCoroutineScope()
+            val context = LocalContext.current
+            val settingsConfig = remember { SettingsConfig(context, scope) }
             val ordination = remember {
                 SettingsOrdination(
                     settingsConfig = settingsConfig,

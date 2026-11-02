@@ -4,32 +4,70 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.shine.auxi.remote.PendingAssessmentReward
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 data class SettingsValues(
     val darkMode: DarkModeSetting = DarkModeSetting.SYSTEM,
     val materialYou: Boolean = true,
     val auxiTheme: String = "MaterialDesign",
     val reduceMotion: Boolean = false
 )
-
+val LocalReduceMotion = staticCompositionLocalOf { false }
 enum class DarkModeSetting {
     SYSTEM,
     LIGHT,
     DARK
 }
-class SettingsConfig {
+private val Context.settingsDataStore by preferencesDataStore("auxiliary_settings")
+private val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+
+class SettingsConfig(
+    context: Context,
+    private val scope: CoroutineScope
+) {
+    private val appContext = context.applicationContext
     private val _current = MutableStateFlow(SettingsValues())
     val current: StateFlow<SettingsValues> = _current.asStateFlow()
+
+    @Volatile
+    private var reduceMotionWasUpdated = false
+
+    init {
+        scope.launch {
+            val savedReduceMotion = runCatching {
+                appContext.settingsDataStore.data.first()[REDUCE_MOTION] ?: false
+            }.getOrDefault(false)
+            if (!reduceMotionWasUpdated) {
+                _current.value = _current.value.copy(reduceMotion = savedReduceMotion)
+            }
+        }
+    }
+
     fun update(transform: (SettingsValues) -> SettingsValues) {
-        _current.value = transform(_current.value)
+        val updated = transform(_current.value)
+        if (updated.reduceMotion != _current.value.reduceMotion) {
+            reduceMotionWasUpdated = true
+        }
+        _current.value = updated
+        scope.launch {
+            runCatching {
+                appContext.settingsDataStore.edit { preferences ->
+                    preferences[REDUCE_MOTION] = updated.reduceMotion
+                }
+            }
+        }
     }
 }
 private val Context.scoreDataStore by preferencesDataStore("auxiliary_score")

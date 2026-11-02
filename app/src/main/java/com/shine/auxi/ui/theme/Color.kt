@@ -27,9 +27,9 @@ val Tertiary: Color
 val TertiaryCont: Color
     @Composable
     get() = MaterialTheme.colorScheme.tertiaryContainer
-val JustWrong = Color(0xFFFF7171)
-val Correct = Color(0xFF81BE81)
-val PerchColor = Color(0xFFFCCAB0)
+val JustWrong = Color(0xFFE86262)
+val Correct = Color(0xFF78CE78)
+val PerchColor = Color(0xFFF3B89B)
 val Purple80 = Color(0xFFD0BCFF)
 val PurpleGrey80 = Color(0xFFCCC2DC)
 val Pink80 = Color(0xFFEFB8C8)

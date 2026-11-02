@@ -1,5 +1,4 @@
 package com.shine.auxi
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,20 +28,20 @@ import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.pill
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
-import com.shine.auxi.remote.AuthManager
-import com.shine.auxi.remote.LocalGachaSlotResult
-import com.shine.auxi.remote.PendingAssessmentReward
-import com.shine.auxi.remote.Receive
-import com.shine.auxi.remote.Send
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.screens.AdditionAssessment
+import com.shine.auxi.screens.AdditionVariableAssessment
+import com.shine.auxi.screens.BonusPoints
+import com.shine.auxi.screens.DivisionAssessment
+import com.shine.auxi.screens.DivisionVariableAssessment
 import com.shine.auxi.screens.GridPuzzle
-import com.shine.auxi.settings.ScoreStorage
+import com.shine.auxi.screens.MultiplicationAssessment
+import com.shine.auxi.screens.MultiplicationVariableAssessment
+import com.shine.auxi.screens.SubtractionAssessment
+import com.shine.auxi.screens.SubtractionVariableAssessment
+import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.JustWrong
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -55,9 +53,10 @@ data class AnswerPosition(
 object MathEngine {
     fun IsTrivial(V1: Float, OpVal: String, V2: Float): Boolean {
         return when (OpVal) {
-            "+", "-" -> V1 == 0f || V2 == 0f
+            "+" -> V1 == 0f || V2 == 0f || V1 == 1f || V2 == 1f
+            "-" -> V1 == 0f || V2 == 0f
             "*", "×" -> V1 == 0f || V2 == 0f || V1 == 1f || V2 == 1f
-            "/", "÷" -> V1 == 0f || V2 == 1f || V1 == V2
+            "/", "÷" -> V1 == 0f || V2 == 0f || V2 == 1f || V1 == V2
             else -> false
         }
     }
@@ -124,13 +123,11 @@ enum class Anstate {
             val V1 = x.toFloatOrNull() ?: return INVALID
             val V2 = y.toFloatOrNull() ?: return INVALID
             val Ans = ans.toFloatOrNull() ?: return INVALID
-
             val Actual = MathEngine.Calculate(V1, op, V2) ?: run {
                 return if ((op == "/" || op == "÷") && V2 == 0f) MATHERR else INVALID
             }
             val Diff = abs(Actual - Ans)
             val IsCorrect = Diff < 0.01f
-
             if (!IsCorrect){
                 return if (Diff <= 2.0f) PERCH else INVALID
             }
@@ -265,6 +262,7 @@ fun LoadIndicator(
     modifier: Modifier = Modifier,
     onAnimationComplete: (() -> Unit)? = null
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val previewShape = remember { GACHA_SHAPE_POOL.random() }
     val previewColor = remember { ScreenRarity.COMMON.color }
     val shapes = remember(deck) {
@@ -283,7 +281,7 @@ fun LoadIndicator(
     }
     var currentIndex by remember { mutableIntStateOf(0) }
     val stepAnimatable = remember { Animatable(0f) }
-    LaunchedEffect(isCommitted, deck) {
+    LaunchedEffect(isCommitted, deck, reduceMotion) {
         if (!isCommitted) {
             currentIndex = 0
             stepAnimatable.snapTo(0f)
@@ -295,7 +293,10 @@ fun LoadIndicator(
                 stepAnimatable.snapTo(0f)
                 stepAnimatable.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 450)
+                    animationSpec = tween(
+                        durationMillis = motionDuration(450, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
             }
         }
@@ -314,7 +315,9 @@ fun LoadIndicator(
     val activeMorph = remember(currentShape, nextShape) {
         Morph(currentShape, nextShape)
     }
-    val easedProgress = if (isCommitted) {
+    val easedProgress = if (isCommitted && reduceMotion) {
+        1f
+    } else if (isCommitted) {
         Interpolation.transform(stepAnimatable.value)
     } else {
         0f
@@ -377,7 +380,8 @@ abstract class PagesProfiles(
     open val displayShape: RoundedPolygon =
         GACHA_SHAPE_POOL.random(),
     val assessmentType: AssessmentType? = null,
-    val assessmentConfig: ProbGenConf? = null
+    val assessmentConfig: ProbGenConf? = null,
+    val difficulty: AssessmentDifficulty? = null
 ) {
     @Composable
     abstract fun Content(
@@ -390,10 +394,16 @@ object PageRegistry {
     val COMMON_POOL: List<() -> PagesProfiles> =
         listOf(
             { AdditionAssessment() },
-            { GridPuzzle() }
+            { SubtractionAssessment() },
+            { MultiplicationAssessment() },
+            { DivisionAssessment() },
+            { AdditionVariableAssessment() },
+            { SubtractionVariableAssessment() },
+            { MultiplicationVariableAssessment() },
+            { DivisionVariableAssessment() },
         )
     val RARE_POOL: List<() -> PagesProfiles> =
-        listOf { GridPuzzle() }
+        listOf({ GridPuzzle() }, { BonusPoints() })
     val EPIC_POOL: List<() -> PagesProfiles> =
         listOf { GridPuzzle() }
 }
@@ -404,6 +414,12 @@ enum class AssessmentType {
     DIVISION,
     RANDOM
 }
+enum class DifficultyLevel(val label: String) {
+    EASY("Easy"),
+    MODERATE("Moderate"),
+    DIFFICULT("Difficult")
+}
+data class AssessmentDifficulty(val level: DifficultyLevel)
 enum class ScreenRarity { COMMON, RARE, EPIC }                                  
 val ScreenRarity.color: Color                                                   
     get() = when (this) {
@@ -413,22 +429,28 @@ val ScreenRarity.color: Color
     }
 /* SCREEN LOGIC SENTINELS */
 class AssessmentHistory{
-    private val UsedCombinations = mutableSetOf<String>()
+    private val UsedCombinations = mutableSetOf<Triple<String, String, String>>()
+    private fun combinationKey(
+        XValue: String,
+        OPValue: String,
+        YValue: String
+    ): Triple<String, String, String> {
+        val isCommutative = OPValue == "+" || OPValue == "*" || OPValue == "×"
+        val (first, second) = if (isCommutative && XValue > YValue) {
+            YValue to XValue
+        } else {
+            XValue to YValue
+        }
+        return Triple(first, OPValue, second)
+    }
     fun AlreadyUsed(XValue: String, OPValue: String, YValue: String): Boolean {
-        val Key = "$XValue$OPValue$YValue"
-        return Key in UsedCombinations
+        return combinationKey(XValue, OPValue, YValue) in UsedCombinations
     }
     fun Record (XValue: String, OPValue: String, YValue: String) {
-        val Key = "$XValue$OPValue$YValue"
-        UsedCombinations.add(Key)
+        UsedCombinations.add(combinationKey(XValue, OPValue, YValue))
     }
 }
-data class ProblemSeed(
-    val XItem: MathItemSource,
-    val OPItem: MathItemSource,
-    val YItem: MathItemSource,
-    val AnsItem: MathItemSource
-)
+
 data class ProbGenConf(
     val RandomizeX: Boolean = true,
     val RandomizeY: Boolean = true,
@@ -438,478 +460,25 @@ data class ProbGenConf(
     val OverrideY: MathItemSource? = null,
     val OverrideOP: MathItemSource? = null,
     val OverrideAns: MathItemSource? = null,
-    val AllowTrivial: Boolean = true
+    val AllowTrivial: Boolean = true,
+    val NumberRange: IntRange = 0..10
 )
-object ProblemGenerator {
-    fun GenerateProblem(
-        Config: ProbGenConf = ProbGenConf(),
-        AvailableNumbers: List<MathItemSource> = NumberList,
-        AvailableOperations: List<MathItemSource> = OperationList,
-        AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
-        History: AssessmentHistory? = null,
-        MaxAttempts: Int = 50
-    ): ProblemSeed {
-        var FinalX: MathItemSource
-        var FinalY: MathItemSource
-        var FinalOP: MathItemSource
-        var FinalAns: MathItemSource
-        var Attempts = 0
-        do {
-            Attempts++
-            FinalX = if (Config.RandomizeX) AvailableNumbers.random()
-            else (Config.OverrideX ?: AvailableNumbers[0])
-            FinalY = if (Config.RandomizeY) AvailableNumbers.random()
-            else (Config.OverrideY ?: AvailableNumbers[0])
-            FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
-            else (Config.OverrideOP ?: AvailableOperations[0])
-            val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
-            val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
-                AvailableAnswerLibraries.firstOrNull() ?: emptyList()
+fun buildAnswerLibraries(
+    numbers: List<MathItemSource>,
+    allowTrivial: Boolean
+): List<List<MathItemSource>> = OperationList.map { operation ->
+    val values = numbers.flatMap { x ->
+        numbers.mapNotNull { y ->
+            val xValue = x.Value.toFloatOrNull() ?: return@mapNotNull null
+            val yValue = y.Value.toFloatOrNull() ?: return@mapNotNull null
+            if (!allowTrivial && MathEngine.IsTrivial(xValue, operation.Value, yValue)) {
+                return@mapNotNull null
             }
-            FinalAns = if (Config.RandomizeAns) {
-                CurrentOpAnswers.random()
-            } else {
-                Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
-            }
-            val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
-            val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
-            val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
-            if (!Config.AllowTrivial && IsTrivial) continue
-            val IsDuplicate = History?.AlreadyUsed(FinalX.Value, FinalOP.Value, FinalY.Value) ?: false
-            if (IsDuplicate) continue
-            break
-        } while (Attempts < MaxAttempts)
-        History?.Record(FinalX.Value, FinalOP.Value, FinalY.Value)
-        return ProblemSeed(
-            XItem = FinalX,
-            YItem = FinalY,
-            OPItem = FinalOP,
-            AnsItem = FinalAns
-        )
+            MathEngine.Calculate(xValue, operation.Value, yValue)
+        }
+    }.toSortedSet()
+    values.map { value ->
+        val display = if (value % 1f == 0f) value.toInt().toString() else value.toString()
+        MathItemSource(Display = display, Value = value.toString())
     }
-}
-class GachaManager(
-    private val context: Context,
-    private val scope: CoroutineScope
-) {
-    var lifetimePoints by mutableFloatStateOf(0f)
-        private set
-    var totalPoints by mutableFloatStateOf(0f)
-        private set
-    var totalPulls by mutableIntStateOf(0)
-        private set
-    var rarePityCounter by mutableFloatStateOf(0f)
-        private set
-    var epicPityCounter by mutableFloatStateOf(0f)
-        private set
-    private var nextEntryId = 0L
-    private var nextAssessmentId = 0L
-    var activeDeck by mutableStateOf(emptyList<DeckEntry>())
-        private set
-    suspend fun loadAccountProgress(): Boolean {
-        val userId = AuthManager.UserId() ?: return false
-        val progress = Receive.initializeGachaProgress()
-        if (AuthManager.UserId() != userId) {
-            return false
-        }
-        totalPoints = progress.currentPoints.toFloat()
-        lifetimePoints = progress.lifetimePoints.toFloat()
-        totalPulls = progress.totalPulls.toInt()
-        rarePityCounter = progress.rarePityCounter.toFloat()
-        epicPityCounter = progress.epicPityCounter.toFloat()
-        ScoreStorage.saveScore(context, totalPoints)
-        ScoreStorage.saveLifetimeScore(context, lifetimePoints)
-        return true
-    }
-    fun resetProgress() {
-        totalPoints = 0f
-        lifetimePoints = 0f
-        totalPulls = 0
-        rarePityCounter = 0f
-        epicPityCounter = 0f
-        nextEntryId = 0L
-        nextAssessmentId = 0L
-        activeDeck = emptyList()
-        scope.launch {
-            ScoreStorage.saveScore(context, 0f)
-            ScoreStorage.saveLifetimeScore(context, 0f)
-        }
-    }
-    private fun calculateRareRate(pity: Float): Float =
-        0.05f + pity * 0.03f
-    private fun calculateEpicRate(pity: Float): Float =
-        0.0003f + pity * 0.01f
-    fun addPoints(eventId: String, amount: Float) {
-        val userId = AuthManager.UserId()
-        if (userId == null) {
-            if (!amount.isFinite() || amount < 0f) {
-                android.util.Log.e(
-                    "GachaManager",
-                    "Rejected invalid guest reward: amount=$amount"
-                )
-                return
-            }
-            totalPoints += amount
-            if (amount > 0f) {
-                lifetimePoints += amount
-            }
-            return
-        }
-        if (eventId.isBlank() || !amount.isFinite() || amount < 0f) {
-            android.util.Log.e(
-                "GachaManager",
-                "Rejected invalid assessment reward: $eventId, amount=$amount"
-            )
-            return
-        }
-        scope.launch {
-            val reward = PendingAssessmentReward(
-                eventId = eventId,
-                amount = amount,
-                userId = userId
-            )
-            try {
-                ScoreStorage.savePendingAssessmentReward(context, reward)
-                val progress = Send.awardAssessmentReward(
-                    eventId = eventId,
-                    amount = amount
-                )
-                if (AuthManager.UserId() != userId) {
-                    android.util.Log.w(
-                        "GachaManager",
-                        "Account changed while saving reward: $eventId"
-                    )
-                    return@launch
-                }
-                totalPoints = progress.currentPoints.toFloat()
-                lifetimePoints = progress.lifetimePoints.toFloat()
-                totalPulls = progress.totalPulls.toInt()
-                rarePityCounter = progress.rarePityCounter.toFloat()
-                epicPityCounter = progress.epicPityCounter.toFloat()
-                ScoreStorage.saveScore(context, totalPoints)
-                ScoreStorage.saveLifetimeScore(context, lifetimePoints)
-                ScoreStorage.removePendingAssessmentReward(
-                    context = context,
-                    eventId = eventId,
-                    userId = userId
-                )
-            } catch (e: Exception) {
-                android.util.Log.e(
-                    "GachaManager",
-                    "Assessment reward remains pending for retry: $eventId",
-                    e
-                )
-            }
-        }
-    }
-    fun retryPendingAssessmentRewards() {
-        val userId = AuthManager.UserId() ?: return
-        scope.launch {
-            val pendingRewards = try {
-                ScoreStorage.observePendingAssessmentRewards(context).first()
-            } catch (e: Exception) {
-                android.util.Log.e(
-                    "GachaManager",
-                    "Failed to read pending assessment rewards",
-                    e
-                )
-                return@launch
-            }
-            for (reward in pendingRewards) {
-                if (reward.userId != userId) continue
-                try {
-                    val progress = Send.awardAssessmentReward(
-                        eventId = reward.eventId,
-                        amount = reward.amount
-                    )
-                    if (AuthManager.UserId() != userId) {
-                        return@launch
-                    }
-                    totalPoints = progress.currentPoints.toFloat()
-                    lifetimePoints = progress.lifetimePoints.toFloat()
-                    totalPulls = progress.totalPulls.toInt()
-                    rarePityCounter = progress.rarePityCounter.toFloat()
-                    epicPityCounter = progress.epicPityCounter.toFloat()
-
-                    ScoreStorage.saveScore(context, totalPoints)
-                    ScoreStorage.saveLifetimeScore(context, lifetimePoints)
-
-                    ScoreStorage.removePendingAssessmentReward(
-                        context = context,
-                        eventId = reward.eventId,
-                        userId = userId
-                    )
-                } catch (e: Exception) {
-                    android.util.Log.e(
-                        "GachaManager",
-                        "Pending reward retry failed: ${reward.eventId}",
-                        e
-                    )
-                }
-            }
-        }
-    }
-    private fun persistScore() {
-        scope.launch {
-            ScoreStorage.saveScore(context, totalPoints)
-        }
-    }
-    private data class GachaSnapshot(
-        val points: Float,
-        val pulls: Int,
-        val rarePity: Float,
-        val epicPity: Float,
-        val nextEntryId: Long,
-        val nextAssessmentId: Long
-    )
-    private data class SlotPullResult(
-        val slot: Int,
-        val rarity: String,
-        val paid: Boolean
-    )
-    private data class PullResult(
-        val deck: List<DeckEntry>,
-        val slotResults: List<SlotPullResult>,
-        val points: Float,
-        val pulls: Int,
-        val rarePity: Float,
-        val epicPity: Float,
-        val nextEntryId: Long,
-        val nextAssessmentId: Long
-    )
-    private fun createEntry(
-        profile: PagesProfiles,
-        entryId: Long,
-        assessmentId: Long
-    ): DeckEntry {
-        val type = profile.assessmentType
-        val config = profile.assessmentConfig
-        val prepared = if (type != null && config != null) {
-            AssessmentPreparer.Prepare(
-                id = assessmentId,
-                type = type,
-                config = config,
-                pageCount = 3,
-                blocksPerPage = 3
-            )
-        } else {
-            null
-        }
-        return DeckEntry(
-            id = entryId,
-            profile = profile,
-            assessment = prepared
-        )
-    }
-    suspend fun initialize() {
-        if (activeDeck.isNotEmpty()) return
-
-        val firstEntryId = nextEntryId
-        val firstAssessmentId = nextAssessmentId
-
-        val result = withContext(Dispatchers.Default) {
-            var entryId = firstEntryId
-            var assessmentId = firstAssessmentId
-
-            val deck = List(10) {
-                val profile = PageRegistry.COMMON_POOL.random()()
-                val needsAssessment = profile.assessmentType != null
-
-                createEntry(
-                    profile = profile,
-                    entryId = ++entryId,
-                    assessmentId = if (needsAssessment) {
-                        ++assessmentId
-                    } else {
-                        assessmentId
-                    }
-                )
-            }
-            Triple(deck, entryId, assessmentId)
-        }
-        nextEntryId = result.second
-        nextAssessmentId = result.third
-        activeDeck = result.first
-    }
-    suspend fun executePull(): Boolean {
-        val snapshot = GachaSnapshot(
-            points = totalPoints,
-            pulls = totalPulls,
-            rarePity = rarePityCounter,
-            epicPity = epicPityCounter,
-            nextEntryId = nextEntryId,
-            nextAssessmentId = nextAssessmentId
-        )
-        val result = withContext(Dispatchers.Default) {
-            preparePull(snapshot)
-        }
-        if (AuthManager.IsSignedIn()) {
-            val cloudProgress = Send.commitLocalGachaRefresh(
-                result.slotResults.map { slot ->
-                    LocalGachaSlotResult(
-                        slot = slot.slot,
-                        rarity = slot.rarity,
-                        paid = slot.paid
-                    )
-                }
-            )
-            totalPoints = cloudProgress.currentPoints.toFloat()
-            lifetimePoints = cloudProgress.lifetimePoints.toFloat()
-            totalPulls = cloudProgress.totalPulls.toInt()
-            rarePityCounter = cloudProgress.rarePityCounter.toFloat()
-            epicPityCounter = cloudProgress.epicPityCounter.toFloat()
-        } else {
-            totalPoints = result.points
-            totalPulls = result.pulls
-            rarePityCounter = result.rarePity
-            epicPityCounter = result.epicPity
-        }
-        nextEntryId = result.nextEntryId
-        nextAssessmentId = result.nextAssessmentId
-        activeDeck = result.deck
-        return true
-    }
-    private fun preparePull(initial: GachaSnapshot): PullResult {
-        var points = initial.points
-        var pulls = initial.pulls
-        var rarePity = initial.rarePity
-        var epicPity = initial.epicPity
-        var entryId = initial.nextEntryId
-        var assessmentId = initial.nextAssessmentId
-        val deck = mutableListOf<DeckEntry>()
-        val slotResults = mutableListOf<SlotPullResult>()
-        repeat(10) { index ->
-            val profile: PagesProfiles
-            var rarity: String
-            var paid = false
-            when {
-                points < 0f -> {
-                    rarePity += 0.25f
-                    epicPity += 0.25f
-
-                    rarity = "COMMON"
-                    profile = PageRegistry.COMMON_POOL.random()()
-                }
-                points < 1f -> {
-                    rarePity += 0.5f
-                    epicPity += 0.5f
-
-                    rarity = "COMMON"
-                    profile = PageRegistry.COMMON_POOL.random()()
-                }
-                else -> {
-                    points -= 1f
-                    pulls++
-                    paid = true
-                    val roll = kotlin.random.Random.nextFloat()
-                    val epicRate = calculateEpicRate(epicPity)
-                    val rareRate = calculateRareRate(rarePity)
-                    val factory = when {
-                        epicPity >= 49f || roll < epicRate -> {
-                            rarity = "EPIC"
-                            rarePity = 0f
-                            epicPity = 0f
-                            PageRegistry.EPIC_POOL.random()
-                        }
-                        rarePity >= 9f || roll < epicRate + rareRate -> {
-                            rarity = "RARE"
-                            rarePity = 0f
-                            epicPity += 1f
-                            PageRegistry.RARE_POOL.random()
-                        }
-                        else -> {
-                            rarity = "COMMON"
-                            rarePity += 1f
-                            epicPity += 1f
-                            PageRegistry.COMMON_POOL.random()
-                        }
-                    }
-                    profile = factory()
-                }
-            }
-            val needsAssessment = profile.assessmentType != null
-            deck.add(
-                createEntry(
-                    profile = profile,
-                    entryId = ++entryId,
-                    assessmentId = if (needsAssessment) {
-                        ++assessmentId
-                    } else {
-                        assessmentId
-                    }
-                )
-            )
-            slotResults.add(
-                SlotPullResult(
-                    slot = index + 1,
-                    rarity = rarity,
-                    paid = paid
-                )
-            )
-        }
-        return PullResult(
-            deck = deck,
-            slotResults = slotResults,
-            points = points,
-            pulls = pulls,
-            rarePity = rarePity,
-            epicPity = epicPity,
-            nextEntryId = entryId,
-            nextAssessmentId = assessmentId
-        )
-    }
-}
-data class PreparedAssessment(
-    val id: Long,
-    val type: AssessmentType,
-    val problems: List<List<ProblemSeed>>
-)
-object AssessmentPreparer {
-    fun Prepare(
-        id: Long,
-        type: AssessmentType,
-        config: ProbGenConf,
-        pageCount: Int = 3,
-        blocksPerPage: Int = 3
-    ): PreparedAssessment {
-        val history = AssessmentHistory()
-
-        val problems = List(pageCount) {
-            List(blocksPerPage) {
-                ProblemGenerator.GenerateProblem(
-                    Config = config,
-                    History = history
-                )
-            }
-        }
-        return PreparedAssessment(
-            id = id,
-            type = type,
-            problems = problems
-        )
-    }
-}
-data class DeckEntry(
-    val id: Long,
-    val profile: PagesProfiles,
-    val assessment: PreparedAssessment?
-)
-class AssessmentSession(
-    prepared: PreparedAssessment
-) {
-    val id: String = java.util.UUID.randomUUID().toString()
-    val pageStates: List<List<MathBlockState>> =
-        prepared.problems.map { page ->
-            page.map { seed ->
-                MathBlockState(
-                    iX = seed.XItem,
-                    iY = seed.YItem,
-                    iOP = seed.OPItem,
-                    iAns = seed.AnsItem
-                )
-            }
-        }
-    var currentPage by mutableIntStateOf(0)
-    var isCompleted by mutableStateOf(false)
-    var scoreAwarded by mutableStateOf(false)
 }

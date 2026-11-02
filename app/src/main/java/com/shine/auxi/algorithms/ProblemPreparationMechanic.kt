@@ -1,0 +1,158 @@
+package com.shine.auxi.algorithms
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.shine.auxi.AssessmentHistory
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.screens.MathBlockState
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.NumberList
+import com.shine.auxi.OperationLibraries
+import com.shine.auxi.OperationList
+import com.shine.auxi.PagesProfiles
+import com.shine.auxi.ProbGenConf
+import com.shine.auxi.buildAnswerLibraries
+
+data class ProblemSeed(
+    val XItem: MathItemSource,
+    val OPItem: MathItemSource,
+    val YItem: MathItemSource,
+    val AnsItem: MathItemSource
+)
+data class DeckEntry(
+    val id: Long,
+    val profile: PagesProfiles,
+    val assessment: PreparedAssessment?
+)
+class AssessmentSession(
+    prepared: PreparedAssessment
+) {
+    val id: String = java.util.UUID.randomUUID().toString()
+    val pageStates: List<List<MathBlockState>> =
+        prepared.problems.map { page ->
+            page.map { seed ->
+                MathBlockState(
+                    iX = seed.XItem,
+                    iY = seed.YItem,
+                    iOP = seed.OPItem,
+                    iAns = seed.AnsItem
+                )
+            }
+        }
+    var currentPage by mutableIntStateOf(0)
+    var isCompleted by mutableStateOf(false)
+    var scoreAwarded by mutableStateOf(false)
+}
+object ProblemGenerator {
+    fun GenerateProblem(
+        Config: ProbGenConf = ProbGenConf(),
+        AvailableNumbers: List<MathItemSource> = NumberList,
+        AvailableOperations: List<MathItemSource> = OperationList,
+        AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
+        History: AssessmentHistory? = null,
+        MaxAttempts: Int = 200
+    ): ProblemSeed {
+        require(MaxAttempts > 0) { "MaxAttempts must be positive." }
+        require(AvailableNumbers.isNotEmpty()) { "AvailableNumbers must not be empty." }
+        require(AvailableOperations.isNotEmpty()) { "AvailableOperations must not be empty." }
+
+        for (attempt in 0 until MaxAttempts) {
+            val FinalX = if (Config.RandomizeX) AvailableNumbers.random()
+            else (Config.OverrideX ?: AvailableNumbers[0])
+            val FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
+            else (Config.OverrideOP ?: AvailableOperations[0])
+            val IsDivision = FinalOP.Value == "/" || FinalOP.Value == "÷"
+            val YChoices = if (!Config.AllowTrivial && IsDivision) {
+                AvailableNumbers.filter { (it.Value.toFloatOrNull() ?: 0f) != 0f }
+            } else {
+                AvailableNumbers
+            }
+            if (
+                !Config.AllowTrivial && IsDivision && !Config.RandomizeY &&
+                ((Config.OverrideY ?: AvailableNumbers[0]).Value.toFloatOrNull() ?: 0f) == 0f
+            ) {
+                throw IllegalArgumentException(
+                    "Division with AllowTrivial=false cannot use a fixed zero divisor."
+                )
+            }
+            if (Config.RandomizeY && YChoices.isEmpty()) {
+                throw IllegalArgumentException(
+                    "Division with AllowTrivial=false requires a non-zero divisor choice."
+                )
+            }
+            val FinalY = if (Config.RandomizeY) YChoices.random()
+            else (Config.OverrideY ?: AvailableNumbers[0])
+            val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
+            val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
+                AvailableAnswerLibraries.firstOrNull() ?: emptyList()
+            }
+            val FinalAns = if (Config.RandomizeAns) {
+                CurrentOpAnswers.random()
+            } else {
+                Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
+            }
+            val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
+            val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
+            val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
+            if (!Config.AllowTrivial && IsTrivial) continue
+            val IsDuplicate = History?.AlreadyUsed(FinalX.Value, FinalOP.Value, FinalY.Value) ?: false
+            if (IsDuplicate) continue
+            History?.Record(FinalX.Value, FinalOP.Value, FinalY.Value)
+            return ProblemSeed(
+                XItem = FinalX,
+                YItem = FinalY,
+                OPItem = FinalOP,
+                AnsItem = FinalAns
+            )
+        }
+        throw IllegalStateException(
+            "Unable to generate a valid, unused problem after $MaxAttempts attempts."
+        )
+    }
+}
+data class PreparedAssessment(
+    val id: Long,
+    val type: AssessmentType,
+    val problems: List<List<ProblemSeed>>,
+    val numberItems: List<MathItemSource> = NumberList,
+    val answerLibraries: List<List<MathItemSource>> = OperationLibraries
+)
+
+object AssessmentPreparer {
+    fun Prepare(
+        id: Long,
+        type: AssessmentType,
+        config: ProbGenConf,
+        pageCount: Int = 3,
+        blocksPerPage: Int = 3
+    ): PreparedAssessment {
+        val history = AssessmentHistory()
+        val availableNumbers = config.NumberRange.map { value ->
+            MathItemSource(Display = value.toString(), Value = value.toString())
+        }
+        val availableAnswerLibraries = buildAnswerLibraries(
+            numbers = availableNumbers,
+            allowTrivial = config.AllowTrivial
+        )
+
+        val problems = List(pageCount) {
+            List(blocksPerPage) {
+                ProblemGenerator.GenerateProblem(
+                    Config = config,
+                    AvailableNumbers = availableNumbers,
+                    AvailableAnswerLibraries = availableAnswerLibraries,
+                    History = history
+                )
+            }
+        }
+        return PreparedAssessment(
+            id = id,
+            type = type,
+            problems = problems,
+            numberItems = availableNumbers,
+            answerLibraries = availableAnswerLibraries
+        )
+    }
+}

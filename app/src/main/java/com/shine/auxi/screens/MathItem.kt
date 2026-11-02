@@ -1,15 +1,12 @@
-package com.shine.auxi
-import android.view.SoundEffectConstants
+package com.shine.auxi.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -19,7 +16,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,10 +24,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -39,20 +35,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shine.auxi.Anstate
+import com.shine.auxi.BlockRole
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.NumberList
+import com.shine.auxi.OperationLibraries
+import com.shine.auxi.OperationList
+import com.shine.auxi.R
+import com.shine.auxi.VisualState
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+val LocalVerticalPageSettled = staticCompositionLocalOf { true }
 class MathBlockState(
     iX : MathItemSource = NumberList[0],
     iY : MathItemSource = NumberList[0],
@@ -67,6 +72,9 @@ class MathBlockState(
     var Y by mutableStateOf(iY)
     var OP by mutableStateOf(iOP)
     var Ans by mutableStateOf(iAns)
+    var HasAnswerRollPlayed = false
+    var HasXInitialRollCompleted = false
+    var HasYInitialRollCompleted = false
     fun Evaluate(isAutomaticEnabled: Boolean): Anstate {
         return if (isAutomaticEnabled){
             Anstate.Evaluate(
@@ -80,138 +88,25 @@ class MathBlockState(
         }
     }
 }
-@Composable
-fun EquationBlock(
-    BlockState: MathBlockState = remember { MathBlockState() },
-    Theme: AuxiTheme = MaterialDesign,
-    HasCoercionEnabled: Boolean = true,
-    IsAutoEvalEnabled: Boolean = true,
-    XScrolling: Boolean = true,
-    YScrolling: Boolean = true,
-    OPScrolling: Boolean = true,
-    AnsScrolling: Boolean = true
-) {
-    val InitX = remember(BlockState) {
-        NumberList.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
-    }
-    val InitY = remember(BlockState) {
-        NumberList.indexOfFirst { it.Value == BlockState.Y.Value }.coerceAtLeast(0)
-    }
-    val InitOp = remember(BlockState) {
-        OperationList.indexOfFirst { it.Value == BlockState.OP.Value }.coerceAtLeast(0)
-    }
-    val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
-    val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
-    val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
-    val TargetOpIndex = remember(BlockState.OP) { MathEngine.CoerceHorizontalIndex(BlockState.OP.Value) }
-    val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { 4 }
-    val AnsListStates = List(4) { PageIdx ->
-        val InitAnsIdx = if (PageIdx == TargetOpIndex) {
-            OperationLookupMaps[PageIdx][BlockState.Ans.Display] ?: 0
-        } else 0
-        rememberLazyListState(initialFirstVisibleItemIndex = InitAnsIdx)
-    }
-    LaunchedEffect(BlockState.X.Value, BlockState.Y.Value, BlockState.OP.Value, HasCoercionEnabled) {
-        if (!HasCoercionEnabled) return@LaunchedEffect
-        val Position = MathEngine.CoercePosition(
-            XVal = BlockState.X.Value,
-            OpVal = BlockState.OP.Value,
-            YVal = BlockState.Y.Value
-        )
-        if (Position.HorizontalIndex != -1) {
-            if (AnsPagerState.currentPage != Position.HorizontalIndex) {
-                AnsPagerState.animateScrollToPage(Position.HorizontalIndex)
-            }
-            if (Position.VerticalIndex != -1) {
-                AnsListStates[Position.HorizontalIndex].animateScrollToItem(Position.VerticalIndex)
-                BlockState.Ans = OperationLibraries[Position.HorizontalIndex][Position.VerticalIndex]
-            }
+private const val WHEEL_CYCLES = 1001
+private const val WHEEL_MIDDLE_CYCLE = WHEEL_CYCLES / 2
+internal fun wheelIndex(itemIndex: Int, itemCount: Int): Int =
+    WHEEL_MIDDLE_CYCLE * itemCount + itemIndex.coerceIn(0, itemCount - 1)
+private fun wheelItemIndex(virtualIndex: Int, itemCount: Int): Int =
+    ((virtualIndex % itemCount) + itemCount) % itemCount
+internal fun nearestWheelIndex(itemIndex: Int, currentIndex: Int, itemCount: Int):
+        Int {
+        val currentCycle = currentIndex / itemCount
+        val candidates = (currentCycle - 1..currentCycle + 1).map{ cycle ->
+            cycle * itemCount + itemIndex
         }
-    }
-    LaunchedEffect(AnsPagerState.currentPage) {
-        if (AnsPagerState.currentPage in OperationList.indices) {
-            val TargetOp = OperationList[AnsPagerState.currentPage]
-            if (BlockState.OP != TargetOp) {
-                BlockState.OP = TargetOp
-                OPListState.animateScrollToItem(AnsPagerState.currentPage)
-            }
-        }
-    }
-    val CurrentState = remember(BlockState.X, BlockState.Y, BlockState.OP, BlockState.Ans, IsAutoEvalEnabled) {
-        BlockState.Evaluate(IsAutoEvalEnabled)
-    }
-    Box(
-        modifier = Modifier
-            .requiredSize(width = 330.dp, height = 110.dp)
-            .systemGestureExclusion(),
-        contentAlignment = Alignment.Center
-    ) {
-        BlockBackground(
-            Theme = Theme,
-            InMotion = CurrentState != Anstate.INVALID,
-            State = CurrentState
-        )
-        Row(
-            modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(1.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EntityContainer(
-                Items = NumberList,
-                Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
-                ActiveTheme = Theme,
-                State = XListState,
-                ValueShift = { BlockState.X = it },
-                VertScrollEnabled = XScrolling
-            )
-            EntityContainer(
-                Items = OperationList,
-                Role = BlockRole.OPLOCKED,
-                ActiveTheme = Theme,
-                State = OPListState,
-                ValueShift = { BlockState.OP = it },
-                VertScrollEnabled = OPScrolling,
-                TextSize = 25.sp
-            )
-            EntityContainer(
-                Items = NumberList,
-                Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
-                ActiveTheme = Theme,
-                State = YListState,
-                ValueShift = { BlockState.Y = it },
-                VertScrollEnabled = YScrolling
-            )
-            Box(
-                modifier = Modifier.height(100.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "=",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    ),
-                    fontSize = 25.sp,
-                    color = TextColor
-                )
-            }
-            EntityContainer(
-                PagedItems = OperationLibraries,
-                PagedStates = AnsListStates,
-                PagerState = AnsPagerState,
-                IsHorizontalPaged = true,
-                Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
-                AnswerState = CurrentState,
-                ActiveTheme = Theme,
-                ValueShift = { BlockState.Ans = it },
-                VertScrollEnabled = AnsScrolling
-            )
-        }
-    }
+        return candidates.minBy { abs(it - currentIndex) }.coerceIn(0, WHEEL_CYCLES * itemCount - 1)
 }
 @Composable
 fun EntityContainer(
     Items: List<MathItemSource> = emptyList(),
     PagedItems: List<List<MathItemSource>> = emptyList(),
+    TargetItem: MathItemSource? = null,
     IsHorizontalPaged: Boolean = false,
     Role: BlockRole = BlockRole.NUMBER,
     AnswerState: Anstate = Anstate.INVALID,
@@ -226,7 +121,13 @@ fun EntityContainer(
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
     VertScrollEnabled: Boolean = true,
+    LoopingEnabled: Boolean = VertScrollEnabled,
     HorScrollEnabled: Boolean = false,
+    PlayInitialRoll: Boolean = true,
+    OnInitialRollStarted: () -> Unit = {},
+    OnInitialRollCompleted: () -> Unit = {},
+    InitialRollDelayMillis: Long = 0L,
+    InitialRollPage: Int = 0,
     TextSize : TextUnit = 30.sp
 ) {
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
@@ -241,6 +142,7 @@ fun EntityContainer(
             val TargetState = PagedStates.getOrElse(PageIndex) { rememberLazyListState() }
             SingleNumberColumn(
                 Items = TargetItems,
+                TargetItem = TargetItem,
                 Role = Role,
                 AnswerState = AnswerState,
                 ActiveTheme = ActiveTheme,
@@ -249,12 +151,18 @@ fun EntityContainer(
                 BackgroundSlot = BackgroundSlot,
                 ValueShift = ValueShift,
                 IsScrollEnabled = VertScrollEnabled,
+                LoopingEnabled = LoopingEnabled,
+                OnInitialRollStarted = OnInitialRollStarted,
+                OnInitialRollCompleted = OnInitialRollCompleted,
+                RollToInitialValue = PlayInitialRoll && PageIndex == InitialRollPage,
+                InitialRollDelayMillis = InitialRollDelayMillis,
                 TextSize = TextSize
             )
         }
     } else {
         SingleNumberColumn(
             Items = Items,
+            TargetItem = TargetItem,
             Role = Role,
             AnswerState = AnswerState,
             ActiveTheme = ActiveTheme,
@@ -263,6 +171,11 @@ fun EntityContainer(
             BackgroundSlot = BackgroundSlot,
             ValueShift = ValueShift,
             IsScrollEnabled = VertScrollEnabled,
+            LoopingEnabled = LoopingEnabled,
+            OnInitialRollStarted = OnInitialRollStarted,
+            OnInitialRollCompleted = OnInitialRollCompleted,
+            RollToInitialValue = PlayInitialRoll,
+            InitialRollDelayMillis = InitialRollDelayMillis,
             TextSize = TextSize
         )
     }
@@ -270,6 +183,7 @@ fun EntityContainer(
 @Composable
 private fun SingleNumberColumn(
     Items: List<MathItemSource>,
+    TargetItem: MathItemSource?,
     Role: BlockRole,
     AnswerState: Anstate,
     ActiveTheme: AuxiTheme,
@@ -278,25 +192,74 @@ private fun SingleNumberColumn(
     BackgroundSlot: (@Composable (VisualState) -> Unit)?,
     ValueShift: (MathItemSource) -> Unit,
     IsScrollEnabled: Boolean,
+    LoopingEnabled: Boolean,
+    RollToInitialValue: Boolean = true,
+    OnInitialRollStarted: () -> Unit,
+    OnInitialRollCompleted: () -> Unit,
+    InitialRollDelayMillis: Long = 0L,
     TextSize: TextUnit = 30.sp
 ) {
-    val Haptic = LocalHapticFeedback.current
-    val View = LocalView.current
-    val ActiveIndex by remember { derivedStateOf { State.firstVisibleItemIndex } }
+    val OnWheelValueChanged = ActiveTheme.rememberWheelValueFeedback()
+    val IsLooping = LoopingEnabled && Items.size > 1
+    val IsVerticalPageSettled = LocalVerticalPageSettled.current
+    val VirtualItemCount = if (IsLooping) Items.size * WHEEL_CYCLES else Items.size
+    val ActiveIndex by remember(IsLooping, Items.size) {
+        derivedStateOf {
+            if (Items.isEmpty()) 0 else if (IsLooping) {
+                wheelItemIndex(State.firstVisibleItemIndex, Items.size)
+            } else State.firstVisibleItemIndex.coerceIn(0, Items.lastIndex)
+        }
+    }
     val VisualState = remember(Role, ActiveIndex, AnswerState) {
         VisualState(Role = Role, ActiveIndex = ActiveIndex, NumberState = AnswerState)
     }
     var PreviousValue by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(ActiveIndex, Items) {
+    var IsRolling by remember { mutableStateOf(false) }
+    val IsRoleLocked = Role.name.contains("LOCK", ignoreCase = true)
+    LaunchedEffect(Items, IsRoleLocked, IsLooping, IsVerticalPageSettled, RollToInitialValue) {
+        if (!IsVerticalPageSettled) return@LaunchedEffect
+        val targetIndex = Items.indexOfFirst { it == TargetItem }
+        if (targetIndex < 0 || Items.isEmpty()) return@LaunchedEffect
+        if (RollToInitialValue && !IsRoleLocked && IsLooping) {
+            if (InitialRollDelayMillis > 0L) delay(InitialRollDelayMillis.milliseconds)
+            OnInitialRollStarted()
+            IsRolling = true
+            State.animateScrollToItem(wheelIndex(targetIndex, Items.size))
+            IsRolling = false
+            ValueShift(Items[targetIndex])
+            OnInitialRollCompleted()
+        } else if (IsRoleLocked || !IsLooping) {
+            val destination = if (IsLooping) {
+                nearestWheelIndex(
+                    targetIndex,
+                    State.firstVisibleItemIndex,
+                    Items.size
+                )
+            } else targetIndex
+            if (State.firstVisibleItemIndex != destination) {
+                State.scrollToItem(destination)
+            }
+        }
+    }
+    LaunchedEffect(State, IsLooping, ActiveIndex) {
+        if (!IsLooping || Items.isEmpty()) return@LaunchedEffect
+        val edge = Items.size * 2
+        val lastVirtualIndex = VirtualItemCount - 1
+        if (State.firstVisibleItemIndex < edge || State.firstVisibleItemIndex > lastVirtualIndex - edge) {
+            State.scrollToItem(wheelIndex(
+                ActiveIndex,
+                Items.size),
+                State.firstVisibleItemScrollOffset
+            )
+        }
+    }
+    LaunchedEffect(ActiveIndex, Items, OnWheelValueChanged) {
         if (Items.isEmpty()) return@LaunchedEffect
         val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
         val CurrentValue = Items[SafeIndex].Display
-        if (PreviousValue != null && PreviousValue != CurrentValue) {
+        if (!IsRolling && PreviousValue != null && PreviousValue != CurrentValue) {
             ValueShift(Items[SafeIndex])
-            runCatching {
-                Haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                View.playSoundEffect(SoundEffectConstants.CLICK)
-            }
+            OnWheelValueChanged()
         }
         PreviousValue = CurrentValue
     }
@@ -351,7 +314,8 @@ private fun SingleNumberColumn(
             flingBehavior = rememberSnapFlingBehavior(lazyListState = State),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 25.dp)
         ) {
-            items(Items.size) { Index ->
+            items(VirtualItemCount) { VirtualIndex ->
+                val Index = if (IsLooping) wheelItemIndex(VirtualIndex, Items.size) else VirtualIndex
                 Box(
                     modifier = Modifier
                         .height(50.dp)

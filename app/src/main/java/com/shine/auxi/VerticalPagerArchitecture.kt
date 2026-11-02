@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.VerticalPager
@@ -51,7 +53,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,43 +64,58 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.edit
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.DeckEntry
+import com.shine.auxi.algorithms.GachaManager
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.MaskEmail
+import com.shine.auxi.screens.EntityContainer
+import com.shine.auxi.screens.LocalVerticalPageSettled
+import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.TertiaryCont
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+
 @Composable
 fun MainAppScreen(
     settingsConfig: SettingsConfig
 ) {
+    val settings by settingsConfig.current.collectAsState()
+    val reduceMotion = settings.reduceMotion
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
     var isShufflingComplete by remember { mutableStateOf(false) }
@@ -117,65 +136,74 @@ fun MainAppScreen(
             }
             settingsBackProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(300, easing = Interpolation)
+                animationSpec = tween(
+                    durationMillis = motionDuration(300, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
             )
             showSettings = false
             settingsBackProgress.snapTo(0f)
         } catch (e: CancellationException) {
             settingsBackProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(300, easing = Interpolation)
+                animationSpec = tween(
+                    durationMillis = motionDuration(300, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
             )
             throw e
         }
     }
-    var isRefreshing by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(true) }
     var isCommitted by remember { mutableStateOf(false) }
-    LaunchedEffect(gachaManager) {
-        AuthManager.AwaitSession()
-        android.util.Log.d(
-            "GachaStartup",
-            "Startup: signedIn=${AuthManager.IsSignedIn()}, " +
-                    "userId=${AuthManager.UserId()}"
-        )
+
+    suspend fun runLoadingSequence(action: suspend () -> Unit) {
+        isRefreshing = true
+        isCommitted = false
+        isShufflingComplete = false
+        pointsUsed = 0f
         try {
+            delay(1000L.milliseconds)
+            action()
+            isCommitted = true
+        } catch (e: CancellationException) {
+            isRefreshing = false
+            isCommitted = false
+            isShufflingComplete = false
+            throw e
+        } catch (_: Exception) {
+            isRefreshing = false
+            isCommitted = false
+            isShufflingComplete = false
+        }
+    }
+    LaunchedEffect(gachaManager) {
+        runLoadingSequence {
+            try {
+                AuthManager.AwaitSession()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             if (AuthManager.IsSignedIn()) {
-                android.util.Log.d(
-                    "GachaStartup",
-                    "Loading account progress..."
-                )
-                val loaded = gachaManager.loadAccountProgress()
-                android.util.Log.d(
-                    "GachaStartup",
-                    "Account progress loaded: $loaded; " +
-                            "points=${gachaManager.totalPoints}; " +
-                            "lifetime=${gachaManager.lifetimePoints}; " +
-                            "pulls=${gachaManager.totalPulls}; " +
-                            "rarePity=${gachaManager.rarePityCounter}; " +
-                            "epicPity=${gachaManager.epicPityCounter}"
-                )
-                if (loaded) {
-                    gachaManager.retryPendingAssessmentRewards()
+                try {
+                    val loaded = gachaManager.loadAccountProgress()
+                    if (loaded) {
+                        gachaManager.retryPendingAssessmentRewards()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
-            } else {
-                android.util.Log.w(
-                    "GachaStartup",
-                    "No signed-in session detected at startup."
-                )
             }
             gachaManager.initialize()
-        } catch (e: Exception) {
-            android.util.Log.e(
-                "GachaStartup",
-                "Startup progress loading failed",
-                e
-            )
         }
     }
     val deck = gachaManager.activeDeck
-    Box(
+    CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
+      Box(
         modifier = Modifier.fillMaxSize()
-    ) {
+      ) {
         ExpandingVerticalPager(
             deck = deck,
             pageCount = deck.size,
@@ -190,44 +218,41 @@ fun MainAppScreen(
             pointsUsed = pointsUsed,
             onRefreshAnimationComplete = {},
             onAccountSignIn = {
-                gachaManager.resetProgress()
-                try {
-                    val loaded = gachaManager.loadAccountProgress()
-                    if (loaded) {
-                        gachaManager.retryPendingAssessmentRewards()
+                scope.launch {
+                    runLoadingSequence {
+                        assessmentSessions.clear()
+                        gachaManager.resetProgress()
+                        try {
+                            val loaded = gachaManager.loadAccountProgress()
+                            if (loaded) {
+                                gachaManager.retryPendingAssessmentRewards()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                        gachaManager.initialize()
                     }
-                    gachaManager.initialize()
-                } catch (e: Exception) {
-                    android.util.Log.e(
-                        "MainAppScreen",
-                        "Failed to reload deck after sign-in",
-                        e
-                    )
                 }
             },
             onSignOut = {
-                gachaManager.resetProgress()
-                gachaManager.initialize()
+                scope.launch {
+                    runLoadingSequence {
+                        assessmentSessions.clear()
+                        gachaManager.resetProgress()
+                        gachaManager.initialize()
+                    }
+                }
             },
             onRefresh = {
                 if (!isRefreshing) {
                     scope.launch {
-                        isRefreshing = true
-                        isCommitted = false
-                        isShufflingComplete = false
-                        pointsUsed = 0f
-                        try {
+                        runLoadingSequence {
                             val pointsBefore = gachaManager.totalPoints
-                            delay(1000L.milliseconds)
                             gachaManager.executePull()
                             pointsUsed = (
                                     pointsBefore - gachaManager.totalPoints
                                     ).coerceAtLeast(0f)
-                            isCommitted = true
-                        } catch (_: Exception) {
-                            isCommitted = false
-                            isRefreshing = false
-                            isShufflingComplete = false
                         }
                     }
                 }
@@ -272,7 +297,10 @@ fun MainAppScreen(
                     scope.launch {
                         settingsBackProgress.animateTo(
                             targetValue = 1f,
-                            animationSpec = tween(220, easing = Interpolation)
+                            animationSpec = tween(
+                                durationMillis = motionDuration(220, reduceMotion),
+                                easing = motionEasing(reduceMotion)
+                            )
                         )
                         showSettings = false
                         settingsBackProgress.snapTo(0f)
@@ -294,6 +322,7 @@ fun MainAppScreen(
                 },
             )
         }
+      }
     }
 }
 @Composable
@@ -319,6 +348,11 @@ fun ExpandingVerticalPager(
 )  {
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    LaunchedEffect(isRefreshing, isCommitted, deck) {
+        if (isRefreshing && isCommitted && deck.isNotEmpty()) {
+            pagerState.scrollToPage(0)
+        }
+    }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val scoreListState = rememberLazyListState()
@@ -345,7 +379,7 @@ fun ExpandingVerticalPager(
             VerticalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 3,
+                beyondViewportPageCount = 0,
                 key = { pageIndex ->
                     deck.getOrNull(pageIndex)?.id ?: pageIndex
                 }
@@ -431,7 +465,13 @@ fun ExpandingVerticalPager(
                                     }
                                 )
                         ) {
-                            pageContent(pageIndex)
+                            CompositionLocalProvider(
+                                LocalVerticalPageSettled provides (
+                                    pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
+                                )
+                            ) {
+                                pageContent(pageIndex)
+                            }
                         }
                     }
                 }
@@ -512,6 +552,7 @@ fun LoadingOverlay(
     pointsUsed: Float,
     onRevealComplete: () -> Unit
 ) {
+    val reduceMotion = LocalReduceMotion.current
     var phase by remember { mutableStateOf(AnimPhase.HIDDEN) }
     var screenSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -519,7 +560,7 @@ fun LoadingOverlay(
     val revealProgress = remember { Animatable(0f) }
     var textAnimationStarted by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isVisible) {
+    LaunchedEffect(isVisible, reduceMotion) {
         if (!isVisible) {
             textAnimationStarted = true
             phase = AnimPhase.HIDDEN
@@ -534,18 +575,17 @@ fun LoadingOverlay(
         coverProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = 700,
-                easing = Interpolation
+                durationMillis = motionDuration(700, reduceMotion),
+                easing = motionEasing(reduceMotion)
             )
         )
         phase = AnimPhase.HOLD
     }
-    LaunchedEffect(isVisible, isShufflingComplete) {
-        if (!isVisible || !isShufflingComplete || phase != AnimPhase.HOLD) {
-            return@LaunchedEffect
-        }
+    LaunchedEffect(isVisible, isShufflingComplete, reduceMotion) {
+        if (!isVisible || !isShufflingComplete) return@LaunchedEffect
+        snapshotFlow { phase }.first { it == AnimPhase.HOLD }
         textAnimationStarted = true
-        delay(500L.milliseconds)
+        delay((if (reduceMotion) 0L else 500L).milliseconds)
         textAnimationStarted = false
         phase = AnimPhase.REVEAL
         revealProgress.snapTo(0f)
@@ -553,8 +593,8 @@ fun LoadingOverlay(
             revealProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis =1000,
-                    easing = Interpolation
+                    durationMillis = motionDuration(1000, reduceMotion),
+                    easing = motionEasing(reduceMotion)
                 )
             )
         } finally {
@@ -581,7 +621,7 @@ fun LoadingOverlay(
                 }
             }
     ) {
-        val bc = TertiaryCont
+        val bc = BackgroundColor
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -607,8 +647,8 @@ fun LoadingOverlay(
                     val rect = expandingRect(coverProgress.value)
                     drawRoundRect(
                         color = bc,
-                        topLeft = androidx.compose.ui.geometry.Offset(rect.left, rect.top),
-                        size = androidx.compose.ui.geometry.Size(rect.width, rect.height),
+                        topLeft = Offset(rect.left, rect.top),
+                        size = Size(rect.width, rect.height),
                         cornerRadius = CornerRadius(
                             x = 24.dp.toPx(),
                             y = 24.dp.toPx()
@@ -656,13 +696,15 @@ fun LoadingOverlay(
                 FloatingLoadingText(
                     text = "Shuffling Your Decks and Loading Them In",
                     color = TextColor,
-                    start = textAnimationStarted
+                    start = textAnimationStarted,
+                    style = MaterialTheme.typography.displayMedium
                 )
                 FloatingLoadingText(
                     text = "Used: $usedText Points",
                     color = TextColor,
                     start = textAnimationStarted,
-                    delayMillis = 1000L
+                    delayMillis = 1000L,
+                    style = MaterialTheme.typography.bodyLarge
                 )
             }
         }
@@ -674,11 +716,13 @@ private fun FloatingLoadingText(
     text: String,
     color: Color,
     start: Boolean,
-    delayMillis: Long = 0L
+    delayMillis: Long = 0L,
+    style: TextStyle
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val offsetY = remember { Animatable(24f) }
     val textAlpha = remember { Animatable(0f) }
-    LaunchedEffect(start) {
+    LaunchedEffect(start, reduceMotion) {
         if (!start) {
             offsetY.snapTo(24f)
             textAlpha.snapTo(0f)
@@ -690,31 +734,46 @@ private fun FloatingLoadingText(
                 offsetY.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(
-                        durationMillis = 650,
-                        easing = Interpolation
+                        durationMillis = motionDuration(650, reduceMotion),
+                        easing = motionEasing(reduceMotion)
                     )
                 )
             }
             launch {
                 textAlpha.animateTo(
                     1f,
-                    tween(100, easing = Interpolation)
+                    tween(
+                        durationMillis = motionDuration(100, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
                 textAlpha.animateTo(
                     0.2f,
-                    tween(80, easing = Interpolation)
+                    tween(
+                        durationMillis = motionDuration(80, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
                 textAlpha.animateTo(
                     1f,
-                    tween(100, easing = Interpolation)
+                    tween(
+                        durationMillis = motionDuration(100, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
                 textAlpha.animateTo(
                     0.45f,
-                    tween(100, easing = Interpolation)
+                    tween(
+                        durationMillis = motionDuration(100, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
                 textAlpha.animateTo(
                     1f,
-                    tween(270, easing = Interpolation)
+                    tween(
+                        durationMillis = motionDuration(270, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
                 )
             }
         }
@@ -722,6 +781,7 @@ private fun FloatingLoadingText(
     Text(
         text = text,
         color = color,
+        style = style,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .offset(y = offsetY.value.dp)
@@ -740,51 +800,113 @@ fun TopBar(
     onAccountSignIn: suspend () -> Unit,
     onSignedOut: suspend () -> Unit
 ) {
-    var showProfileCard by remember { mutableStateOf(false) }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Spacer(Modifier.width(8.dp))
-        EntityContainer(
-            Items = ScoreLibrary,
-            State = scoreListState,
-            Width = 40.dp,
-            VertScrollEnabled = false,
-            ValueShift = {},
-            TextSize = 20.sp,
-            Role = BlockRole.SCORE
-        )
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = { showProfileCard = true }) {
-            Icon(
-                painter = painterResource(R.drawable.account_circle),
-                contentDescription = "Open profile",
-                modifier = Modifier.size(25.dp),
-                tint = TextColor
+    val reduceMotion = LocalReduceMotion.current
+    val profileProgress = remember { Animatable(0f) }
+    var isProfileExpanded by remember { mutableStateOf(false) }
+    var isProfileCardVisible by remember { mutableStateOf(false) }
+    var openSettingsAfterClose by remember { mutableStateOf(false) }
+    var profileIconCenter by remember { mutableStateOf(Offset.Zero) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(isProfileExpanded, reduceMotion) {
+        val target = if (isProfileExpanded) 1f else 0f
+        if (isProfileExpanded) isProfileCardVisible = true
+        profileProgress.animateTo(
+            targetValue = target,
+            animationSpec = tween(
+                durationMillis = motionDuration(250, reduceMotion),
+                easing = motionEasing(reduceMotion)
             )
+        )
+        if (!isProfileExpanded) {
+            isProfileCardVisible = false
+            if (openSettingsAfterClose) {
+                openSettingsAfterClose = false
+                onSettingsClick()
+            }
         }
     }
-    if (showProfileCard) {
-        Dialog(
-            onDismissRequest = { showProfileCard = false }
+    fun closeProfile(openSettings: Boolean = false) {
+        if (openSettings) openSettingsAfterClose = true
+        isProfileExpanded = false
+    }
+    BackHandler(enabled = isProfileCardVisible) {
+        closeProfile()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { rootSize = it }
+    ) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            ProfileAccountCard(
-                currentPoints = currentPoints,
-                lifetimePoints = lifetimePoints,
-                onSettingsClick = {
-                    showProfileCard = false
-                    onSettingsClick()
-                },
-                onDismiss = {
-                    showProfileCard = false
-                },
-                onSignedIn = onAccountSignIn,
-                onSignedOut = onSignedOut
+            Spacer(Modifier.width(8.dp))
+            EntityContainer(
+                Items = ScoreLibrary,
+                State = scoreListState,
+                Width = 40.dp,
+                VertScrollEnabled = false,
+                ValueShift = {},
+                TextSize = 20.sp,
+                Role = BlockRole.SCORE
             )
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { isProfileExpanded = true },
+                modifier = Modifier.onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInRoot()
+                    profileIconCenter = Offset(
+                        x = position.x + coordinates.size.width / 2f,
+                        y = position.y + coordinates.size.height / 2f
+                    )
+                }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.account_circle),
+                    contentDescription = "Open profile",
+                    modifier = Modifier.size(25.dp),
+                    tint = TextColor
+                )
+            }
+        }
+        if (isProfileCardVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.32f * profileProgress.value }
+                    .clickable(enabled = isProfileExpanded) { closeProfile() }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(20.dp)
+                    .widthIn(max = 420.dp)
+                    .graphicsLayer {
+                        val progress = profileProgress.value
+                        val scale = 0.06f + 0.94f * progress
+                        scaleX = scale
+                        scaleY = scale
+                        translationX =
+                            (profileIconCenter.x - rootSize.width / 2f) * (1f - progress)
+                        translationY =
+                            (profileIconCenter.y - rootSize.height / 2f) * (1f - progress)
+                        alpha = progress
+                    }
+            ) {
+                ProfileAccountCard(
+                    currentPoints = currentPoints,
+                    lifetimePoints = lifetimePoints,
+                    onSettingsClick = { closeProfile(openSettings = true) },
+                    onDismiss = { closeProfile() },
+                    onSignedIn = onAccountSignIn,
+                    onSignedOut = onSignedOut
+                )
+            }
         }
     }
 }
@@ -837,7 +959,8 @@ private fun ProfileAccountCard(
     }
     fun runAuth(
         action: suspend () -> Unit,
-        successMessage: String
+        successMessage: String,
+        dismissOnSuccess: Boolean = false
     ) {
         scope.launch {
             busy = true
@@ -845,7 +968,9 @@ private fun ProfileAccountCard(
             try {
                 action()
                 signedIn = AuthManager.IsSignedIn()
-                if (signedIn && view == ProfileView.SIGN_IN) {
+                val completedSignIn = signedIn &&
+                        view in setOf(ProfileView.SIGN_IN, ProfileView.SIGN_UP)
+                if (completedSignIn) {
                     onSignedIn()
                 }
                 status = successMessage
@@ -854,13 +979,10 @@ private fun ProfileAccountCard(
                     password = ""
                     view = ProfileView.HOME
                 }
-
+                if (dismissOnSuccess || completedSignIn) {
+                    onDismiss()
+                }
             } catch (error: Exception) {
-                android.util.Log.e(
-                    "ProfileAccountCard",
-                    "Authentication failed",
-                    error
-                )
                 status = when (view) {
                     ProfileView.SIGN_IN -> {
                         val message = error.message.orEmpty()
@@ -879,10 +1001,8 @@ private fun ProfileAccountCard(
                             message.contains("already registered", ignoreCase = true) ||
                                     message.contains("user already exists", ignoreCase = true) ->
                                 "An account with this email may already exist. Try signing in."
-
                             message.contains("password", ignoreCase = true) ->
                                 "Your password doesn't meet the requirements. Please check it and try again."
-
                             else ->
                                 "We couldn't create your account. Please check your details and try again."
                         }
@@ -945,18 +1065,18 @@ private fun ProfileAccountCard(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     ProfileStat(
                         label = "Current points",
                         value = currentPoints,
-                        modifier = Modifier.weight(1f)
+                        icon = painterResource(R.drawable.award)
                     )
                     ProfileStat(
                         label = "Lifetime points",
                         value = lifetimePoints,
-                        modifier = Modifier.weight(1f)
+                        icon = painterResource(R.drawable.lifetime)
                     )
                 }
                 if (!signedIn) {
@@ -999,7 +1119,8 @@ private fun ProfileAccountCard(
                                     ScoreStorage.saveScore(context, 0f)
                                     ScoreStorage.saveLifetimeScore(context, 0f)
                                 },
-                                successMessage = "Signed out. Progress reset."
+                                successMessage = "Signed out. Progress reset.",
+                                dismissOnSuccess = true
                             )
                         },
                         modifier = Modifier
@@ -1058,7 +1179,8 @@ private fun ProfileAccountCard(
                                 action = {
                                     AuthManager.SignIn(email, password)
                                 },
-                                successMessage = "Signed in."
+                                successMessage = "Signed in.",
+                                dismissOnSuccess = true
                             )
                         } else {
                             runAuth(
@@ -1148,28 +1270,26 @@ private fun ProfileAccountCard(
 private fun ProfileStat(
     label: String,
     value: Float,
-    modifier: Modifier = Modifier
+    icon: Painter
 ) {
     Card(
-        modifier = modifier,
         shape = RoundedCornerShape(16.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium
+        Row{
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .padding(2.dp)
             )
-            Text(
-                text = if (value % 1f == 0f) {
-                    value.toInt().toString()
-                } else {
-                    value.toString()
-                },
-                style = MaterialTheme.typography.titleLarge
-            )
+            Column(
+                    modifier = Modifier.padding(5.dp),
+            horizontalAlignment = Alignment.Start
+            ) {
+                Text(text = value.toString(), style = MaterialTheme.typography.titleLarge)
+                Text(text = label, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

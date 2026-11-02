@@ -1,7 +1,5 @@
 package com.shine.auxi.skins
-
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.Anstate
 import com.shine.auxi.BlockRole
+import com.shine.auxi.Interpolation
 import com.shine.auxi.VisualState
 import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
@@ -24,8 +23,11 @@ import com.shine.auxi.ui.theme.PrimaryCont
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.Secondary
 import com.shine.auxi.ui.theme.Tertiary
+
 interface AuxiTheme {
     val Name: String
+    @Composable
+    fun rememberWheelValueFeedback(): () -> Unit
     @Composable
     fun DrawBackground(
         state: VisualState,
@@ -34,6 +36,9 @@ interface AuxiTheme {
 }
 object MaterialDesign: AuxiTheme {
     override val Name = "MaterialDesign"
+    @Composable
+    override fun rememberWheelValueFeedback(): () -> Unit =
+        rememberMaterialWheelValueFeedback()
     @Composable
     override fun DrawBackground(state: VisualState, modifier: Modifier) {
         when (state.Role) {
@@ -98,13 +103,11 @@ object MaterialDesign: AuxiTheme {
                     animationSpec = tween(
                         durationMillis = 500,
                         delayMillis = 300,
-                        easing = FastOutSlowInEasing
+                        easing = Interpolation
                     ),
                     label = "EquateBoxColorAnimation"
                 )
-                Box(
-                    modifier = modifier.background(FadeColors)
-                )
+                Box(modifier = modifier.background(FadeColors))
             }
             BlockRole.SCORE -> {
                 MaterialWheel(

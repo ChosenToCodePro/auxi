@@ -6,7 +6,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-
 @Composable
 fun AccessibilityPage(
     settingsConfig: SettingsConfig

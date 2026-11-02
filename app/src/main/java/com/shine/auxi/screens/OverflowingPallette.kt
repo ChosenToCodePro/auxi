@@ -27,11 +27,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
-import com.shine.auxi.AssessmentSession
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.PagesProfiles
-import com.shine.auxi.PreparedAssessment
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor

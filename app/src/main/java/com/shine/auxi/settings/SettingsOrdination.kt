@@ -1,5 +1,4 @@
 package com.shine.auxi.settings
-
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
