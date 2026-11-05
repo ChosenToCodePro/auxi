@@ -1,6 +1,5 @@
 package com.shine.auxi.ui.theme
 
-import android.annotation.SuppressLint
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -8,25 +7,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.R
-import androidx.compose.ui.text.googlefonts.R as GoogleFontsR
 
-@SuppressLint("PrivateResource")
-val provider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = GoogleFontsR.array.com_google_android_gms_fonts_certs
-)
-val fontName = GoogleFont("Poppins")
 @OptIn(ExperimentalTextApi::class)
-val AppFontFamily = FontFamily(
-    Font(googleFont = fontName, fontProvider = provider, weight = FontWeight.Normal),
-    Font(googleFont = fontName, fontProvider = provider, weight = FontWeight.Medium),
-    Font(googleFont = fontName, fontProvider = provider, weight = FontWeight.Bold),
-
+private val GoogleSansFlexFamily = FontFamily(
     Font(
         resId = R.font.google_sans_flex_variable,
         weight = FontWeight.Normal,
@@ -53,19 +38,39 @@ val AppFontFamily = FontFamily(
     )
 )
 
-val Typography = Typography(
-    bodyLarge = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
+private val MaterialTypographyDefaults = Typography()
+
+private fun TextStyle.withFontFamily(fontFamily: FontFamily): TextStyle =
+    copy(fontFamily = fontFamily)
+
+fun auxiTypography(useSystemFont: Boolean = false): Typography {
+    val fontFamily = if (useSystemFont) FontFamily.Default else GoogleSansFlexFamily
+
+    return Typography(
+        displayLarge = MaterialTypographyDefaults.displayLarge.withFontFamily(fontFamily),
+        displayMedium = MaterialTypographyDefaults.displayMedium.withFontFamily(fontFamily),
+        displaySmall = MaterialTypographyDefaults.displaySmall.withFontFamily(fontFamily),
+        headlineLarge = MaterialTypographyDefaults.headlineLarge.withFontFamily(fontFamily),
+        headlineMedium = MaterialTypographyDefaults.headlineMedium.withFontFamily(fontFamily),
+        headlineSmall = MaterialTypographyDefaults.headlineSmall.withFontFamily(fontFamily),
+        titleLarge = MaterialTypographyDefaults.titleLarge.withFontFamily(fontFamily).copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = 0.sp
+        ),
+        titleMedium = MaterialTypographyDefaults.titleMedium.withFontFamily(fontFamily),
+        titleSmall = MaterialTypographyDefaults.titleSmall.withFontFamily(fontFamily),
+        bodyLarge = MaterialTypographyDefaults.bodyLarge.withFontFamily(fontFamily).copy(
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.5.sp
+        ),
+        bodyMedium = MaterialTypographyDefaults.bodyMedium.withFontFamily(fontFamily),
+        bodySmall = MaterialTypographyDefaults.bodySmall.withFontFamily(fontFamily),
+        labelLarge = MaterialTypographyDefaults.labelLarge.withFontFamily(fontFamily),
+        labelMedium = MaterialTypographyDefaults.labelMedium.withFontFamily(fontFamily),
+        labelSmall = MaterialTypographyDefaults.labelSmall.withFontFamily(fontFamily)
     )
-)
+}

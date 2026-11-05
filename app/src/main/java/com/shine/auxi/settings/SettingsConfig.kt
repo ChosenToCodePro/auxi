@@ -1,30 +1,35 @@
 package com.shine.auxi.settings
+import android.content.Context
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.shine.auxi.remote.PendingAssessmentReward
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
-import androidx.datastore.preferences.core.stringPreferencesKey
-import com.shine.auxi.remote.PendingAssessmentReward
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
-import androidx.compose.runtime.staticCompositionLocalOf
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
 data class SettingsValues(
     val darkMode: DarkModeSetting = DarkModeSetting.SYSTEM,
     val materialYou: Boolean = true,
+    val useSystemFont: Boolean = false,
     val auxiTheme: String = "MaterialDesign",
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val soundEnabled: Boolean = true,
+    val vibrationEnabled: Boolean = true,
+    val doubleTapToConfirmEnabled: Boolean = true
 )
 val LocalReduceMotion = staticCompositionLocalOf { false }
+val LocalSoundEnabled = staticCompositionLocalOf { true }
+val LocalVibrationEnabled = staticCompositionLocalOf { true }
 enum class DarkModeSetting {
     SYSTEM,
     LIGHT,
@@ -32,6 +37,10 @@ enum class DarkModeSetting {
 }
 private val Context.settingsDataStore by preferencesDataStore("auxiliary_settings")
 private val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+private val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
+private val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+private val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+private val DOUBLE_TAP_TO_CONFIRM_ENABLED = booleanPreferencesKey("double_tap_to_confirm_enabled")
 
 class SettingsConfig(
     context: Context,
@@ -43,28 +52,65 @@ class SettingsConfig(
 
     @Volatile
     private var reduceMotionWasUpdated = false
+    @Volatile
+    private var useSystemFontWasUpdated = false
+    @Volatile
+    private var soundWasUpdated = false
+    @Volatile
+    private var vibrationWasUpdated = false
+    @Volatile
+    private var doubleTapToConfirmWasUpdated = false
 
     init {
         scope.launch {
-            val savedReduceMotion = runCatching {
-                appContext.settingsDataStore.data.first()[REDUCE_MOTION] ?: false
-            }.getOrDefault(false)
-            if (!reduceMotionWasUpdated) {
-                _current.value = _current.value.copy(reduceMotion = savedReduceMotion)
+            val savedSettings = runCatching {
+                appContext.settingsDataStore.data.first()
+            }.getOrNull()
+            if (savedSettings != null) {
+                val current = _current.value
+                _current.value = current.copy(
+                    useSystemFont = if (useSystemFontWasUpdated) current.useSystemFont
+                    else savedSettings[USE_SYSTEM_FONT] ?: false,
+                    reduceMotion = if (reduceMotionWasUpdated) current.reduceMotion
+                    else savedSettings[REDUCE_MOTION] ?: false,
+                    soundEnabled = if (soundWasUpdated) current.soundEnabled
+                    else savedSettings[SOUND_ENABLED] ?: true,
+                    vibrationEnabled = if (vibrationWasUpdated) current.vibrationEnabled
+                    else savedSettings[VIBRATION_ENABLED] ?: true,
+                    doubleTapToConfirmEnabled = if (doubleTapToConfirmWasUpdated) {
+                        current.doubleTapToConfirmEnabled
+                    } else savedSettings[DOUBLE_TAP_TO_CONFIRM_ENABLED] ?: true
+                )
             }
         }
     }
 
     fun update(transform: (SettingsValues) -> SettingsValues) {
         val updated = transform(_current.value)
+        if (updated.useSystemFont != _current.value.useSystemFont) {
+            useSystemFontWasUpdated = true
+        }
         if (updated.reduceMotion != _current.value.reduceMotion) {
             reduceMotionWasUpdated = true
+        }
+        if (updated.soundEnabled != _current.value.soundEnabled) {
+            soundWasUpdated = true
+        }
+        if (updated.vibrationEnabled != _current.value.vibrationEnabled) {
+            vibrationWasUpdated = true
+        }
+        if (updated.doubleTapToConfirmEnabled != _current.value.doubleTapToConfirmEnabled) {
+            doubleTapToConfirmWasUpdated = true
         }
         _current.value = updated
         scope.launch {
             runCatching {
                 appContext.settingsDataStore.edit { preferences ->
+                    preferences[USE_SYSTEM_FONT] = updated.useSystemFont
                     preferences[REDUCE_MOTION] = updated.reduceMotion
+                    preferences[SOUND_ENABLED] = updated.soundEnabled
+                    preferences[VIBRATION_ENABLED] = updated.vibrationEnabled
+                    preferences[DOUBLE_TAP_TO_CONFIRM_ENABLED] = updated.doubleTapToConfirmEnabled
                 }
             }
         }

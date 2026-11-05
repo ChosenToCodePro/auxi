@@ -2,9 +2,11 @@ package com.shine.auxi.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -35,7 +37,8 @@ fun AppearancePage(
             Icon = Icons.Default.Palette,
             Title = "Theme",
             Subtitle = settings.auxiTheme,
-            OnClick = { }
+            OnClick = { },
+            shape = groupedSettingsShape(0, 4)
         ) {
             Text(
                 text = "›",
@@ -56,7 +59,8 @@ fun AppearancePage(
                     }
                     it.copy(darkMode = nextMode)
                 }
-            }
+            },
+            shape = groupedSettingsShape(1, 4)
         ) {
             Text(
                 text = "›",
@@ -67,13 +71,29 @@ fun AppearancePage(
         AppearanceSettingRow(
             Icon = Icons.Default.Wallpaper,
             Title = "Material You",
-            Subtitle = "Use dynamic system colors"
+            Subtitle = "Use dynamic system colors",
+            shape = groupedSettingsShape(2, 4)
         ) {
             Switch(
                 checked = settings.materialYou,
                 onCheckedChange = { enabled ->
                     settingsConfig.update {
                         it.copy(materialYou = enabled)
+                    }
+                }
+            )
+        }
+        AppearanceSettingRow(
+            Icon = Icons.Default.TextFields,
+            Title = "Use system font",
+            Subtitle = "Use the default font provided by your device",
+            shape = groupedSettingsShape(3, 4)
+        ) {
+            Switch(
+                checked = settings.useSystemFont,
+                onCheckedChange = { enabled ->
+                    settingsConfig.update {
+                        it.copy(useSystemFont = enabled)
                     }
                 }
             )
@@ -86,6 +106,7 @@ fun AppearanceSettingRow(
     Title: String,
     Subtitle: String,
     OnClick: (() -> Unit)? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     TrailingContent: @Composable () -> Unit = {}
 ) {
     SettingsOptionCard(
@@ -93,6 +114,7 @@ fun AppearanceSettingRow(
         title = Title,
         subtitle = Subtitle,
         modifier = Modifier,
+        shape = shape,
         onClick = OnClick,
         trailingContent = TrailingContent
     )

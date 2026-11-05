@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import com.shine.auxi.screens.ExpressionBlock
 import com.shine.auxi.settings.DarkModeSetting
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SettingsOrdination
@@ -52,7 +53,8 @@ class MainActivity : ComponentActivity() {
             }
             AuxiTheme(
                 darkTheme = useDarkTheme,
-                dynamicColor = settings.materialYou
+                dynamicColor = settings.materialYou,
+                useSystemFont = settings.useSystemFont
             ) {
                 MainAppScreen(settingsConfig)
             }
@@ -67,6 +69,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun BlockPreview(){
     AuxiTheme{
-
+        ExpressionBlock()
     }
 }

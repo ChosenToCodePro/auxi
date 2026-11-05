@@ -1,5 +1,6 @@
 package com.shine.auxi
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -73,9 +75,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -97,11 +101,15 @@ import com.shine.auxi.algorithms.GachaManager
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.MaskEmail
 import com.shine.auxi.screens.EntityContainer
+import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.screens.LocalVerticalPageSettled
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.settings.LocalSoundEnabled
+import com.shine.auxi.settings.LocalVibrationEnabled
 import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.SettingsConfig
+import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
@@ -123,6 +131,7 @@ fun MainAppScreen(
     val context = LocalContext.current
     val gachaManager = remember { GachaManager(context, scope) }
     var showSettings by remember { mutableStateOf(false) }
+    var isProfileCardOpen by remember { mutableStateOf(false) }
     var settingsIsHome by remember { mutableStateOf(true) }
     val settingsBackProgress = remember {
         Animatable(0f)
@@ -156,7 +165,6 @@ fun MainAppScreen(
     }
     var isRefreshing by remember { mutableStateOf(true) }
     var isCommitted by remember { mutableStateOf(false) }
-
     suspend fun runLoadingSequence(action: suspend () -> Unit) {
         isRefreshing = true
         isCommitted = false
@@ -200,7 +208,16 @@ fun MainAppScreen(
         }
     }
     val deck = gachaManager.activeDeck
-    CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
+    DoubleTapConfirmHost(
+        enabled = settings.doubleTapToConfirmEnabled &&
+            !showSettings && !isProfileCardOpen && !isRefreshing,
+        reduceMotion = reduceMotion
+    ) {
+      CompositionLocalProvider(
+          LocalReduceMotion provides reduceMotion,
+          LocalSoundEnabled provides settings.soundEnabled,
+          LocalVibrationEnabled provides settings.vibrationEnabled
+      ) {
       Box(
         modifier = Modifier.fillMaxSize()
       ) {
@@ -259,7 +276,8 @@ fun MainAppScreen(
             },
             onSettingsClick = {
                 showSettings = true
-            }
+            },
+            onProfileCardVisibilityChanged = { isProfileCardOpen = it }
         ){ pageIndex ->
             val entry = deck.getOrNull(pageIndex)
             if (entry != null) {
@@ -323,6 +341,7 @@ fun MainAppScreen(
             )
         }
       }
+      }
     }
 }
 @Composable
@@ -344,6 +363,7 @@ fun ExpandingVerticalPager(
     onAccountSignIn: suspend () -> Unit,
     onSignOut: suspend () -> Unit,
     onSettingsClick: () -> Unit = {},
+    onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
     val refreshState = rememberPullToRefreshState()
@@ -384,7 +404,10 @@ fun ExpandingVerticalPager(
                     deck.getOrNull(pageIndex)?.id ?: pageIndex
                 }
             ) { pageIndex ->
-            val density = LocalDensity.current
+                val density = LocalDensity.current
+                val pageContentTopInset = with(density) {
+                    (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -459,13 +482,10 @@ fun ExpandingVerticalPager(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(
-                                    top = with(LocalDensity.current) {
-                                        (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
-                                    }
-                                )
+                                .padding(top = pageContentTopInset)
                         ) {
                             CompositionLocalProvider(
+                                LocalPageBackgroundTopInset provides pageContentTopInset,
                                 LocalVerticalPageSettled provides (
                                     pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
                                 )
@@ -485,6 +505,7 @@ fun ExpandingVerticalPager(
                 .align(Alignment.TopCenter)
                 .onSizeChanged { topBarHeightPx = it.height },
             onSettingsClick = onSettingsClick,
+            onProfileCardVisibilityChanged = onProfileCardVisibilityChanged,
             onAccountSignIn = onAccountSignIn,
             onSignedOut = onSignOut
         )
@@ -797,6 +818,7 @@ fun TopBar(
     currentPoints: Float = 0f,
     lifetimePoints: Float = 0f,
     onSettingsClick: () -> Unit = {},
+    onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
     onAccountSignIn: suspend () -> Unit,
     onSignedOut: suspend () -> Unit
 ) {
@@ -807,6 +829,10 @@ fun TopBar(
     var openSettingsAfterClose by remember { mutableStateOf(false) }
     var profileIconCenter by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(isProfileCardVisible) {
+        onProfileCardVisibilityChanged(isProfileCardVisible)
+    }
 
     LaunchedEffect(isProfileExpanded, reduceMotion) {
         val target = if (isProfileExpanded) 1f else 0f
@@ -1088,12 +1114,7 @@ private fun ProfileAccountCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp),
-                        shape = RoundedCornerShape(
-                            topStart = 18.dp,
-                            topEnd = 18.dp,
-                            bottomStart = 8.dp,
-                            bottomEnd = 8.dp
-                        ),
+                        shape = groupedSettingsShape(index = 0, itemCount = 3),
                     ) {
                         Text("Sign in")
                     }
@@ -1104,7 +1125,7 @@ private fun ProfileAccountCard(
                         },
                         modifier = Modifier.fillMaxWidth()
                             .heightIn(min = 60.dp),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = groupedSettingsShape(index = 1, itemCount = 3),
                     ) {
                         Text("Create account")
                     }
@@ -1126,7 +1147,7 @@ private fun ProfileAccountCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = groupedSettingsShape(index = 0, itemCount = 2),
                     ) {
                         Text("Sign out")
                     }
@@ -1136,11 +1157,9 @@ private fun ProfileAccountCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp),
-                    shape = RoundedCornerShape(
-                        topStart = 8.dp,
-                        topEnd = 8.dp,
-                        bottomStart = 18.dp,
-                        bottomEnd = 18.dp
+                    shape = groupedSettingsShape(
+                        index = if (signedIn) 1 else 2,
+                        itemCount = if (signedIn) 2 else 3
                     )
                 ) {
                     Text("General settings")
@@ -1289,6 +1308,124 @@ private fun ProfileStat(
             ) {
                 Text(text = value.toString(), style = MaterialTheme.typography.titleLarge)
                 Text(text = label, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+@Composable
+private fun DoubleTapConfirmHost(
+    enabled: Boolean,
+    reduceMotion: Boolean,
+    content: @Composable () -> Unit
+) {
+    var showOverlay by remember { mutableStateOf(false) }
+    var trigger by remember { mutableIntStateOf(0) }
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(trigger, enabled) {
+        if (trigger == 0) return@LaunchedEffect
+        if (!enabled) {
+            showOverlay = false
+            progress.snapTo(0f)
+            trigger = 0
+            return@LaunchedEffect
+        }
+
+        showOverlay = true
+        progress.snapTo(0f)
+        val enterDuration = motionDuration(450, reduceMotion)
+        val exitDuration = motionDuration(250, reduceMotion)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = enterDuration,
+                easing = motionEasing(reduceMotion)
+            )
+        )
+        delay((3000 - enterDuration - exitDuration).coerceAtLeast(0).milliseconds)
+        progress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = exitDuration,
+                easing = motionEasing(reduceMotion)
+            )
+        )
+        showOverlay = false
+        trigger = 0
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
+                val touchSlop = viewConfiguration.touchSlop
+                var previousTapTime = 0L
+                var previousTapPosition = Offset.Zero
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    var isTap = true
+                    var upPosition: Offset
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.size > 1) isTap = false
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: return@awaitEachGesture
+                        upPosition = change.position
+                        if ((upPosition - down.position).getDistance() > touchSlop) {
+                            isTap = false
+                        }
+                    } while (event.changes.any { it.pressed })
+
+                    if (isTap) {
+                        val now = SystemClock.uptimeMillis()
+                        val isSecondTap = previousTapTime != 0L &&
+                            now - previousTapTime <= doubleTapTimeoutMillis &&
+                            (upPosition - previousTapPosition).getDistance() <= touchSlop
+                        if (isSecondTap) {
+                            trigger++
+                            previousTapTime = 0L
+                        } else {
+                            previousTapTime = now
+                            previousTapPosition = upPosition
+                        }
+                    } else {
+                        previousTapTime = 0L
+                    }
+                }
+            }
+    ) {
+        content()
+        if (showOverlay) {
+            val currentProgress = progress.value
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f * currentProgress)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.confirm),
+                    contentDescription = "Confirm",
+                    modifier = Modifier
+                        .size(96.dp)
+                        .graphicsLayer {
+                            translationY = -56.dp.toPx() * currentProgress
+                        },
+                    colorFilter = ColorFilter.tint(Color.White)
+                )
+                Text(
+                    text = "Answer Locked. Proceeding...",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Color.White,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = 56.dp.toPx() * currentProgress
+                        alpha = currentProgress
+                    }
+                )
             }
         }
     }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,21 +29,13 @@ import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
-import com.shine.auxi.screens.AdditionAssessment
-import com.shine.auxi.screens.AdditionVariableAssessment
 import com.shine.auxi.screens.BonusPoints
-import com.shine.auxi.screens.DivisionAssessment
-import com.shine.auxi.screens.DivisionVariableAssessment
 import com.shine.auxi.screens.GridPuzzle
-import com.shine.auxi.screens.MultiplicationAssessment
-import com.shine.auxi.screens.MultiplicationVariableAssessment
-import com.shine.auxi.screens.SubtractionAssessment
-import com.shine.auxi.screens.SubtractionVariableAssessment
+import com.shine.auxi.screens.TargetAssesmentPage
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.JustWrong
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
 /* MATHEMATICAL CONFIGURATIONS */
 data class AnswerPosition(
     val HorizontalIndex: Int,
@@ -83,16 +74,17 @@ object MathEngine {
         XVal: String,
         OpVal: String,
         YVal: String,
-        HorizIdx: Int = CoerceHorizontalIndex(OpVal)
+        HorizIdx: Int = CoerceHorizontalIndex(OpVal),
+        AnswerLibraries: List<List<MathItemSource>> = OperationLibraries
     ): Int {
         if (HorizIdx == -1) return -1
         val V1 = XVal.toFloatOrNull() ?: return -1
         val V2 = YVal.toFloatOrNull() ?: return -1
 
-        val TargetMap = OperationLookupMaps[HorizIdx]
+        val TargetLibrary = AnswerLibraries.getOrNull(HorizIdx) ?: return -1
 
         if ((OpVal == "/" || OpVal == "÷") && V2 == 0f) {
-            return TargetMap["?"] ?: -1
+            return TargetLibrary.indexOfFirst { it.Display == "?" || it.Value == "?" }
         }
         val ActualValue = Calculate(V1, OpVal, V2) ?: return -1
         val TargetDisplay = if (ActualValue % 1f == 0f) {
@@ -100,11 +92,24 @@ object MathEngine {
         } else {
             ActualValue.toString()
         }
-        return TargetMap[TargetDisplay] ?: -1
+        return TargetLibrary.indexOfFirst {
+            it.Display == TargetDisplay || it.Value == ActualValue.toString()
+        }
     }
-    fun CoercePosition(XVal: String, OpVal: String, YVal: String): AnswerPosition {
+    fun CoercePosition(
+        XVal: String,
+        OpVal: String,
+        YVal: String,
+        AnswerLibraries: List<List<MathItemSource>> = OperationLibraries
+    ): AnswerPosition {
         val HorizIdx = CoerceHorizontalIndex(OpVal)
-        val VertIdx = CoerceVerticalIndex(XVal, OpVal, YVal, HorizIdx)
+        val VertIdx = CoerceVerticalIndex(
+            XVal = XVal,
+            OpVal = OpVal,
+            YVal = YVal,
+            HorizIdx = HorizIdx,
+            AnswerLibraries = AnswerLibraries
+        )
         return AnswerPosition(
             HorizontalIndex = HorizIdx,
             VerticalIndex = VertIdx
@@ -118,11 +123,30 @@ enum class Anstate {
             x: String,
             op: String,
             y: String,
-            ans: String
+            ans: String,
+            target: String,
+            compareTarget: Boolean = false
         ): Anstate {
+            val Ans = ans.toFloatOrNull() ?: return INVALID
+            if (compareTarget) {
+                val Target = target.toFloatOrNull() ?: return INVALID
+                val Diff = abs(Ans - Target)
+                return when {
+                    Diff < 0.01f -> {
+                        val V1 = x.toFloatOrNull()
+                        val V2 = y.toFloatOrNull()
+                        if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
+                            TRIVIAL
+                        } else {
+                            VALID
+                        }
+                    }
+                    Diff <= 2f -> PERCH
+                    else -> INVALID
+                }
+            }
             val V1 = x.toFloatOrNull() ?: return INVALID
             val V2 = y.toFloatOrNull() ?: return INVALID
-            val Ans = ans.toFloatOrNull() ?: return INVALID
             val Actual = MathEngine.Calculate(V1, op, V2) ?: run {
                 return if ((op == "/" || op == "÷") && V2 == 0f) MATHERR else INVALID
             }
@@ -144,13 +168,15 @@ enum class BlockRole{
     ANSWER,
     SCORE,
     PRIMARYFOREGROUND,
-    SECONDARYBACK
+    SECONDARYBACK,
+    APPBG
 }
 data class VisualState(
     val Role: BlockRole,
     val ActiveIndex: Int,
     val NumberState: Anstate = Anstate.INVALID,
-    val Spinning: Boolean = false
+    val Spinning: Boolean = false,
+    val Value: String? = null
 )
 data class MathItemSource(
     val Display : String,
@@ -232,12 +258,8 @@ val OperationLibraries: List<List<MathItemSource>> = listOf(
     MultiplicationLibrary,
     DivisionLibrary
 )
-val OperationLookupMaps: List<Map<String, Int>> by lazy {
-    OperationLibraries.map { Lib ->
-        Lib.mapIndexed { Index, Item -> Item.Display to Index }.toMap()
-    }
-}
-val Interpolation = CubicBezierEasing(0.14f, 0.77f, 0f, 1f)
+val SmoothColorEasing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
+val Interpolation = CubicBezierEasing(0.30f, 0.65f, 0f, 1f)
 fun motionEasing(reduceMotion: Boolean): Easing {
     return if (reduceMotion) {
         LinearEasing
@@ -318,7 +340,7 @@ fun LoadIndicator(
     val easedProgress = if (isCommitted && reduceMotion) {
         1f
     } else if (isCommitted) {
-        Interpolation.transform(stepAnimatable.value)
+        motionEasing(false).transform(stepAnimatable.value)
     } else {
         0f
     }
@@ -391,16 +413,14 @@ abstract class PagesProfiles(
     )
 }
 object PageRegistry {
+    // Standard equation assessments are excluded while AssessmentBase is decommissioned.
     val COMMON_POOL: List<() -> PagesProfiles> =
         listOf(
-            { AdditionAssessment() },
-            { SubtractionAssessment() },
-            { MultiplicationAssessment() },
-            { DivisionAssessment() },
-            { AdditionVariableAssessment() },
-            { SubtractionVariableAssessment() },
-            { MultiplicationVariableAssessment() },
-            { DivisionVariableAssessment() },
+            { TargetAssesmentPage() },
+            { TargetAssesmentPage() },
+            { TargetAssesmentPage() },
+            { TargetAssesmentPage() },
+            { TargetAssesmentPage() }
         )
     val RARE_POOL: List<() -> PagesProfiles> =
         listOf({ GridPuzzle() }, { BonusPoints() })
@@ -450,16 +470,18 @@ class AssessmentHistory{
         UsedCombinations.add(combinationKey(XValue, OPValue, YValue))
     }
 }
-
 data class ProbGenConf(
     val RandomizeX: Boolean = true,
     val RandomizeY: Boolean = true,
     val RandomizeOP: Boolean = false,
     val RandomizeAns: Boolean = false,
+    val RandomizeTargetA: Boolean = false,
+    val TargetAType: AssessmentType = AssessmentType.RANDOM,
     val OverrideX: MathItemSource? = null,
     val OverrideY: MathItemSource? = null,
     val OverrideOP: MathItemSource? = null,
     val OverrideAns: MathItemSource? = null,
+    val OverrideTargetA: MathItemSource? = null,
     val AllowTrivial: Boolean = true,
     val NumberRange: IntRange = 0..10
 )
@@ -480,5 +502,21 @@ fun buildAnswerLibraries(
     values.map { value ->
         val display = if (value % 1f == 0f) value.toInt().toString() else value.toString()
         MathItemSource(Display = display, Value = value.toString())
+    }
+}
+fun buildDisplayAnswerLibraries(
+    numbers: List<MathItemSource>,
+    configuredLibraries: List<List<MathItemSource>>
+): List<List<MathItemSource>> {
+    val completeLibraries = buildAnswerLibraries(numbers, allowTrivial = true)
+    return configuredLibraries.mapIndexed { index, configuredLibrary ->
+        val completeLibrary = completeLibraries.getOrElse(index) { emptyList() }
+        val divisionError = if (OperationList.getOrNull(index)?.Value == "/") {
+            listOf(MathItemSource(Display = "?", Value = "?"))
+        } else {
+            emptyList()
+        }
+        (divisionError + completeLibrary + configuredLibrary)
+            .distinctBy { it.Value }
     }
 }

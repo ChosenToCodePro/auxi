@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.shine.auxi.AssessmentHistory
 import com.shine.auxi.AssessmentType
-import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
 import com.shine.auxi.NumberList
@@ -14,12 +13,14 @@ import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.buildAnswerLibraries
+import com.shine.auxi.screens.MathBlockState
 
 data class ProblemSeed(
     val XItem: MathItemSource,
     val OPItem: MathItemSource,
     val YItem: MathItemSource,
-    val AnsItem: MathItemSource
+    val AnsItem: MathItemSource,
+    val TargetAItem: MathItemSource
 )
 data class DeckEntry(
     val id: Long,
@@ -37,7 +38,8 @@ class AssessmentSession(
                     iX = seed.XItem,
                     iY = seed.YItem,
                     iOP = seed.OPItem,
-                    iAns = seed.AnsItem
+                    iAns = seed.AnsItem,
+                    iTargetA = seed.TargetAItem
                 )
             }
         }
@@ -52,7 +54,7 @@ object ProblemGenerator {
         AvailableOperations: List<MathItemSource> = OperationList,
         AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
         History: AssessmentHistory? = null,
-        MaxAttempts: Int = 200
+        MaxAttempts: Int = 500
     ): ProblemSeed {
         require(MaxAttempts > 0) { "MaxAttempts must be positive." }
         require(AvailableNumbers.isNotEmpty()) { "AvailableNumbers must not be empty." }
@@ -89,9 +91,26 @@ object ProblemGenerator {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
             }
             val FinalAns = if (Config.RandomizeAns) {
-                CurrentOpAnswers.random()
+                CurrentOpAnswers.randomOrNull()
+                    ?: Config.OverrideAns
+                    ?: MathItemSource("0", "0")
             } else {
                 Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
+            }
+            val TargetAOpIndex = when (Config.TargetAType) {
+                AssessmentType.ADDITION -> 0
+                AssessmentType.SUBTRACTION -> 1
+                AssessmentType.MULTIPLICATION -> 2
+                AssessmentType.DIVISION -> 3
+                AssessmentType.RANDOM -> OpIndex
+            }
+            val TargetAAnswers = AvailableAnswerLibraries.getOrNull(TargetAOpIndex)
+                ?.takeIf { it.isNotEmpty() }
+                ?: CurrentOpAnswers
+            val FinalTargetA = when {
+                Config.OverrideTargetA != null -> Config.OverrideTargetA
+                Config.RandomizeTargetA -> TargetAAnswers.randomOrNull() ?: FinalAns
+                else -> FinalAns
             }
             val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
             val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
@@ -104,7 +123,8 @@ object ProblemGenerator {
                 XItem = FinalX,
                 YItem = FinalY,
                 OPItem = FinalOP,
-                AnsItem = FinalAns
+                AnsItem = FinalAns,
+                TargetAItem = FinalTargetA
             )
         }
         throw IllegalStateException(
@@ -119,7 +139,6 @@ data class PreparedAssessment(
     val numberItems: List<MathItemSource> = NumberList,
     val answerLibraries: List<List<MathItemSource>> = OperationLibraries
 )
-
 object AssessmentPreparer {
     fun Prepare(
         id: Long,
@@ -136,7 +155,6 @@ object AssessmentPreparer {
             numbers = availableNumbers,
             allowTrivial = config.AllowTrivial
         )
-
         val problems = List(pageCount) {
             List(blocksPerPage) {
                 ProblemGenerator.GenerateProblem(

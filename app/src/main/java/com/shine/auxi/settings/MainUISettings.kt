@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,14 +39,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
+
 data class MainSettingItem(
     val title: String,
     val subtitle: String,
@@ -78,6 +83,7 @@ fun MainSettingsUI(
     onHomeChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ){
+    val reduceMotion = LocalReduceMotion.current
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
@@ -95,39 +101,75 @@ fun MainSettingsUI(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         enterTransition = {
             slideInHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 initialOffsetX = { it }
-            ) + fadeIn(animationSpec = tween(200))
+            ) + fadeIn(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         },
         exitTransition = {
             slideOutHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 targetOffsetX = { -it / 3 }
-            ) + fadeOut(animationSpec = tween(200))
+            ) + fadeOut(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         },
         popEnterTransition = {
             slideInHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 initialOffsetX = { -it / 3 }
-            ) + fadeIn(animationSpec = tween(200))
+            ) + fadeIn(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         },
         popExitTransition = {
             slideOutHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 targetOffsetX = { it }
-            ) + fadeOut(animationSpec = tween(200))
+            ) + fadeOut(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         },
         predictivePopEnterTransition = { _ ->
             slideInHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 initialOffsetX = { -it / 3 }
-            ) + fadeIn(animationSpec = tween(200))
+            ) + fadeIn(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         },
         predictivePopExitTransition = { _ ->
             slideOutHorizontally(
-                animationSpec = tween(350),
+                animationSpec = tween(
+                    durationMillis = motionDuration(350, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                ),
                 targetOffsetX = { it }
-            ) + fadeOut(animationSpec = tween(200))
+            ) + fadeOut(animationSpec = tween(
+                durationMillis = motionDuration(200, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            ))
         }
     ) {
         composable(SettingsItems.HOME) {
@@ -135,11 +177,12 @@ fun MainSettingsUI(
                 title = "Auxiliary Settings",
                 onBack = onClose
             ) {
-                SettingsItems.main.forEach { item ->
+                SettingsItems.main.forEachIndexed { index, item ->
                     SettingsOptionCard(
                         icon = item.icon,
                         title = item.title,
                         subtitle = item.subtitle,
+                        shape = groupedSettingsShape(index, SettingsItems.main.size),
                         onClick = {
                             navController.navigate(item.route)
                         }
@@ -173,6 +216,7 @@ fun SettingsOptionCard(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     onClick: (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {
         Icon(
@@ -184,9 +228,15 @@ fun SettingsOptionCard(
     }
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = SecCont
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 4.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                shape = shape
+            ),
+        shape = shape,
+        color = Color.Transparent
     ) {
         Row(
             modifier = Modifier
@@ -233,6 +283,26 @@ fun SettingsOptionCard(
         }
     }
 }
+fun groupedSettingsShape(index: Int, itemCount: Int): RoundedCornerShape {
+    val firstOrLastRadius = 18.dp
+    val innerRadius = 8.dp
+    return when {
+        itemCount <= 1 -> RoundedCornerShape(firstOrLastRadius)
+        index <= 0 -> RoundedCornerShape(
+            topStart = firstOrLastRadius,
+            topEnd = firstOrLastRadius,
+            bottomStart = innerRadius,
+            bottomEnd = innerRadius
+        )
+        index >= itemCount - 1 -> RoundedCornerShape(
+            topStart = innerRadius,
+            topEnd = innerRadius,
+            bottomStart = firstOrLastRadius,
+            bottomEnd = firstOrLastRadius
+        )
+        else -> RoundedCornerShape(innerRadius)
+    }
+}
 @Composable
 fun SettingsPageLayout(
     title: String,
@@ -270,4 +340,3 @@ fun SettingsPageLayout(
         )
     }
 }
-

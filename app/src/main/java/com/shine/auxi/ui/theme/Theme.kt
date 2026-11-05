@@ -26,6 +26,7 @@ private val LightColorScheme = lightColorScheme(
 fun AuxiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    useSystemFont: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -44,7 +45,7 @@ fun AuxiTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        typography = auxiTypography(useSystemFont),
         content = content
     )
 }

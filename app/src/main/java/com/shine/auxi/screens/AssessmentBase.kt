@@ -5,12 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -43,19 +43,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shine.auxi.BlockRole
 import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.BlockRole
 import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
-import com.shine.auxi.motionDuration
-import com.shine.auxi.motionEasing
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.buildDisplayAnswerLibraries
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.BlockBackground
@@ -65,7 +66,9 @@ import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+
 fun Anstate.toPoints(): Float = when (this) {
     Anstate.VALID -> 2.0f
     Anstate.PERCH -> 1.0f
@@ -87,7 +90,6 @@ class AssesmentState(
     fun updateReduceMotion(enabled: Boolean) {
         ReduceMotion = enabled
     }
-
     var EvalPageIndex by mutableStateOf<Int?>(null)
         private set
     var IsCompleted by mutableStateOf(false)
@@ -253,28 +255,12 @@ fun MathAssesment(
         }
     }
 }
-private fun answerIndexFor(
-    xValue: String,
-    operation: String,
-    yValue: String,
-    answerLibraries: List<List<MathItemSource>>
-): Int {
-        val operationIndex = MathEngine.CoerceHorizontalIndex(operation)
-        val library = answerLibraries.getOrNull(operationIndex) ?: return -1
-        val x = xValue.toFloatOrNull() ?: return -1
-        val y = yValue.toFloatOrNull() ?: return -1
-        val answer = MathEngine.Calculate(x, operation, y)
-            ?: return if ((operation == "/" || operation == "÷") && y == 0f) {
-                library.indexOfFirst { it.Display == "?" }
-            } else -1
-        val display = if (answer % 1f == 0f) answer.toInt().toString() else answer.toString()
-        return library.indexOfFirst { it.Display == display || it.Value == answer.toString() }
-}
 @Composable
 fun EquationBlock(
     BlockState: MathBlockState = remember { MathBlockState() },
     Theme: AuxiTheme = MaterialDesign,
-    HasCoercionEnabled: Boolean = true,
+    HCEnabled: Boolean = true,
+    VCEnabled: Boolean = true,
     IsAutoEvalEnabled: Boolean = true,
     XScrolling: Boolean = true,
     YScrolling: Boolean = true,
@@ -283,6 +269,10 @@ fun EquationBlock(
     NumberItems: List<MathItemSource> = NumberList,
     AnswerLibraries: List<List<MathItemSource>> = OperationLibraries
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val DisplayAnswerLibraries = remember(AnswerLibraries, NumberItems) {
+        buildDisplayAnswerLibraries(NumberItems, AnswerLibraries)
+    }
     val InitX = remember(BlockState, XScrolling, NumberItems, BlockState.HasXInitialRollCompleted) {
             val selected = NumberItems.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
             val initial = if (XScrolling && !BlockState.HasXInitialRollCompleted) {
@@ -308,80 +298,98 @@ fun EquationBlock(
     val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
     val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
     val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
-    val TargetOpIndex = remember(BlockState.OP) { MathEngine.CoerceHorizontalIndex(BlockState.OP.Value) }
-    val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { AnswerLibraries.size }
-    val TargetAnswer = remember(
+    val TargetPosition = remember(
         BlockState.X.Value,
         BlockState.OP.Value,
         BlockState.Y.Value,
-        BlockState.Ans,
-        HasCoercionEnabled,
-        AnswerLibraries
+        DisplayAnswerLibraries
     ) {
-        val answerIndex = answerIndexFor(
-            BlockState.X.Value,
-            BlockState.OP.Value,
-            BlockState.Y.Value,
-            AnswerLibraries
+        MathEngine.CoercePosition(
+            XVal = BlockState.X.Value,
+            OpVal = BlockState.OP.Value,
+            YVal = BlockState.Y.Value,
+            AnswerLibraries = DisplayAnswerLibraries
         )
-        val operationIndex = MathEngine.CoerceHorizontalIndex(BlockState.OP.Value)
-        if (HasCoercionEnabled && answerIndex >= 0) AnswerLibraries[operationIndex][answerIndex]
+    }
+    val TargetOpIndex = TargetPosition.HorizontalIndex
+    val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { DisplayAnswerLibraries.size }
+    val TargetAnswer = remember(
+        BlockState.Ans,
+        TargetPosition,
+        VCEnabled
+    ) {
+        val operationIndex = TargetPosition.HorizontalIndex
+        val answerIndex = TargetPosition.VerticalIndex
+        if (VCEnabled && operationIndex in DisplayAnswerLibraries.indices &&
+            answerIndex in DisplayAnswerLibraries[operationIndex].indices
+        ) DisplayAnswerLibraries[operationIndex][answerIndex]
         else BlockState.Ans
     }
-    val AnsListStates = List(AnswerLibraries.size) { PageIdx ->
+    val AnsListStates = List(DisplayAnswerLibraries.size) { PageIdx ->
             val InitAnsIdx = if (PageIdx == TargetOpIndex) {
-                AnswerLibraries[PageIdx].indexOfFirst { it.Display == TargetAnswer.Display }.coerceAtLeast(0)
+                DisplayAnswerLibraries[PageIdx].indexOfFirst { it.Display == TargetAnswer.Display }.coerceAtLeast(0)
             } else 0
             val initialIndex = if (!BlockState.HasAnswerRollPlayed) {
                     wheelIndex(
-                        AnswerLibraries[PageIdx].indexOfFirst { it.Display == "0"
-                        }.coerceAtLeast(0), AnswerLibraries[PageIdx].size)
+                        DisplayAnswerLibraries[PageIdx].indexOfFirst { it.Display == "0"
+                        }.coerceAtLeast(0), DisplayAnswerLibraries[PageIdx].size)
             } else {
-                wheelIndex(InitAnsIdx, AnswerLibraries[PageIdx].size)
+                wheelIndex(InitAnsIdx, DisplayAnswerLibraries[PageIdx].size)
             }
         rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    }
+    LaunchedEffect(TargetOpIndex, HCEnabled, DisplayAnswerLibraries, reduceMotion) {
+        if (!HCEnabled || TargetOpIndex !in DisplayAnswerLibraries.indices) return@LaunchedEffect
+
+        val PagerIsAlreadySettledAtTarget =
+            !AnsPagerState.isScrollInProgress &&
+            AnsPagerState.settledPage == TargetOpIndex &&
+                AnsPagerState.currentPage == TargetOpIndex &&
+                abs(AnsPagerState.currentPageOffsetFraction) < 0.001f
+        if (!PagerIsAlreadySettledAtTarget) {
+            AnsPagerState.animateScrollToPage(
+                page = TargetOpIndex,
+                animationSpec = tween(
+                    durationMillis = motionDuration(450, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        }
     }
     LaunchedEffect(
         BlockState.X.Value,
         BlockState.Y.Value,
         BlockState.OP.Value,
-        HasCoercionEnabled,
-        AnswerLibraries
+        VCEnabled,
+        DisplayAnswerLibraries
     ) {
-        if (!HasCoercionEnabled) return@LaunchedEffect
-        val operationIndex = MathEngine.CoerceHorizontalIndex(BlockState.OP.Value)
-        val targetAnswerIndex = answerIndexFor(
-            BlockState.X.Value,
-            BlockState.OP.Value,
-            BlockState.Y.Value,
-            AnswerLibraries
-        )
-        if (operationIndex in AnswerLibraries.indices) {
-            if (AnsPagerState.currentPage != operationIndex) {
-                AnsPagerState.animateScrollToPage(operationIndex)
-            }
-            if (targetAnswerIndex in AnswerLibraries[operationIndex].indices) {
-                val listState = AnsListStates[operationIndex]
-                val scrollDestination = if (AnsScrolling) {
-                    nearestWheelIndex(
-                        targetAnswerIndex,
-                        listState.firstVisibleItemIndex,
-                        AnswerLibraries[operationIndex].size
-                    )
-                } else targetAnswerIndex
-                listState.animateScrollToItem(scrollDestination)
-                BlockState.Ans = AnswerLibraries[operationIndex][targetAnswerIndex]
-            }
+        if (!VCEnabled) return@LaunchedEffect
+        val operationIndex = TargetPosition.HorizontalIndex
+        val targetAnswerIndex = TargetPosition.VerticalIndex
+        if (operationIndex in DisplayAnswerLibraries.indices &&
+            targetAnswerIndex in DisplayAnswerLibraries[operationIndex].indices
+        ) {
+            val listState = AnsListStates[operationIndex]
+            val scrollDestination = if (AnsScrolling) {
+                nearestWheelIndex(
+                    targetAnswerIndex,
+                    listState.firstVisibleItemIndex,
+                    DisplayAnswerLibraries[operationIndex].size
+                )
+            } else targetAnswerIndex
+            listState.animateScrollToItem(scrollDestination)
+            BlockState.Ans = DisplayAnswerLibraries[operationIndex][targetAnswerIndex]
         }
     }
-    LaunchedEffect(AnsPagerState.currentPage) {
-        if (AnsPagerState.currentPage in OperationList.indices) {
-            val TargetOp = OperationList[AnsPagerState.currentPage]
+    LaunchedEffect(AnsPagerState.settledPage, HCEnabled) {
+        if (!HCEnabled) return@LaunchedEffect
+        if (AnsPagerState.settledPage in OperationList.indices) {
+            val TargetOp = OperationList[AnsPagerState.settledPage]
             if (BlockState.OP != TargetOp) {
                 BlockState.OP = TargetOp
                 OPListState.animateScrollToItem(
-                    if (OPScrolling) wheelIndex(AnsPagerState.currentPage, OperationList.size)
-                    else AnsPagerState.currentPage
+                    if (OPScrolling) wheelIndex(AnsPagerState.settledPage, OperationList.size)
+                    else AnsPagerState.settledPage
                 )
             }
         }
@@ -396,8 +404,6 @@ fun EquationBlock(
         contentAlignment = Alignment.Center
     ) {
         BlockBackground(
-            Theme = Theme,
-            InMotion = CurrentState != Anstate.INVALID,
             State = CurrentState
         )
         Row(
@@ -421,6 +427,8 @@ fun EquationBlock(
                 Items = OperationList,
                 TargetItem = BlockState.OP,
                 Role = BlockRole.OPLOCKED,
+                CurrentValue = BlockState.OP.Value,
+                Width = 50.dp,
                 InitialRollDelayMillis = 0L,
                 ActiveTheme = Theme,
                 State = OPListState,
@@ -454,7 +462,7 @@ fun EquationBlock(
                 )
             }
             EntityContainer(
-                PagedItems = AnswerLibraries,
+                PagedItems = DisplayAnswerLibraries,
                 TargetItem = TargetAnswer,
                 PagedStates = AnsListStates,
                 PagerState = AnsPagerState,
@@ -473,7 +481,6 @@ fun EquationBlock(
         }
     }
 }
-
 @Composable
 private fun EquationPage(
     PageIndex: Int,
@@ -508,7 +515,8 @@ private fun EquationPage(
                 EquationBlock(
                     BlockState = BlockState,
                     Theme = MaterialDesign,
-                    HasCoercionEnabled = false,
+                    HCEnabled = false,
+                    VCEnabled = false,
                     IsAutoEvalEnabled = IsEvaluating,
                     XScrolling = false,
                     YScrolling = false,
