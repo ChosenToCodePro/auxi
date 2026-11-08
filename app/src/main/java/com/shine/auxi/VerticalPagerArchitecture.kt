@@ -4,11 +4,20 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -16,14 +25,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,43 +46,53 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -76,7 +100,9 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -85,6 +111,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -100,38 +129,127 @@ import com.shine.auxi.algorithms.DeckEntry
 import com.shine.auxi.algorithms.GachaManager
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.MaskEmail
+import com.shine.auxi.remote.Receive
+import com.shine.auxi.remote.Send
+import com.shine.auxi.remote.awaitValidatedInternet
+import com.shine.auxi.remote.hasValidatedInternet
 import com.shine.auxi.screens.EntityContainer
+import com.shine.auxi.screens.DifficultyPill
+import com.shine.auxi.screens.LocalAssessmentReviewMode
+import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
-import com.shine.auxi.screens.LocalVerticalPageSettled
+import com.shine.auxi.screens.LocalPageSettled
+import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
+import com.shine.auxi.screens.MathBlockState
+import com.shine.auxi.screens.TargetScreenMSubmission
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
+import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.SettingsConfig
+import com.shine.auxi.settings.SubmissionInteractionMode
 import com.shine.auxi.settings.groupedSettingsShape
+import com.shine.auxi.DemoModeChip
+import com.shine.auxi.DevPlayGroundSettings
+import com.shine.auxi.DevPlayGroundState
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+
+private class SubmissionReveal(
+    val key: String,
+    val pageId: Long,
+    val difficulty: AssessmentDifficulty,
+    val points: Float,
+    val outcomeTitle: String,
+    val pointEvents: List<Pair<String, Float>>
+) {
+    val closeProgress = Animatable(0f)
+    var isShown by mutableStateOf(false)
+    var isReviewing by mutableStateOf(false)
+}
+
+private fun Anstate.isSuccessfulSubmissionState(): Boolean =
+    this == Anstate.VALID || this == Anstate.TRIVIAL
+
+private fun MathBlockState.matchesTargetEquation(): Boolean {
+    val XValue = X.Value.toFloatOrNull() ?: return false
+    val YValue = Y.Value.toFloatOrNull() ?: return false
+    val AnswerValue = Ans.Value.toFloatOrNull() ?: return false
+    val Target = TargetValue.Value.toFloatOrNull() ?: return false
+    val CalculatedAnswer = MathEngine.Calculate(XValue, OP.Value, YValue) ?: return false
+    return abs(CalculatedAnswer - AnswerValue) < 0.01f &&
+            abs(CalculatedAnswer - Target) < 0.01f
+}
+
+private enum class OnboardingFlowPage {
+    WELCOME,
+    ACCOUNT_SETUP,
+    TUTORIAL
+}
 
 @Composable
 fun MainAppScreen(
     settingsConfig: SettingsConfig
 ) {
     val settings by settingsConfig.current.collectAsState()
+    val settingsLoaded by settingsConfig.isLoaded.collectAsState()
     val reduceMotion = settings.reduceMotion
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
+    val submittedPagerIds = remember { mutableStateMapOf<Long, Boolean>() }
+    val completionReveals = remember { mutableStateMapOf<Long, SubmissionReveal>() }
+    var currentPagerPage by remember { mutableIntStateOf(0) }
     var isShufflingComplete by remember { mutableStateOf(false) }
     var pointsUsed by remember { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val gachaManager = remember { GachaManager(context, scope) }
+    val DevPlayGround = remember { DevPlayGroundState() }
+    var developerOptionsRevealed by remember { mutableStateOf(false) }
+    val isDemoMode = settings.demoModeEnabled
+    val doubleTapSubmissionEnabled =
+        settings.submissionInteractionMode != SubmissionInteractionMode.SUBMIT_BUTTON
+    val submitButtonShown =
+        settings.submissionInteractionMode != SubmissionInteractionMode.DOUBLE_TAP
     var showSettings by remember { mutableStateOf(false) }
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val lifecycle = lifecycleOwner?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                developerOptionsRevealed = false
+                showSettings = false
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    var showOnboarding by remember { mutableStateOf(false) }
+    var onboardingFlowPage by remember { mutableStateOf(OnboardingFlowPage.WELCOME) }
+    var tutorialRefreshActive by remember { mutableStateOf(false) }
+    var tutorialRefreshRequested by remember { mutableStateOf(false) }
+    val onboardingOutroProgress = remember { Animatable(0f) }
     var isProfileCardOpen by remember { mutableStateOf(false) }
+    var isDoubleTapConfirmOverlayVisible by remember { mutableStateOf(false) }
+    val reviewedPageIds = remember { mutableStateMapOf<Long, Boolean>() }
+    var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
     var settingsIsHome by remember { mutableStateOf(true) }
     val settingsBackProgress = remember {
         Animatable(0f)
@@ -163,9 +281,9 @@ fun MainAppScreen(
             throw e
         }
     }
-    var isRefreshing by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var isCommitted by remember { mutableStateOf(false) }
-    suspend fun runLoadingSequence(action: suspend () -> Unit) {
+    suspend fun runLoadingSequence(action: suspend () -> Unit): Boolean {
         isRefreshing = true
         isCommitted = false
         isShufflingComplete = false
@@ -174,6 +292,7 @@ fun MainAppScreen(
             delay(1000L.milliseconds)
             action()
             isCommitted = true
+            return true
         } catch (e: CancellationException) {
             isRefreshing = false
             isCommitted = false
@@ -183,165 +302,721 @@ fun MainAppScreen(
             isRefreshing = false
             isCommitted = false
             isShufflingComplete = false
+            return false
         }
     }
-    LaunchedEffect(gachaManager) {
+    suspend fun handleAccountSignIn() {
         runLoadingSequence {
+            assessmentSessions.clear()
+            gachaManager.resetProgress()
             try {
-                AuthManager.AwaitSession()
+                val loaded = gachaManager.loadAccountProgress()
+                if (loaded) {
+                    gachaManager.retryPendingAssessmentRewards()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
             }
-            if (AuthManager.IsSignedIn()) {
+            gachaManager.initialize()
+        }
+    }
+    suspend fun refreshActiveDeck() {
+        if (isDemoMode) {
+            DevPlayGround.refreshDeck()
+        } else {
+            val pointsBefore = gachaManager.totalPoints
+            gachaManager.executePull()
+            pointsUsed = (pointsBefore - gachaManager.totalPoints).coerceAtLeast(0f)
+        }
+    }
+    LaunchedEffect(settingsLoaded) {
+        if (!settingsLoaded) return@LaunchedEffect
+        if (isDemoMode) {
+            DevPlayGround.initializeDeck()
+            isRefreshing = false
+            isCommitted = true
+            isShufflingComplete = true
+        } else {
+            runLoadingSequence {
                 try {
-                    val loaded = gachaManager.loadAccountProgress()
-                    if (loaded) {
-                        gachaManager.retryPendingAssessmentRewards()
-                    }
+                    AuthManager.AwaitSession()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                 }
+                if (AuthManager.IsSignedIn()) {
+                    try {
+                        val loaded = gachaManager.loadAccountProgress()
+                        if (loaded) {
+                            gachaManager.retryPendingAssessmentRewards()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                gachaManager.initialize()
             }
-            gachaManager.initialize()
         }
     }
-    val deck = gachaManager.activeDeck
-    DoubleTapConfirmHost(
-        enabled = settings.doubleTapToConfirmEnabled &&
-            !showSettings && !isProfileCardOpen && !isRefreshing,
-        reduceMotion = reduceMotion
-    ) {
-      CompositionLocalProvider(
-          LocalReduceMotion provides reduceMotion,
-          LocalSoundEnabled provides settings.soundEnabled,
-          LocalVibrationEnabled provides settings.vibrationEnabled
-      ) {
-      Box(
-        modifier = Modifier.fillMaxSize()
-      ) {
-        ExpandingVerticalPager(
-            deck = deck,
-            pageCount = deck.size,
-            totalPoints = gachaManager.totalPoints,
-            lifetimePoints = gachaManager.lifetimePoints,
-            isRefreshing = isRefreshing,
-            onRefreshingChange = { isRefreshing = it },
-            isCommitted = isCommitted,
-            onCommittedChange = { isCommitted = it },
-            isShufflingComplete = isShufflingComplete,
-            onShufflingCompleteChange = { isShufflingComplete = it },
-            pointsUsed = pointsUsed,
-            onRefreshAnimationComplete = {},
-            onAccountSignIn = {
-                scope.launch {
-                    runLoadingSequence {
-                        assessmentSessions.clear()
-                        gachaManager.resetProgress()
-                        try {
-                            val loaded = gachaManager.loadAccountProgress()
-                            if (loaded) {
-                                gachaManager.retryPendingAssessmentRewards()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                        }
-                        gachaManager.initialize()
-                    }
+    LaunchedEffect(settingsLoaded) {
+        if (settingsLoaded && (isDemoMode && settings.onboardingEveryRestart ||
+                    !settings.hasCompletedOnboarding)
+        ) {
+            onboardingFlowPage = OnboardingFlowPage.WELCOME
+            showOnboarding = true
+        }
+    }
+    LaunchedEffect(showOnboarding) {
+        if (showOnboarding) {
+            onboardingFlowPage = OnboardingFlowPage.WELCOME
+            tutorialRefreshRequested = false
+            tutorialRefreshActive = false
+        }
+    }
+    fun finishOnboarding() {
+        scope.launch {
+            settingsConfig.update { it.copy(hasCompletedOnboarding = true) }
+            onboardingOutroProgress.snapTo(0f)
+            onboardingOutroProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(700, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+            showOnboarding = false
+            onboardingOutroProgress.snapTo(0f)
+        }
+    }
+    LaunchedEffect(isDemoMode) {
+        if (isDemoMode && DevPlayGround.deck.isEmpty()) {
+            DevPlayGround.initializeDeck()
+        }
+    }
+    val deck = if (isDemoMode) DevPlayGround.deck else gachaManager.activeDeck
+    val resetAvailability = remember { mutableStateMapOf<Int, Boolean>() }
+    LaunchedEffect(deck) {
+        val ActivePageIds = deck.mapTo(mutableSetOf<Long>()) { it.id }
+        submittedPagerIds.keys
+            .filterNot { it in ActivePageIds }
+            .forEach { PageId -> submittedPagerIds.remove(PageId) }
+        completionReveals.keys.filterNot { it in ActivePageIds }
+            .forEach { PageId -> completionReveals.remove(PageId) }
+        reviewedPageIds.keys.filterNot { it in ActivePageIds }
+            .forEach { PageId -> reviewedPageIds.remove(PageId) }
+    }
+    fun isPageSubmitted(PageIndex: Int): Boolean {
+        val Entry = deck.getOrNull(PageIndex) ?: return false
+        val Assessment = Entry.assessment ?: return false
+        return submittedPagerIds[Entry.id] == true ||
+                assessmentSessions[Assessment.id]?.scoreAwarded == true
+    }
+    fun canSubmitPage(PageIndex: Int): Boolean =
+        deck.getOrNull(PageIndex)?.let { Entry ->
+            Entry.assessment != null &&
+                !isPageSubmitted(PageIndex) &&
+                ((Entry.profile as? TargetScreenMSubmission)
+                    ?.canSubmitTargetScreenM() ?: true)
+        } == true
+
+    fun canResetPage(PageIndex: Int): Boolean {
+        val Profile = deck.getOrNull(PageIndex)?.profile ?: return false
+        if (Profile is OverflowingPaletteResettable) {
+            return Profile.canResetOverflowingPalette()
+        }
+        if (isPageSubmitted(PageIndex)) return false
+        val Assessment = deck.getOrNull(PageIndex)?.assessment ?: return false
+        val Session = assessmentSessions[Assessment.id] ?: return false
+        if (Profile is TargetScreenMSubmission) {
+            return Profile.canResetTargetScreenM(Session)
+        }
+        return Session.pageStates.flatten().any { it.HasUserModified }
+    }
+
+    LaunchedEffect(deck) {
+        deck.forEach { Entry ->
+            Entry.assessment?.let { Assessment ->
+                assessmentSessions.getOrPut(Assessment.id) {
+                    AssessmentSession(Assessment)
                 }
-            },
-            onSignOut = {
-                scope.launch {
-                    runLoadingSequence {
-                        assessmentSessions.clear()
-                        gachaManager.resetProgress()
-                        gachaManager.initialize()
+            }
+        }
+        snapshotFlow {
+            deck.indices.associateWith { PageIndex -> canResetPage(PageIndex) }
+        }.collect { Availability ->
+            resetAvailability.clear()
+            resetAvailability.putAll(Availability)
+        }
+    }
+
+    fun resetPage(PageIndex: Int) {
+        val Profile = deck.getOrNull(PageIndex)?.profile ?: return
+        if (Profile is OverflowingPaletteResettable) {
+            if (Profile.canResetOverflowingPalette()) {
+                Profile.resetOverflowingPalette()
+            }
+            return
+        }
+        if (!canResetPage(PageIndex)) return
+        val Assessment = deck.getOrNull(PageIndex)?.assessment ?: return
+        val Session = assessmentSessions[Assessment.id] ?: return
+        if (Profile is TargetScreenMSubmission) {
+            Profile.resetTargetScreenM(Session)
+            return
+        }
+        Session.pageStates
+            .flatten()
+            .forEach { MathBlock -> MathBlock.ResetToInitialValues() }
+    }
+
+    fun submitPage(PageIndex: Int): Boolean {
+        if (!canSubmitPage(PageIndex)) return false
+        val Entry = deck.getOrNull(PageIndex) ?: return false
+        val Assessment = Entry.assessment ?: return false
+        val Session = assessmentSessions.getOrPut(Assessment.id) {
+            AssessmentSession(Assessment)
+        }
+        if (Session.scoreAwarded) {
+            submittedPagerIds[Entry.id] = true
+            return false
+        }
+        val Profile = Entry.profile
+        if (Profile is TargetScreenMSubmission) {
+            val pointEvents = mutableListOf<Pair<String, Float>>()
+            val WasAccepted = Profile.submitTargetScreenM(Session) { EventId, EarnedPoints ->
+                pointEvents += EventId to EarnedPoints
+            }
+            if (WasAccepted) {
+                acceptedSubmissionVersion++
+                if (Profile.isTargetScreenMComplete) {
+                    val TargetBlocks = Session.pageStates.firstOrNull().orEmpty()
+                    val ResultBlocks = listOfNotNull(
+                        TargetBlocks.getOrNull(1),
+                        TargetBlocks.getOrNull(2)?.takeIf { it.HasUserModified }
+                    )
+                    val WasSuccessful = ResultBlocks.isNotEmpty() && ResultBlocks.all { Block ->
+                        Block.matchesTargetEquation()
                     }
-                }
-            },
-            onRefresh = {
-                if (!isRefreshing) {
+                    val Reveal = SubmissionReveal(
+                        key = "${Entry.id}:$acceptedSubmissionVersion",
+                        pageId = Entry.id,
+                        difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.MEDIUM),
+                        points = Profile.pointsEarnedThisScreen,
+                        outcomeTitle = if (WasSuccessful) "Target Hit!" else "Not Quite!",
+                        pointEvents = pointEvents
+                    )
+                    completionReveals[Entry.id] = Reveal
                     scope.launch {
-                        runLoadingSequence {
-                            val pointsBefore = gachaManager.totalPoints
-                            gachaManager.executePull()
-                            pointsUsed = (
-                                    pointsBefore - gachaManager.totalPoints
-                                    ).coerceAtLeast(0f)
+                        delay(2000L)
+                        if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
+                            Reveal.isShown = true
+                            if (!isDemoMode) {
+                                Reveal.pointEvents.forEach { (EventId, EarnedPoints) ->
+                                    gachaManager.addPoints(EventId, EarnedPoints)
+                                }
+                            }
                         }
                     }
+                } else if (!isDemoMode) {
+                    pointEvents.forEach { (EventId, EarnedPoints) ->
+                        gachaManager.addPoints(EventId, EarnedPoints)
+                    }
                 }
-            },
-            onSettingsClick = {
-                showSettings = true
-            },
-            onProfileCardVisibilityChanged = { isProfileCardOpen = it }
-        ){ pageIndex ->
-            val entry = deck.getOrNull(pageIndex)
-            if (entry != null) {
-                val assessment = entry.assessment
-                if (assessment != null) {
-                    val session = assessmentSessions.getOrPut(assessment.id) {
-                        AssessmentSession(assessment)
-                    }
-                    key(entry.id) {
-                        entry.profile.Content(
-                            Prepared = assessment,
-                            Session = session,
-                            onEarnPoints = { eventId: String, earnedPoints: Float ->
-                                gachaManager.addPoints(eventId, earnedPoints)
-                            }
-                        )
-                    }
-                } else {
-                    key(entry.id) {
-                        entry.profile.Content(
-                            Prepared = null,
-                            Session = null,
-                            onEarnPoints = {eventId: String, earnedPoints: Float ->
-                                gachaManager.addPoints(eventId, earnedPoints)
-                            }
-                        )
+            }
+            if (Profile.isTargetScreenMComplete) {
+                submittedPagerIds[Entry.id] = true
+                Session.scoreAwarded = true
+                Session.isCompleted = true
+            }
+            return WasAccepted
+        }
+        val IsTargetAssessment = Assessment.type == AssessmentType.RANDOM
+        val ScoreStates = if (IsTargetAssessment) {
+            listOfNotNull(Session.pageStates.firstOrNull()?.firstOrNull())
+        } else {
+            Session.pageStates.flatten()
+        }
+        val EvaluatedStates = ScoreStates.map { MathBlock ->
+            MathBlock.Evaluate(
+                isAutomaticEnabled = true,
+                compareTarget = IsTargetAssessment
+            )
+        }
+        val WasSuccessful = if (IsTargetAssessment) {
+            ScoreStates.isNotEmpty() && ScoreStates.all { it.matchesTargetEquation() }
+        } else {
+            EvaluatedStates.isNotEmpty() &&
+                    EvaluatedStates.all { it.isSuccessfulSubmissionState() }
+        }
+        val Score = EvaluatedStates.sumOf { it.toPoints().toDouble() }.toFloat()
+        acceptedSubmissionVersion++
+        val Reveal = SubmissionReveal(
+            key = "${Entry.id}:$acceptedSubmissionVersion",
+            pageId = Entry.id,
+            difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.EASY),
+            points = Score,
+            outcomeTitle = if (WasSuccessful) "Target Hit!" else "Not Quite!",
+            pointEvents = listOf(Session.id to Score)
+        )
+        completionReveals[Entry.id] = Reveal
+        scope.launch {
+            delay(2000L)
+            if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
+                Reveal.isShown = true
+                if (!isDemoMode) {
+                    Reveal.pointEvents.forEach { (EventId, EarnedPoints) ->
+                        gachaManager.addPoints(EventId, EarnedPoints)
                     }
                 }
             }
         }
-        if (showSettings) {
-            MainSettingsUI(
-                settingsConfig = settingsConfig,
-                onClose = {
-                    scope.launch {
-                        settingsBackProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = motionDuration(220, reduceMotion),
-                                easing = motionEasing(reduceMotion)
-                            )
-                        )
-                        showSettings = false
-                        settingsBackProgress.snapTo(0f)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = settingsBackProgress.value
-                        val scale = 1f - progress
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = 1f - progress
-                        shape = RoundedCornerShape(28.dp * progress)
-                        clip = progress > 0f
+        submittedPagerIds[Entry.id] = true
+        Session.scoreAwarded = true
+        Session.isCompleted = true
+        return true
+    }
+    DoubleTapConfirmHost(
+        enabled = !showSettings && !isProfileCardOpen && !isRefreshing,
+        gestureEnabled = doubleTapSubmissionEnabled &&
+                !showSettings && !isProfileCardOpen && !isRefreshing &&
+                !showOnboarding &&
+                completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
+                reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true,
+        submissionVersion = acceptedSubmissionVersion,
+        reduceMotion = reduceMotion,
+        onOverlayVisibilityChanged = { isDoubleTapConfirmOverlayVisible = it },
+        onDoubleTap = { submitPage(currentPagerPage) }
+    ) {
+        CompositionLocalProvider(
+            LocalReduceMotion provides reduceMotion,
+            LocalSoundEnabled provides settings.soundEnabled,
+            LocalVibrationEnabled provides settings.vibrationEnabled
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ExpandingVerticalPager(
+                    deck = deck,
+                    pageCount = deck.size,
+                    DemoModeEnabled = isDemoMode,
+                    HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
+                    HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
+                    ShowLoadingOverlay = !tutorialRefreshActive,
+                    PagerGestureExclusionEnabled = settings.DisablePagerBackGesture &&
+                            !showSettings && !isProfileCardOpen && !isRefreshing &&
+                            !isDoubleTapConfirmOverlayVisible,
+                    totalPoints = gachaManager.totalPoints,
+                    lifetimePoints = gachaManager.lifetimePoints,
+                    isRefreshing = isRefreshing,
+                    onRefreshingChange = { isRefreshing = it },
+                    isCommitted = isCommitted,
+                    onCommittedChange = { isCommitted = it },
+                    isShufflingComplete = isShufflingComplete,
+                    onShufflingCompleteChange = { isShufflingComplete = it },
+                    pointsUsed = pointsUsed,
+                    ShowSubmitButton = submitButtonShown,
+                    onSubmitCurrentPage = { PageIndex -> submitPage(PageIndex) },
+                    isSubmitEnabled = ::canSubmitPage,
+                    isResetEnabled = { PageIndex ->
+                        resetAvailability[PageIndex] ?: canResetPage(PageIndex)
                     },
-                onHomeChanged = { isHome ->
-                    settingsIsHome = isHome
-                },
-            )
+                    onCurrentPageChanged = { currentPagerPage = it },
+                    onRefreshAnimationComplete = {},
+                    onAccountSignIn = { scope.launch { handleAccountSignIn() } },
+                    onSignOut = {
+                        scope.launch {
+                            runLoadingSequence {
+                                assessmentSessions.clear()
+                                gachaManager.resetProgress()
+                                gachaManager.initialize()
+                            }
+                        }
+                    },
+                    onRefresh = {
+                        if (!isRefreshing) {
+                            scope.launch {
+                                runLoadingSequence { refreshActiveDeck() }
+                            }
+                        }
+                    },
+                    onResetCurrentPage = ::resetPage,
+                    onSettingsClick = {
+                        scope.launch {
+                            settingsBackProgress.snapTo(1f)
+                            showSettings = true
+                            settingsBackProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = motionDuration(700, reduceMotion),
+                                    easing = motionEasing(reduceMotion)
+                                )
+                            )
+                        }
+                    },
+                    onProfileCardVisibilityChanged = { isProfileCardOpen = it },
+                    pageOverlayContent = { pageIndex ->
+                        val entry = deck.getOrNull(pageIndex)
+                        if (entry != null) {
+                            completionReveals[entry.id]?.let { Reveal ->
+                                SubmissionCompletionOverlay(
+                                    reveal = Reveal,
+                                    onReview = {
+                                        if (!Reveal.isReviewing) {
+                                            Reveal.isReviewing = true
+                                            reviewedPageIds[Reveal.pageId] = true
+                                            scope.launch {
+                                                Reveal.closeProgress.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = tween(
+                                                        durationMillis = motionDuration(650, reduceMotion),
+                                                        easing = motionEasing(reduceMotion)
+                                                    )
+                                                )
+                                                completionReveals.remove(Reveal.pageId)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                ) { pageIndex ->
+                    val entry = deck.getOrNull(pageIndex)
+                    if (entry != null) {
+                        val assessment = entry.assessment
+                        if (assessment != null) {
+                            val session = assessmentSessions.getOrPut(assessment.id) {
+                                AssessmentSession(assessment)
+                            }
+                            key(entry.id) {
+                                CompositionLocalProvider(
+                                    LocalAssessmentReviewMode provides
+                                        (reviewedPageIds[entry.id] == true)
+                                ) {
+                                    entry.profile.Content(
+                                        Prepared = assessment,
+                                        Session = session,
+                                        onEarnPoints = { eventId: String, earnedPoints: Float ->
+                                                if (!isDemoMode) {
+                                                    gachaManager.addPoints(eventId, earnedPoints)
+                                                }
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            key(entry.id) {
+                                CompositionLocalProvider(
+                                    LocalAssessmentReviewMode provides
+                                        (reviewedPageIds[entry.id] == true)
+                                ) {
+                                    entry.profile.Content(
+                                        Prepared = null,
+                                        Session = null,
+                                        onEarnPoints = { eventId: String, earnedPoints: Float ->
+                                                if (!isDemoMode) {
+                                                    gachaManager.addPoints(eventId, earnedPoints)
+                                                }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showSettings) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                    )
+                }
+                if (showSettings) {
+                    MainSettingsUI(
+                        settingsConfig = settingsConfig,
+                        developerOptionsRevealed = developerOptionsRevealed,
+                        onRevealDeveloperOptions = { developerOptionsRevealed = true },
+                        isDemoMode = isDemoMode,
+                        onDemoModeChange = { Enabled ->
+                            if (Enabled != isDemoMode) {
+                                if (Enabled) DevPlayGround.refreshDeck()
+                                scope.launch {
+                                    settingsBackProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = motionDuration(700, reduceMotion),
+                                            easing = motionEasing(reduceMotion)
+                                        )
+                                    )
+                                    settingsConfig.update { it.copy(demoModeEnabled = Enabled) }
+                                    showSettings = false
+                                    settingsBackProgress.snapTo(0f)
+                                }
+                            }
+                        },
+                        onOpenOnboarding = {
+                            scope.launch {
+                                settingsBackProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(700, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                )
+                                showSettings = false
+                                settingsBackProgress.snapTo(0f)
+                                showOnboarding = true
+                            }
+                        },
+                        onClose = {
+                            scope.launch {
+                                settingsBackProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(700, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                )
+                                showSettings = false
+                                settingsBackProgress.snapTo(0f)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                val expansion = 1f - settingsBackProgress.value
+                                val expandedRect = centeredExpansionRect(
+                                    canvasSize = size,
+                                    progress = expansion,
+                                    initialSizePx = 10.dp.toPx()
+                                )
+                                val revealPath = androidx.compose.ui.graphics.Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = expandedRect,
+                                            cornerRadius = CornerRadius(
+                                                x = 24.dp.toPx(),
+                                                y = 24.dp.toPx()
+                                            )
+                                        )
+                                    )
+                                }
+                                clipPath(revealPath) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            },
+                        onHomeChanged = { isHome ->
+                            settingsIsHome = isHome
+                        }
+                    )
+                }
+                if (showOnboarding) {
+                    val onboardingBackdropColor = MaterialTheme.colorScheme.background
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                val exitProgress = onboardingOutroProgress.value
+                                if (exitProgress <= 0f) {
+                                    drawRect(onboardingBackdropColor)
+                                } else {
+                                    val backdropRect = centeredExpansionRect(
+                                        canvasSize = size,
+                                        progress = 1f - exitProgress,
+                                        initialSizePx = 10.dp.toPx()
+                                    )
+                                    drawRoundRect(
+                                        color = onboardingBackdropColor,
+                                        topLeft = Offset(backdropRect.left, backdropRect.top),
+                                        size = Size(backdropRect.width, backdropRect.height),
+                                        cornerRadius = CornerRadius(24.dp.toPx())
+                                    )
+                                }
+                            }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                    )
+                    AnimatedContent(
+                        targetState = onboardingFlowPage,
+                        transitionSpec = {
+                            if (targetState.ordinal > initialState.ordinal) {
+                                slideInHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(420, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { it } + fadeIn(
+                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                ) togetherWith slideOutHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(360, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { -it / 4 } + fadeOut(
+                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                )
+                            } else {
+                                slideInHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(420, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { -it / 4 } + fadeIn(
+                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                ) togetherWith slideOutHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(360, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { it } + fadeOut(
+                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                )
+                            }
+                        },
+                        label = "OnboardingStepTransition"
+                    ) { flowPage ->
+                        when (flowPage) {
+                            OnboardingFlowPage.ACCOUNT_SETUP -> {
+                            OnboardingAccountSetup(
+                                reduceMotion = reduceMotion,
+                                onAccountSignedIn = ::handleAccountSignIn,
+                                onComplete = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
+                                onSkip = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithContent {
+                                        val expansion = 1f - onboardingOutroProgress.value
+                                        val expandedRect = centeredExpansionRect(
+                                            canvasSize = size,
+                                            progress = expansion,
+                                            initialSizePx = 10.dp.toPx()
+                                        )
+                                        val revealPath = androidx.compose.ui.graphics.Path().apply {
+                                            addRoundRect(
+                                                RoundRect(
+                                                    rect = expandedRect,
+                                                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                                )
+                                            )
+                                        }
+                                        clipPath(revealPath) { this@drawWithContent.drawContent() }
+                                    }
+                            )
+                            }
+                            OnboardingFlowPage.WELCOME -> {
+                            OnboardingWelcome(
+                                reduceMotion = reduceMotion,
+                                onGetStarted = {
+                                    onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                },
+                                onSkip = ::finishOnboarding,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithContent {
+                                val expansion = 1f - onboardingOutroProgress.value
+                                val expandedRect = centeredExpansionRect(
+                                    canvasSize = size,
+                                    progress = expansion,
+                                    initialSizePx = 10.dp.toPx()
+                                )
+                                val revealPath = androidx.compose.ui.graphics.Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = expandedRect,
+                                            cornerRadius = CornerRadius(
+                                                x = 24.dp.toPx(),
+                                                y = 24.dp.toPx()
+                                            )
+                                        )
+                                    )
+                                }
+                                clipPath(revealPath) {
+                                    this@drawWithContent.drawContent()
+                                }
+                                    }
+                            )
+                            }
+                            OnboardingFlowPage.TUTORIAL -> {
+                                OnboardingTutorial(
+                                    reduceMotion = reduceMotion,
+                                    onFinishWithRefresh = {
+                                        if (tutorialRefreshRequested) {
+                                            false
+                                        } else {
+                                            tutorialRefreshRequested = true
+                                            snapshotFlow { isRefreshing }.first { !it }
+                                            tutorialRefreshActive = true
+                                            val RefreshSucceeded = runLoadingSequence {
+                                                refreshActiveDeck()
+                                            }
+                                            if (!RefreshSucceeded) {
+                                                tutorialRefreshActive = false
+                                                tutorialRefreshRequested = false
+                                            }
+                                            RefreshSucceeded
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            val expandedRect = centeredExpansionRect(
+                                                canvasSize = size,
+                                                progress = 1f - onboardingOutroProgress.value,
+                                                initialSizePx = 10.dp.toPx()
+                                            )
+                                            val revealPath = androidx.compose.ui.graphics.Path().apply {
+                                                addRoundRect(
+                                                    RoundRect(
+                                                        rect = expandedRect,
+                                                        cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                                    )
+                                                )
+                                            }
+                                            clipPath(revealPath) { this@drawWithContent.drawContent() }
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (tutorialRefreshActive) {
+                    LoadingOverlay(
+                        isVisible = isRefreshing,
+                        isShufflingComplete = isShufflingComplete,
+                        pointsUsed = pointsUsed,
+                        onRevealStarted = {
+                            settingsConfig.update { it.copy(hasCompletedOnboarding = true) }
+                            showOnboarding = false
+                        },
+                        onRevealComplete = {
+                            isCommitted = false
+                            isRefreshing = false
+                            isShufflingComplete = false
+                            tutorialRefreshActive = false
+                        }
+                    )
+                }
+            }
         }
-      }
-      }
     }
 }
 @Composable
@@ -349,10 +1024,21 @@ fun ExpandingVerticalPager(
     modifier: Modifier = Modifier,
     deck: List<DeckEntry> = emptyList(),
     pageCount: Int = 10,
+    HorizontalPagerEnabled: Boolean = false,
+    DemoModeEnabled: Boolean = false,
+    HomeButtonRefreshEnabled: Boolean = true,
+    ShowLoadingOverlay: Boolean = true,
+    PagerGestureExclusionEnabled: Boolean = false,
+    ShowSubmitButton: Boolean = true,
     totalPoints: Float = 0f,
     lifetimePoints: Float = 0f,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
+    onResetCurrentPage: (Int) -> Unit = {},
+    onSubmitCurrentPage: (Int) -> Unit = {},
+    isSubmitEnabled: (Int) -> Boolean = { true },
+    isResetEnabled: (Int) -> Boolean = { true },
+    onCurrentPageChanged: (Int) -> Unit = {},
     onRefreshingChange: (Boolean) -> Unit,
     isCommitted: Boolean,
     onCommittedChange: (Boolean) -> Unit,
@@ -364,14 +1050,32 @@ fun ExpandingVerticalPager(
     onSignOut: suspend () -> Unit,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
+    pageOverlayContent: @Composable (pageIndex: Int) -> Unit = {},
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val HomeButtonScope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
+    val HorizontalPagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapAnimationSpec = tween(
+            durationMillis = motionDuration(500, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        )
+    )
+    val GestureExclusionHeightPx = with(LocalDensity.current) { 200.dp.toPx() }
+    val GestureExclusionWidthPx = with(LocalDensity.current) { 32.dp.toPx() }
     LaunchedEffect(isRefreshing, isCommitted, deck) {
         if (isRefreshing && isCommitted && deck.isNotEmpty()) {
             pagerState.scrollToPage(0)
         }
+    }
+    LaunchedEffect(deck) {
+        if (deck.isNotEmpty()) pagerState.scrollToPage(0)
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        onCurrentPageChanged(pagerState.currentPage)
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var topBarHeightPx by remember { mutableIntStateOf(0) }
@@ -381,6 +1085,110 @@ fun ExpandingVerticalPager(
     }
     LaunchedEffect(targetPointIndex) {
         scoreListState.animateScrollToItem(targetPointIndex)
+    }
+    val RenderPage: @Composable (Int) -> Unit = { PageIndex ->
+        val Density = LocalDensity.current
+        val PageContentTopInset = with(Density) {
+            (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val PageOffset =
+                        (PageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                    val IsIncomingPage = if (HorizontalPagerEnabled) {
+                        pagerState.isScrollInProgress &&
+                            PageIndex != pagerState.settledPage &&
+                            abs(PageOffset) <= 1f
+                    } else {
+                        PageOffset > 0f && PageOffset <= 1f
+                    }
+                    val PageExpansion = if (IsIncomingPage) {
+                        (1f - abs(PageOffset)).coerceIn(0f, 1f)
+                    } else 1f
+
+                    val MinSquarePx = with(Density) { 100.dp.toPx() }
+                    val TotalWidth = containerSize.width.toFloat()
+                    val TotalHeight = containerSize.height.toFloat()
+                    val CurrentWidthPx = MinSquarePx +
+                        (TotalWidth - MinSquarePx) * PageExpansion
+                    val CurrentHeightPx = MinSquarePx +
+                        (TotalHeight - MinSquarePx) * PageExpansion
+                    val CurrentCornerRadiusPx = with(Density) {
+                        (100 * (1f - PageExpansion)).dp.toPx()
+                    }
+                    val LevitationProgress = (PageExpansion / 0.6f).coerceIn(0f, 1f)
+                    val StartX = (TotalWidth + CurrentWidthPx) / 2f
+                    val StartY = (TotalHeight + CurrentHeightPx) / 2f
+                    val CurrentOffsetX = if (HorizontalPagerEnabled && IsIncomingPage) {
+                        kotlin.math.sign(PageOffset) * StartX * (1f - LevitationProgress)
+                    } else 0f
+                    val CurrentOffsetY = if (!HorizontalPagerEnabled && IsIncomingPage) {
+                        StartY * (1f - LevitationProgress)
+                    } else 0f
+
+                    clip = IsIncomingPage
+                    if (IsIncomingPage) {
+                        shape = GenericShape { Size, _ ->
+                            val Left = (Size.width - CurrentWidthPx) / 2f + CurrentOffsetX
+                            val Top = (Size.height - CurrentHeightPx) / 2f + CurrentOffsetY
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(
+                                        Left,
+                                        Top,
+                                        Left + CurrentWidthPx,
+                                        Top + CurrentHeightPx
+                                    ),
+                                    cornerRadius = CornerRadius(CurrentCornerRadiusPx)
+                                )
+                            )
+                        }
+                    }
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val PageOffset =
+                            (PageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                        val IsIncomingPage = if (HorizontalPagerEnabled) {
+                            pagerState.isScrollInProgress &&
+                                PageIndex != pagerState.settledPage &&
+                                abs(PageOffset) <= 1f
+                        } else {
+                            PageOffset > 0f && PageOffset <= 1f
+                        }
+                        val PageExpansion = if (IsIncomingPage) {
+                            (1f - abs(PageOffset)).coerceIn(0f, 1f)
+                        } else 1f
+                        val InnerScale = if (IsIncomingPage) {
+                            1.20f - (PageExpansion * 0.20f)
+                        } else 1f
+                        scaleX = InnerScale
+                        scaleY = InnerScale
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = PageContentTopInset)
+                ) {
+                    CompositionLocalProvider(
+                        LocalPageBackgroundTopInset provides PageContentTopInset,
+                        LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
+                        LocalPageSettled provides (
+                            PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
+                        )
+                    ) {
+                        pageContent(PageIndex)
+                    }
+                }
+            }
+            pageOverlayContent(PageIndex)
+        }
     }
     Box(
         modifier = modifier
@@ -396,110 +1204,62 @@ fun ExpandingVerticalPager(
             modifier = Modifier.fillMaxSize(),
             indicator ={}
         ) {
-            VerticalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 0,
-                key = { pageIndex ->
-                    deck.getOrNull(pageIndex)?.id ?: pageIndex
-                }
-            ) { pageIndex ->
-                val density = LocalDensity.current
-                val pageContentTopInset = with(density) {
-                    (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val pageOffset =
-                                (pageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
-                            val isNextIncomingPage = pageOffset > 0f && pageOffset <= 1f
-                            val expansion =
-                                if (isNextIncomingPage) (1f - pageOffset).coerceIn(0f, 1f) else 1f
-
-                            val minSquarePx = with(density) { 100.dp.toPx() }
-                            val totalWidth = containerSize.width.toFloat()
-                            val totalHeight = containerSize.height.toFloat()
-
-                            val currentWidthPx =
-                                minSquarePx + (totalWidth - minSquarePx) * expansion
-                            val currentHeightPx =
-                                minSquarePx + (totalHeight - minSquarePx) * expansion
-                            val currentCornerRadiusPx =
-                                with(density) { (100 * (1f - expansion)).dp.toPx() }
-
-                            val levitationProgress = (expansion / 0.6f).coerceIn(0f, 1f)
-                            val startY = (totalHeight + currentHeightPx) / 2f
-                            val currentOffsetY =
-                                if (expansion >= 1f) 0f else startY * (1f - levitationProgress)
-
-                            if (isNextIncomingPage) {
-                                clip = true
-                                shape = GenericShape { size, _ ->
-                                    val left = (size.width - currentWidthPx) / 2f
-                                    val top =
-                                        ((size.height - currentHeightPx) / 2f) + currentOffsetY
-                                    addRoundRect(
-                                        RoundRect(
-                                            rect = Rect(
-                                                left,
-                                                top,
-                                                left + currentWidthPx,
-                                                top + currentHeightPx
-                                            ),
-                                            cornerRadius = CornerRadius(currentCornerRadiusPx)
-                                        )
-                                    )
-                                }
-                            } else {
-                                clip = false
-                            }
+            val PagerModifier = Modifier.fillMaxSize().then(
+                if (PagerGestureExclusionEnabled) {
+                    Modifier
+                        .systemGestureExclusion { Coordinates ->
+                            val ExclusionHeight = Coordinates.size.height
+                                .toFloat()
+                                .coerceAtMost(GestureExclusionHeightPx)
+                            val Top = ((Coordinates.size.height - ExclusionHeight) / 2f)
+                                .coerceAtLeast(0f)
+                            Rect(
+                                left = 0f,
+                                top = Top,
+                                right = Coordinates.size.width.toFloat()
+                                    .coerceAtMost(GestureExclusionWidthPx),
+                                bottom = Top + ExclusionHeight
+                            )
                         }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val pageOffset =
-                                    (pageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
-                                val isNextIncomingPage = pageOffset > 0f && pageOffset <= 1f
-                                val expansion = if (isNextIncomingPage) (1f - pageOffset).coerceIn(
-                                    0f,
-                                    1f
-                                ) else 1f
-
-                                if (isNextIncomingPage) {
-                                    val innerScale = 1.20f - (expansion * 0.20f)
-                                    scaleX = innerScale
-                                    scaleY = innerScale
-                                } else {
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                }
-                            }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = pageContentTopInset)
-                        ) {
-                            CompositionLocalProvider(
-                                LocalPageBackgroundTopInset provides pageContentTopInset,
-                                LocalVerticalPageSettled provides (
-                                    pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
-                                )
-                            ) {
-                                pageContent(pageIndex)
-                            }
+                        .systemGestureExclusion { Coordinates ->
+                            val ExclusionHeight = Coordinates.size.height
+                                .toFloat()
+                                .coerceAtMost(GestureExclusionHeightPx)
+                            val Top = ((Coordinates.size.height - ExclusionHeight) / 2f)
+                                .coerceAtLeast(0f)
+                            val Right = Coordinates.size.width.toFloat()
+                            Rect(
+                                left = (Right - GestureExclusionWidthPx).coerceAtLeast(0f),
+                                top = Top,
+                                right = Right,
+                                bottom = Top + ExclusionHeight
+                            )
                         }
-                    }
+                } else {
+                    Modifier
                 }
+            )
+            if (HorizontalPagerEnabled) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = PagerModifier,
+                    flingBehavior = HorizontalPagerFlingBehavior,
+                    beyondViewportPageCount = 0,
+                    key = { PageIndex -> deck.getOrNull(PageIndex)?.id ?: PageIndex }
+                ) { PageIndex -> RenderPage(PageIndex) }
+            } else {
+                VerticalPager(
+                    state = pagerState,
+                    modifier = PagerModifier,
+                    beyondViewportPageCount = 0,
+                    key = { PageIndex -> deck.getOrNull(PageIndex)?.id ?: PageIndex }
+                ) { PageIndex -> RenderPage(PageIndex) }
             }
         }
         TopBar(
             currentPoints = totalPoints,
             lifetimePoints = lifetimePoints,
+            demoModeEnabled = DemoModeEnabled,
             scoreListState = scoreListState,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -509,50 +1269,55 @@ fun ExpandingVerticalPager(
             onAccountSignIn = onAccountSignIn,
             onSignedOut = onSignOut
         )
-        LoadingOverlay(
-            isVisible = isRefreshing,
-            isShufflingComplete = isShufflingComplete,
-            pointsUsed = pointsUsed,
-            onRevealComplete = {
-                onCommittedChange(false)
-                onRefreshingChange(false)
-                onShufflingCompleteChange(false)
-                onRefreshAnimationComplete()
+        BottomPagerControls(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            pageCount = deck.size,
+            pagerState = pagerState,
+            horizontalPagerEnabled = HorizontalPagerEnabled,
+            homeButtonRefreshEnabled = HomeButtonRefreshEnabled,
+            showSubmitButton = ShowSubmitButton,
+            onSubmitEnabled = isSubmitEnabled,
+            onSubmit = onSubmitCurrentPage,
+            onResetEnabled = isResetEnabled,
+            onReset = onResetCurrentPage,
+            onHome = {
+                HomeButtonScope.launch {
+                    pagerState.animateScrollToPage(0)
+                    if (HomeButtonRefreshEnabled) onRefresh()
+                }
             }
         )
-        AnimatedVisibility(
-            visible = pagerState.currentPage > 0 && !isRefreshing,
-            enter = fadeIn() + slideInVertically { fullHeight -> fullHeight },
-            exit = fadeOut() + slideOutVertically { fullHeight -> fullHeight },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 40.dp, end = 16.dp)
-        ) {
-            FloatingActionButton(
-                onClick = onRefresh,
-                modifier = Modifier
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh deck"
-                )
-            }
+        if (ShowLoadingOverlay) {
+            LoadingOverlay(
+                isVisible = isRefreshing,
+                isShufflingComplete = isShufflingComplete,
+                pointsUsed = pointsUsed,
+                onRevealComplete = {
+                    onCommittedChange(false)
+                    onRefreshingChange(false)
+                    onShufflingCompleteChange(false)
+                    onRefreshAnimationComplete()
+                }
+            )
         }
         val pullProgress = refreshState.distanceFraction.coerceIn(0f, 1f)
         val indicatorOffset = with(LocalDensity.current) {
-            (pullProgress * 100.dp.toPx()).toDp()
+            ((if (isRefreshing) 1f else pullProgress) * 100.dp.toPx()).toDp()
         }
+        val indicatorAlpha = if (isRefreshing) 1f else pullProgress
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = indicatorOffset - 10.dp)
                 .graphicsLayer {
-                    alpha = pullProgress.coerceIn(0f, 1f)
+                    alpha = indicatorAlpha.coerceIn(0f, 1f)
                 }
         ) {
             LoadIndicator(
                 deck = deck.map { it.profile },
                 isCommitted = isCommitted,
+                isLoading = isRefreshing,
+                refreshState = refreshState,
                 modifier = Modifier.size(64.dp),
                 onAnimationComplete = {
                     if (isCommitted) {
@@ -563,66 +1328,338 @@ fun ExpandingVerticalPager(
         }
     }
 }
+
+@Composable
+private fun BottomPagerControls(
+    modifier: Modifier,
+    pageCount: Int,
+    pagerState: PagerState,
+    horizontalPagerEnabled: Boolean,
+    homeButtonRefreshEnabled: Boolean,
+    showSubmitButton: Boolean,
+    onSubmitEnabled: (Int) -> Boolean,
+    onSubmit: (Int) -> Unit,
+    onResetEnabled: (Int) -> Boolean,
+    onReset: (Int) -> Unit,
+    onHome: () -> Unit
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val navigationBarBottomInset = with(LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    val bottomControlPadding = navigationBarBottomInset +
+        if (navigationBarBottomInset >= 32.dp) 20.dp else 8.dp
+    val homeInteractionSource = remember { MutableInteractionSource() }
+    val homeIsPressed by homeInteractionSource.collectIsPressedAsState()
+    val homeCornerPercent by animateIntAsState(
+        targetValue = if (homeIsPressed) 24 else 50,
+        animationSpec = tween(
+            durationMillis = motionDuration(120, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "HomeButtonShapeMorph"
+    )
+    val submitInteractionSource = remember { MutableInteractionSource() }
+    val submitIsPressed by submitInteractionSource.collectIsPressedAsState()
+    val submitCornerPercent by animateIntAsState(
+        targetValue = if (submitIsPressed) 26 else 50,
+        animationSpec = tween(
+            durationMillis = motionDuration(150, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "SubmitButtonShapeMorph"
+    )
+    val submitPressScale by animateFloatAsState(
+        targetValue = if (submitIsPressed) 0.96f else 1f,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "SubmitButtonPress"
+    )
+    val sidePush by animateDpAsState(
+        targetValue = if (submitIsPressed) 4.dp else 0.dp,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "SubmitButtonSidePush"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = bottomControlPadding)
+            .height(64.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HomePagerButtonSlot(
+            sidePush = sidePush,
+            cornerPercent = homeCornerPercent,
+            interactionSource = homeInteractionSource,
+            homeButtonRefreshEnabled = homeButtonRefreshEnabled,
+            onHome = onHome
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp)
+                .clipToBounds()
+        ) {
+            for (pageIndex in 0 until pageCount) {
+                val pageOffset =
+                    (pageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                if (abs(pageOffset) <= 1.5f) {
+                    val submitAvailable = onSubmitEnabled(pageIndex)
+                    val submitAlpha by animateFloatAsState(
+                        targetValue = if (submitAvailable) 1f else 0.42f,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(220, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "SubmitButtonAvailability$pageIndex"
+                    )
+                    val resetAvailable = onResetEnabled(pageIndex)
+                    val resetAlpha by animateFloatAsState(
+                        targetValue = if (resetAvailable) 1f else 0.42f,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(220, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "ResetButtonAvailability$pageIndex"
+                    )
+                    val resetInteractionSource = remember(pageIndex) {
+                        MutableInteractionSource()
+                    }
+                    val resetIsPressed by resetInteractionSource.collectIsPressedAsState()
+                    val resetCornerPercent by animateIntAsState(
+                        targetValue = if (resetIsPressed) 24 else 50,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(120, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "ResetButtonShapeMorph$pageIndex"
+                    )
+                    val submitHomeSqueeze by animateDpAsState(
+                        targetValue = if (homeIsPressed) 6.dp else 0.dp,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(130, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "HomeSubmitSqueeze$pageIndex"
+                    )
+                    val submitResetSqueeze by animateDpAsState(
+                        targetValue = if (resetIsPressed) 6.dp else 0.dp,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(130, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "ResetSubmitSqueeze$pageIndex"
+                    )
+                    val submitLabelOffset by animateDpAsState(
+                        targetValue = when {
+                            homeIsPressed -> 2.dp
+                            resetIsPressed -> (-2).dp
+                            else -> 0.dp
+                        },
+                        animationSpec = tween(
+                            durationMillis = motionDuration(130, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        ),
+                        label = "SubmitLabelDirectionalOffset$pageIndex"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = if (horizontalPagerEnabled) {
+                                    pageOffset * size.width
+                                } else {
+                                    0f
+                                }
+                                translationY = if (horizontalPagerEnabled) {
+                                    0f
+                                } else {
+                                    pageOffset * size.height
+                                }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showSubmitButton) {
+                            Button(
+                                onClick = {
+                                    if (pagerState.currentPage == pageIndex &&
+                                        !pagerState.isScrollInProgress
+                                    ) {
+                                        onSubmit(pageIndex)
+                                    }
+                                },
+                                enabled = submitAvailable,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = submitHomeSqueeze, end = submitResetSqueeze)
+                                    .height(56.dp)
+                                    .graphicsLayer {
+                                        scaleX = 1f
+                                        scaleY = submitPressScale
+                                        alpha = submitAlpha
+                                    },
+                                shape = RoundedCornerShape(percent = submitCornerPercent),
+                                interactionSource = submitInteractionSource
+                            ) {
+                                Text(
+                                    "Submit",
+                                    modifier = Modifier.offset(x = submitLabelOffset)
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledIconButton(
+                            onClick = {
+                                if (pagerState.currentPage == pageIndex &&
+                                    !pagerState.isScrollInProgress
+                                ) {
+                                    onReset(pageIndex)
+                                }
+                            },
+                            enabled = resetAvailable,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .graphicsLayer {
+                                    translationX = sidePush.toPx()
+                                    alpha = resetAlpha
+                                },
+                            shape = RoundedCornerShape(percent = resetCornerPercent),
+                            interactionSource = resetInteractionSource
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = "Reset current page"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePagerButtonSlot(
+    sidePush: androidx.compose.ui.unit.Dp,
+    cornerPercent: Int,
+    interactionSource: MutableInteractionSource,
+    homeButtonRefreshEnabled: Boolean,
+    onHome: () -> Unit
+) {
+    Box(
+        modifier = Modifier.size(56.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        FilledIconButton(
+            onClick = onHome,
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    translationX = -sidePush.toPx()
+                },
+            shape = RoundedCornerShape(percent = cornerPercent),
+            interactionSource = interactionSource
+        ) {
+            Icon(
+                imageVector = Icons.Default.Home,
+                contentDescription = if (homeButtonRefreshEnabled) {
+                    "Return to first page and refresh deck"
+                } else {
+                    "Return to first page"
+                }
+            )
+        }
+    }
+}
+
 private enum class AnimPhase {
     HIDDEN, COVER, HOLD, REVEAL
 }
+
+private fun centeredExpansionRect(
+    canvasSize: Size,
+    progress: Float,
+    initialSizePx: Float
+): Rect {
+    val normalizedProgress = progress.coerceIn(0f, 1f)
+    val width = initialSizePx +
+        (canvasSize.width - initialSizePx).coerceAtLeast(0f) * normalizedProgress
+    val height = initialSizePx +
+        (canvasSize.height - initialSizePx).coerceAtLeast(0f) * normalizedProgress
+    return Rect(
+        left = (canvasSize.width - width) / 2f,
+        top = (canvasSize.height - height) / 2f,
+        right = (canvasSize.width + width) / 2f,
+        bottom = (canvasSize.height + height) / 2f
+    )
+}
+
 @Composable
 fun LoadingOverlay(
     isVisible: Boolean,
     isShufflingComplete: Boolean,
     pointsUsed: Float,
+    onRevealStarted: () -> Unit = {},
     onRevealComplete: () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
     var phase by remember { mutableStateOf(AnimPhase.HIDDEN) }
-    var screenSize by remember { mutableStateOf(IntSize.Zero) }
-
     val coverProgress = remember { Animatable(0f) }
     val revealProgress = remember { Animatable(0f) }
     var textAnimationStarted by remember { mutableStateOf(false) }
 
     LaunchedEffect(isVisible, reduceMotion) {
         if (!isVisible) {
-            textAnimationStarted = true
+            textAnimationStarted = false
             phase = AnimPhase.HIDDEN
             coverProgress.snapTo(0f)
             revealProgress.snapTo(0f)
             return@LaunchedEffect
         }
-        textAnimationStarted = true
         phase = AnimPhase.COVER
+        textAnimationStarted = false
         coverProgress.snapTo(0f)
-        revealProgress.snapTo(0f)
+        revealProgress.snapTo(1f)
+        val coverDuration = motionDuration(700, reduceMotion)
+        val revealDuration = motionDuration(700, reduceMotion)
         coverProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = motionDuration(700, reduceMotion),
+                durationMillis = coverDuration,
                 easing = motionEasing(reduceMotion)
             )
         )
         phase = AnimPhase.HOLD
-    }
-    LaunchedEffect(isVisible, isShufflingComplete, reduceMotion) {
-        if (!isVisible || !isShufflingComplete) return@LaunchedEffect
-        snapshotFlow { phase }.first { it == AnimPhase.HOLD }
         textAnimationStarted = true
-        delay((if (reduceMotion) 0L else 500L).milliseconds)
-        textAnimationStarted = false
+        delay((5000 - coverDuration - 700).coerceAtLeast(0).toLong().milliseconds)
+        onRevealStarted()
         phase = AnimPhase.REVEAL
-        revealProgress.snapTo(0f)
-        try {
-            revealProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = motionDuration(1000, reduceMotion),
-                    easing = motionEasing(reduceMotion)
-                )
+        revealProgress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = revealDuration,
+                easing = motionEasing(reduceMotion)
             )
-        } finally {
+        )
+        phase = AnimPhase.HIDDEN
+    }
+    LaunchedEffect(isVisible, isShufflingComplete, phase) {
+        if (isVisible && isShufflingComplete && phase == AnimPhase.HIDDEN) {
+            onRevealComplete()
         }
-        textAnimationStarted=false
-        onRevealComplete()    }
-    if (!isVisible) return
+    }
+    if (!isVisible || phase == AnimPhase.HIDDEN) return
     val usedText = if (pointsUsed % 1f == 0f) {
         pointsUsed.toInt().toString()
     } else {
@@ -631,7 +1668,6 @@ fun LoadingOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { screenSize = it }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -651,21 +1687,9 @@ fun LoadingOverlay(
                 }
         ) {
             val initialSize = 10.dp.toPx()
-            fun expandingRect(progress: Float): Rect {
-                val width = initialSize +
-                        (size.width - initialSize).coerceAtLeast(0f) * progress
-                val height = initialSize +
-                        (size.height - initialSize).coerceAtLeast(0f) * progress
-                return Rect(
-                    left = (size.width - width) / 2f,
-                    top = (size.height - height) / 2f,
-                    right = (size.width + width) / 2f,
-                    bottom = (size.height + height) / 2f
-                )
-            }
             when (phase) {
                 AnimPhase.COVER -> {
-                    val rect = expandingRect(coverProgress.value)
+                    val rect = centeredExpansionRect(size, coverProgress.value, initialSize)
                     drawRoundRect(
                         color = bc,
                         topLeft = Offset(rect.left, rect.top),
@@ -680,53 +1704,67 @@ fun LoadingOverlay(
                     drawRect(color = bc)
                 }
                 AnimPhase.REVEAL -> {
-                    val rect = expandingRect(revealProgress.value)
-                    val outside = androidx.compose.ui.graphics.Path().apply {
-                        addRect(
-                            Rect(
-                                0f, 0f, size.width, size.height
-                            )
+                    val rect = centeredExpansionRect(size, revealProgress.value, initialSize)
+                    drawRoundRect(
+                        color = bc,
+                        topLeft = Offset(rect.left, rect.top),
+                        size = Size(rect.width, rect.height),
+                        cornerRadius = CornerRadius(
+                            x = 24.dp.toPx(),
+                            y = 24.dp.toPx()
                         )
-                        addRoundRect(
-                            RoundRect(
-                                rect = rect,
-                                cornerRadius = CornerRadius(
-                                    x = 24.dp.toPx(),
-                                    y = 24.dp.toPx()
-                                )
-                            )
-                        )
-                        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                    }
-                    drawPath(path = outside, color = bc)
+                    )
                 }
                 AnimPhase.HIDDEN -> Unit
             }
         }
-        if (phase == AnimPhase.HOLD ||
-            phase == AnimPhase.REVEAL
-        ) {
-            Column(
+        if (phase == AnimPhase.HOLD || phase == AnimPhase.REVEAL) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxSize()
+                    .drawWithContent {
+                        if (phase == AnimPhase.REVEAL) {
+                            val rect = centeredExpansionRect(
+                                canvasSize = size,
+                                progress = revealProgress.value,
+                                initialSizePx = 0f
+                            )
+                            val clipShape = androidx.compose.ui.graphics.Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        rect = rect,
+                                        cornerRadius = CornerRadius(24.dp.toPx())
+                                    )
+                                )
+                            }
+                            clipPath(clipShape) { this@drawWithContent.drawContent() }
+                        } else {
+                            drawContent()
+                        }
+                    }
             ) {
-                FloatingLoadingText(
-                    text = "Shuffling Your Decks and Loading Them In",
-                    color = TextColor,
-                    start = textAnimationStarted,
-                    style = MaterialTheme.typography.displayMedium
-                )
-                FloatingLoadingText(
-                    text = "Used: $usedText Points",
-                    color = TextColor,
-                    start = textAnimationStarted,
-                    delayMillis = 1000L,
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FloatingLoadingText(
+                        text = "Shuffling Your Decks and Loading Them In",
+                        color = TextColor,
+                        start = textAnimationStarted,
+                        style = MaterialTheme.typography.displayMedium
+                    )
+                    FloatingLoadingText(
+                        text = "Used: $usedText Points",
+                        color = TextColor,
+                        start = textAnimationStarted,
+                        delayMillis = 1000L,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
             }
         }
     }
@@ -811,18 +1849,149 @@ private fun FloatingLoadingText(
             }
     )
 }
+
+@Composable
+private fun SubmissionCompletionOverlay(
+    reveal: SubmissionReveal,
+    onReview: () -> Unit
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val showStaticContent = reveal.isShown
+    val closeProgress = reveal.closeProgress
+    val isActive = reveal.isShown
+    val isReviewing = reveal.isReviewing
+    val formattedPoints = if (reveal.points % 1f == 0f) {
+        reveal.points.toInt().toString()
+    } else {
+        reveal.points.toString()
+    }
+
+    LaunchedEffect(reveal.key, isActive) {
+        if (isActive && closeProgress.value < 1f) {
+            closeProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(650, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        }
+    }
+    val bc = BackgroundColor
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(reveal.key) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        awaitPointerEvent()
+                    } while (currentEvent.changes.any { it.pressed })
+                }
+            }
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+        ) {
+            drawRect(bc)
+            val progress = closeProgress.value.coerceIn(0f, 1f)
+            val holeWidth = size.width * (1f - progress)
+            val holeHeight = size.height * (1f - progress)
+            if (holeWidth > 0f && holeHeight > 0f) {
+                drawRoundRect(
+                    color = Color.Transparent,
+                    topLeft = Offset(
+                        x = (size.width - holeWidth) / 2f,
+                        y = (size.height - holeHeight) / 2f
+                    ),
+                    size = Size(holeWidth, holeHeight),
+                    cornerRadius = CornerRadius(24.dp.toPx()),
+                    blendMode = BlendMode.Clear
+                )
+            }
+        }
+        if (isActive) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DifficultyPill(reveal.difficulty)
+                if (showStaticContent) {
+                    Text(
+                        text = reveal.outcomeTitle,
+                        color = TextColor,
+                        style = MaterialTheme.typography.displayMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "$formattedPoints Points Gained",
+                        color = TextColor,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Swipe to continue",
+                        color = TextColor,
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    FloatingLoadingText(
+                        text = reveal.outcomeTitle,
+                        color = TextColor,
+                        start = true,
+                        style = MaterialTheme.typography.displayMedium
+                    )
+                    FloatingLoadingText(
+                        text = "$formattedPoints Points Gained",
+                        color = TextColor,
+                        start = true,
+                        delayMillis = 180L,
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    FloatingLoadingText(
+                        text = "Swipe to continue",
+                        color = TextColor,
+                        start = true,
+                        delayMillis = 360L,
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                }
+                Button(
+                    enabled = !isReviewing,
+                    onClick = {
+                        onReview()
+                    }
+                ) {
+                    Text("Review")
+                }
+            }
+        }
+    }
+}
 @Composable
 fun TopBar(
     modifier: Modifier = Modifier,
     scoreListState: LazyListState,
     currentPoints: Float = 0f,
     lifetimePoints: Float = 0f,
+    demoModeEnabled: Boolean = false,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
     onAccountSignIn: suspend () -> Unit,
     onSignedOut: suspend () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val profileCoroutineScope = rememberCoroutineScope()
+    val accountNicknameSyncJob = remember { mutableStateOf<Job?>(null) }
     val profileProgress = remember { Animatable(0f) }
     var isProfileExpanded by remember { mutableStateOf(false) }
     var isProfileCardVisible by remember { mutableStateOf(false) }
@@ -840,7 +2009,7 @@ fun TopBar(
         profileProgress.animateTo(
             targetValue = target,
             animationSpec = tween(
-                durationMillis = motionDuration(250, reduceMotion),
+                durationMillis = motionDuration(400, reduceMotion),
                 easing = motionEasing(reduceMotion)
             )
         )
@@ -864,6 +2033,14 @@ fun TopBar(
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
     ) {
+        if (demoModeEnabled) {
+            DemoModeChip(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+            )
+        }
         Row(
             modifier = modifier
                 .fillMaxWidth()
@@ -930,7 +2107,9 @@ fun TopBar(
                     onSettingsClick = { closeProfile(openSettings = true) },
                     onDismiss = { closeProfile() },
                     onSignedIn = onAccountSignIn,
-                    onSignedOut = onSignedOut
+                    onSignedOut = onSignedOut,
+                    scope = profileCoroutineScope,
+                    nicknameSyncJob = accountNicknameSyncJob
                 )
             }
         }
@@ -942,6 +2121,8 @@ private enum class ProfileView {
     SIGN_UP,
     ACCOUNTS
 }
+
+private class NicknameSyncRequiredException : Exception()
 @Composable
 private fun ProfileAccountCard(
     currentPoints: Float,
@@ -949,18 +2130,78 @@ private fun ProfileAccountCard(
     onSettingsClick: () -> Unit,
     onDismiss: () -> Unit,
     onSignedIn: suspend () -> Unit,
-    onSignedOut: suspend () -> Unit
+    onSignedOut: suspend () -> Unit,
+    scope: CoroutineScope,
+    nicknameSyncJob: MutableState<Job?>
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf(ProfileView.HOME) }
     var signedIn by remember {
         mutableStateOf(AuthManager.IsSignedIn())
     }
+    val nicknamePreferences = remember {
+        context.getSharedPreferences("auxiliary_profile", android.content.Context.MODE_PRIVATE)
+    }
+    fun pendingNicknameKey(userId: String) = "pending_nickname_$userId"
+    fun accountNicknameKey(userId: String) = "account_nickname_$userId"
+    fun nicknameRetryCountKey(userId: String) = "nickname_retry_count_$userId"
+    fun nicknameRetryAtKey(userId: String) = "nickname_retry_at_$userId"
     var busy by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var Nickname by remember {
+        mutableStateOf(
+            (AuthManager.UserId()?.let {
+                nicknamePreferences.getString(pendingNicknameKey(it), null)
+                    ?: nicknamePreferences.getString(accountNicknameKey(it), null)
+            }
+                ?: nicknamePreferences.getString("nickname", null))
+                ?.takeIf { it.isNotBlank() } ?: "Your Account"
+        )
+    }
+    var NicknameSynced by remember {
+        val userId = AuthManager.UserId()
+        mutableStateOf(
+            userId != null &&
+                    nicknamePreferences.getString(accountNicknameKey(userId), null)
+                        ?.isNotBlank() == true &&
+                    !nicknamePreferences.contains(pendingNicknameKey(userId))
+        )
+    }
+    var NicknameHasPendingSync by remember {
+        mutableStateOf(
+            AuthManager.UserId()?.let { nicknamePreferences.contains(pendingNicknameKey(it)) } == true
+        )
+    }
+    var NicknameRetryWaiting by remember {
+        val userId = AuthManager.UserId()
+        mutableStateOf(
+            userId != null &&
+                    (nicknamePreferences.getLong(nicknameRetryAtKey(userId), 0L) > System.currentTimeMillis() ||
+                            nicknameSyncJob.value?.isActive == true)
+        )
+    }
+    var NicknameSyncJob by nicknameSyncJob
+    var NicknameDraft by remember {
+        mutableStateOf(
+            AuthManager.UserId()?.let { nicknamePreferences.getString(pendingNicknameKey(it), null) }
+                ?.takeIf { it.isNotBlank() } ?: Nickname
+        )
+    }
+    var IsEditingNickname by remember { mutableStateOf(NicknameHasPendingSync) }
+    var IsCancelNicknamePressed by remember { mutableStateOf(false) }
+    var IsResetNicknamePressed by remember { mutableStateOf(false) }
+    var IsSignInActionPressed by remember { mutableStateOf(false) }
+    var IsCreateAccountActionPressed by remember { mutableStateOf(false) }
+    var IsSignOutActionPressed by remember { mutableStateOf(false) }
+    var IsProfileSettingsActionPressed by remember { mutableStateOf(false) }
+    val QueuedNickname = AuthManager.UserId()?.let {
+        nicknamePreferences.getString(pendingNicknameKey(it), null)
+    }
+    val IsNewNicknameDraft = signedIn &&
+            NicknameDraft.trim() != QueuedNickname &&
+            (NicknameHasPendingSync || NicknameDraft.trim() != Nickname)
     var savedEmails by remember {
         mutableStateOf(
             context.getSharedPreferences(
@@ -983,6 +2224,234 @@ private fun ProfileAccountCard(
             putStringSet("emails", updated.toSet())
         }
     }
+    LaunchedEffect(NicknameSyncJob) {
+        if (NicknameSyncJob?.isActive != true) {
+            val userId = AuthManager.UserId()
+            NicknameRetryWaiting = userId != null &&
+                    nicknamePreferences.contains(pendingNicknameKey(userId)) &&
+                    nicknamePreferences.getLong(nicknameRetryAtKey(userId), 0L) >
+                    System.currentTimeMillis()
+        }
+    }
+    suspend fun loadAccountNickname(): Boolean {
+        val userId = AuthManager.UserId() ?: return false
+        val CachedNickname = nicknamePreferences.getString(
+            accountNicknameKey(userId),
+            null
+        )?.takeIf { it.isNotBlank() }
+        val PendingNickname = nicknamePreferences.getString(
+            pendingNicknameKey(userId),
+            null
+        )?.takeIf { it.isNotBlank() }
+        Nickname = PendingNickname ?: CachedNickname ?: "Your Account"
+        NicknameDraft = PendingNickname ?: Nickname
+        NicknameSynced = CachedNickname != null && PendingNickname == null
+        NicknameHasPendingSync = PendingNickname != null
+        return try {
+            val profile = withContext(Dispatchers.IO) {
+                Receive.initializeGachaProgress()
+                Receive.accountNickname()
+            }
+            if (AuthManager.UserId() != userId) return false
+            val LatestPendingNickname = nicknamePreferences.getString(
+                pendingNicknameKey(userId),
+                null
+            )?.takeIf { it.isNotBlank() }
+            Nickname = profile.nickname.takeIf { it.isNotBlank() } ?: "Your Account"
+            NicknameDraft = LatestPendingNickname ?: Nickname
+            NicknameSynced = LatestPendingNickname == null
+            NicknameHasPendingSync = LatestPendingNickname != null
+            IsEditingNickname = LatestPendingNickname != null
+            nicknamePreferences.edit {
+                putString(accountNicknameKey(userId), Nickname)
+                remove("nickname")
+            }
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            NicknameSynced = CachedNickname != null && PendingNickname == null
+            NicknameHasPendingSync = PendingNickname != null
+            status = "Couldn't load this account's nickname. Check your connection and try again."
+            false
+        }
+    }
+    fun saveNickname(value: String, resetRetryState: Boolean = true) {
+        val CleanNickname = value.trim().take(32).ifBlank { "Your Account" }
+        val userId = AuthManager.UserId()
+        if (userId == null) {
+            Nickname = CleanNickname
+            NicknameDraft = CleanNickname
+            NicknameSynced = false
+            NicknameHasPendingSync = false
+            nicknamePreferences.edit {
+                if (CleanNickname == "Your Account") remove("nickname")
+                else putString("nickname", CleanNickname)
+            }
+            IsEditingNickname = false
+            status = ""
+            return
+        }
+        NicknameDraft = CleanNickname
+        NicknameSynced = false
+        NicknameHasPendingSync = true
+        val PendingKey = pendingNicknameKey(userId)
+        val RetryCountKey = nicknameRetryCountKey(userId)
+        val RetryAtKey = nicknameRetryAtKey(userId)
+        nicknamePreferences.edit {
+            putString(PendingKey, CleanNickname)
+            if (resetRetryState) {
+                remove(RetryCountKey)
+                remove(RetryAtKey)
+            }
+        }
+        val PreviousSyncJob = NicknameSyncJob
+        val NewSyncJob = scope.launch(start = CoroutineStart.LAZY) {
+            val ThisSyncJob = coroutineContext[Job]
+            var FailedRetries = nicknamePreferences.getInt(RetryCountKey, 0)
+            var RetryAtMillis = nicknamePreferences.getLong(RetryAtKey, 0L)
+            try {
+                while (AuthManager.UserId() == userId) {
+                    val HasScheduledRetry = RetryAtMillis > 0L
+                    if (RetryAtMillis > System.currentTimeMillis()) {
+                        busy = false
+                        NicknameRetryWaiting = true
+                        status = if (FailedRetries >= 3) {
+                            "Nickname sync is paused for 20 minutes after 3 failed retries."
+                        } else {
+                            "Nickname sync retry $FailedRetries of 3 is cooling down."
+                        }
+                        delay(RetryAtMillis - System.currentTimeMillis())
+                    }
+                    if (FailedRetries >= 3) {
+                        FailedRetries = 0
+                        nicknamePreferences.edit {
+                            remove(RetryCountKey)
+                            remove(RetryAtKey)
+                        }
+                        RetryAtMillis = 0L
+                    } else if (RetryAtMillis > 0L) {
+                        nicknamePreferences.edit { remove(RetryAtKey) }
+                        RetryAtMillis = 0L
+                    }
+                    if ((FailedRetries > 0 || HasScheduledRetry) && !hasValidatedInternet(context)) {
+                        NicknameRetryWaiting = true
+                        withContext(Dispatchers.IO) {
+                            awaitValidatedInternet(context)
+                        }
+                    }
+                    busy = true
+                    NicknameRetryWaiting = false
+                    status = "Saving nickname..."
+                    try {
+                        val response = withContext(Dispatchers.IO) {
+                            Send.updateAccountNickname(CleanNickname)
+                        }
+                        if (AuthManager.UserId() != userId) return@launch
+                        Nickname = response.nickname.takeIf { it.isNotBlank() } ?: "Your Account"
+                        NicknameDraft = Nickname
+                        NicknameSynced = true
+                        NicknameHasPendingSync = false
+                        IsEditingNickname = false
+                        nicknamePreferences.edit {
+                            putString(accountNicknameKey(userId), Nickname)
+                            remove(PendingKey)
+                            remove(RetryCountKey)
+                            remove(RetryAtKey)
+                        }
+                        status = "Nickname saved."
+                        return@launch
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        busy = false
+                        NicknameRetryWaiting = true
+                        val WaitMillis = if (FailedRetries < 3) {
+                            FailedRetries += 1
+                            val RetryDelay = when (FailedRetries) {
+                                1 -> 60_000L
+                                2 -> 5 * 60_000L
+                                else -> 10 * 60_000L
+                            }
+                            RetryAtMillis = System.currentTimeMillis() + RetryDelay
+                            nicknamePreferences.edit {
+                                putInt(RetryCountKey, FailedRetries)
+                                putLong(RetryAtKey, RetryAtMillis)
+                            }
+                            status = "Nickname not synced. Automatic retry $FailedRetries of 3 is scheduled."
+                            RetryDelay
+                        } else {
+                            val Cooldown = 20 * 60_000L
+                            RetryAtMillis = System.currentTimeMillis() + Cooldown
+                            nicknamePreferences.edit {
+                                putInt(RetryCountKey, FailedRetries)
+                                putLong(RetryAtKey, RetryAtMillis)
+                            }
+                            status = "Nickname sync paused for 20 minutes after 3 failed retries."
+                            Cooldown
+                        }
+                        delay(WaitMillis)
+                    }
+                }
+            } finally {
+                if (NicknameSyncJob === ThisSyncJob) {
+                    busy = false
+                    NicknameRetryWaiting = false
+                    NicknameSyncJob = null
+                }
+            }
+        }
+        NicknameSyncJob = NewSyncJob
+        PreviousSyncJob?.cancel()
+        NewSyncJob.start()
+    }
+    suspend fun loadOrResumeAccountNickname(): Boolean {
+        val loaded = loadAccountNickname()
+        val userId = AuthManager.UserId() ?: return loaded
+        val pendingNickname = nicknamePreferences.getString(
+            pendingNicknameKey(userId),
+            null
+        )?.takeIf { it.isNotBlank() } ?: return loaded
+
+        NicknameDraft = pendingNickname
+        NicknameHasPendingSync = true
+        NicknameSynced = false
+        IsEditingNickname = true
+        if (NicknameSyncJob?.isActive != true) {
+            saveNickname(pendingNickname, resetRetryState = false)
+        }
+        return true
+    }
+    LaunchedEffect(Unit) {
+        if (signedIn) loadOrResumeAccountNickname()
+    }
+    suspend fun syncNicknameBeforeSignOut(): Boolean {
+        val userId = AuthManager.UserId() ?: return true
+        val value = if (NicknameHasPendingSync) NicknameDraft else Nickname
+        return try {
+            val response = withContext(Dispatchers.IO) {
+                Send.updateAccountNickname(value.trim().take(32).ifBlank { "Your Account" })
+            }
+            if (AuthManager.UserId() != userId) return false
+            Nickname = response.nickname.takeIf { it.isNotBlank() } ?: "Your Account"
+            NicknameDraft = Nickname
+            NicknameSynced = true
+            NicknameHasPendingSync = false
+            nicknamePreferences.edit {
+                putString(accountNicknameKey(userId), Nickname)
+                remove(pendingNicknameKey(userId))
+                remove(nicknameRetryCountKey(userId))
+                remove(nicknameRetryAtKey(userId))
+            }
+            NicknameSyncJob?.cancel()
+            NicknameSyncJob = null
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            false
+        }
+    }
     fun runAuth(
         action: suspend () -> Unit,
         successMessage: String,
@@ -999,15 +2468,26 @@ private fun ProfileAccountCard(
                 if (completedSignIn) {
                     onSignedIn()
                 }
-                status = successMessage
+                val nicknameLoaded = if (completedSignIn) {
+                    loadOrResumeAccountNickname()
+                } else {
+                    true
+                }
+                val nicknameReady = nicknameLoaded && !NicknameHasPendingSync
+                if (nicknameReady) status = successMessage
                 if (signedIn) {
                     rememberEmail(email)
                     password = ""
                     view = ProfileView.HOME
                 }
-                if (dismissOnSuccess || completedSignIn) {
+                if ((dismissOnSuccess || completedSignIn) && nicknameReady) {
                     onDismiss()
                 }
+                if (completedSignIn && !nicknameLoaded) {
+                    view = ProfileView.HOME
+                }
+            } catch (_: NicknameSyncRequiredException) {
+                status = "Nickname couldn't sync, so you are still signed in. Automatic retry will continue."
             } catch (error: Exception) {
                 status = when (view) {
                     ProfileView.SIGN_IN -> {
@@ -1066,20 +2546,154 @@ private fun ProfileAccountCard(
                 }
             }
             Icon(
-                imageVector = Icons.Default.AccountCircle,
+                painter = painterResource(R.drawable.account_circle),
                 contentDescription = "Profile avatar",
                 modifier = Modifier.size(64.dp)
             )
-            Text(
-                text = when (view) {
-                    ProfileView.SIGN_IN -> "Sign in"
-                    ProfileView.SIGN_UP -> "Create account"
-                    ProfileView.ACCOUNTS -> "Manage accounts"
-                    ProfileView.HOME -> "Your Account"
-                },
-                style = MaterialTheme.typography.headlineSmall
-            )
-            if (view == ProfileView.HOME) {
+            ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
+                AnimatedVisibility(
+                    visible = IsEditingNickname,
+                    enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                        expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
+                    exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                        shrinkVertically(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = NicknameDraft,
+                                enabled = !busy,
+                                onValueChange = {
+                                    NicknameDraft = it.take(32)
+                                    NicknameHasPendingSync = signedIn &&
+                                            NicknameDraft.trim() != Nickname
+                                },
+                                label = { Text("Nickname") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.pen),
+                                contentDescription = if (NicknameHasPendingSync) "Nickname not synced" else "Nickname sync status",
+                                tint = when {
+                                    !signedIn -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    NicknameHasPendingSync || !NicknameSynced -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ProfileMorphButton(
+                                Label = "Cancel",
+                                Enabled = !busy,
+                                Outlined = true,
+                                modifier = Modifier.weight(1f),
+                                PressedNeighborOffset = if (IsResetNicknamePressed) (-4).dp else 0.dp,
+                                OnPressedChange = { IsCancelNicknamePressed = it },
+                                OnClick = {
+                                    NicknameSyncJob?.cancel()
+                                    NicknameSyncJob = null
+                                    NicknameRetryWaiting = false
+                                    AuthManager.UserId()?.let { userId ->
+                                        nicknamePreferences.edit {
+                                            remove(pendingNicknameKey(userId))
+                                            remove(nicknameRetryCountKey(userId))
+                                            remove(nicknameRetryAtKey(userId))
+                                        }
+                                    }
+                                    NicknameDraft = Nickname
+                                    NicknameHasPendingSync = false
+                                    IsEditingNickname = false
+                                }
+                            )
+                            ProfileMorphButton(
+                                Label = "Reset",
+                                Enabled = !busy,
+                                Outlined = true,
+                                modifier = Modifier.weight(1f),
+                                PressedNeighborOffset = if (IsCancelNicknamePressed) 4.dp else 0.dp,
+                                OnPressedChange = { IsResetNicknamePressed = it },
+                                OnClick = {
+                                    NicknameDraft = "Your Account"
+                                    saveNickname("Your Account")
+                                }
+                            )
+                        }
+                        ProfileMorphButton(
+                            Label = when {
+                                busy -> "Saving..."
+                                NicknameRetryWaiting && !IsNewNicknameDraft -> "Waiting to sync..."
+                                else -> "Save"
+                            },
+                            Enabled = !busy && (!NicknameRetryWaiting || IsNewNicknameDraft),
+                            Outlined = false,
+                            modifier = Modifier.fillMaxWidth(),
+                            OnClick = {
+                                saveNickname(NicknameDraft)
+                            }
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = !IsEditingNickname,
+                    enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                        expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
+                    exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                        shrinkVertically(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.clickable {
+                            NicknameDraft = Nickname
+                            IsEditingNickname = true
+                        }
+                    ) {
+                        Text(
+                            text = Nickname,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TextColor
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.pen),
+                            contentDescription = "Edit nickname",
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = (-20).dp, y = (-10).dp)
+                                .size(16.dp),
+                            tint = when {
+                                !signedIn -> MaterialTheme.colorScheme.onSurfaceVariant
+                                NicknameHasPendingSync || !NicknameSynced -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
+            }
+            ProfileAnimatedSection(Visible = view != ProfileView.HOME) {
+                Text(
+                    text = when (view) {
+                        ProfileView.SIGN_IN -> "Sign in"
+                        ProfileView.SIGN_UP -> "Create account"
+                        ProfileView.ACCOUNTS -> "Manage accounts"
+                        ProfileView.HOME -> Nickname
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextColor
+                )
+            }
+            ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
                 Text(
                     text = if (signedIn) {
                         AuthManager.UserEmail()
@@ -1106,68 +2720,104 @@ private fun ProfileAccountCard(
                     )
                 }
                 if (!signedIn) {
-                    Button(
-                        onClick = {
+                    ProfileMorphButton(
+                        Label = "Sign in",
+                        OnClick = {
                             status = ""
                             view = ProfileView.SIGN_IN
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp),
-                        shape = groupedSettingsShape(index = 0, itemCount = 3),
-                    ) {
-                        Text("Sign in")
-                    }
-                    OutlinedButton(
-                        onClick = {
+                        Outlined = false,
+                        ButtonShape = groupedSettingsShape(0, 3),
+                        MorphShape = false,
+                        PressedNeighborOffsetY = if (IsCreateAccountActionPressed) (-3).dp else 0.dp,
+                        OnPressedChange = { IsSignInActionPressed = it }
+                    )
+                    ProfileMorphButton(
+                        Label = "Create account",
+                        OnClick = {
                             status = ""
                             view = ProfileView.SIGN_UP
                         },
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(min = 60.dp),
-                        shape = groupedSettingsShape(index = 1, itemCount = 3),
-                    ) {
-                        Text("Create account")
-                    }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                        Outlined = false,
+                        ButtonShape = groupedSettingsShape(1, 3),
+                        MorphShape = false,
+                        PressedNeighborOffsetY =
+                            (if (IsSignInActionPressed) 3.dp else 0.dp) +
+                                (if (IsProfileSettingsActionPressed) (-3).dp else 0.dp),
+                        OnPressedChange = { IsCreateAccountActionPressed = it }
+                    )
                 } else {
-                    OutlinedButton(
-                        enabled = !busy,
-                        onClick = {
+                    ProfileMorphButton(
+                        Label = "Sign out",
+                        Enabled = !busy,
+                        Outlined = true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                        ButtonShape = groupedSettingsShape(0, 2),
+                        MorphShape = false,
+                        PressedNeighborOffsetY = if (IsProfileSettingsActionPressed) (-3).dp else 0.dp,
+                        OnPressedChange = { IsSignOutActionPressed = it },
+                        OnClick = {
                             runAuth(
                                 action = {
+                                    if (!syncNicknameBeforeSignOut()) {
+                                        throw NicknameSyncRequiredException()
+                                    }
+                                    val SignedOutUserId = AuthManager.UserId()
                                     AuthManager.SignOut()
+                                    NicknameSyncJob?.cancel()
+                                    NicknameSyncJob = null
                                     onSignedOut()
                                     ScoreStorage.saveScore(context, 0f)
                                     ScoreStorage.saveLifetimeScore(context, 0f)
+                                    context.getSharedPreferences(
+                                        "auxiliary_profile",
+                                        android.content.Context.MODE_PRIVATE
+                                    ).edit {
+                                        remove("nickname")
+                                        SignedOutUserId?.let { userId ->
+                                            remove(accountNicknameKey(userId))
+                                            remove(pendingNicknameKey(userId))
+                                            remove(nicknameRetryCountKey(userId))
+                                            remove(nicknameRetryAtKey(userId))
+                                        }
+                                    }
+                                    Nickname = "Your Account"
+                                    NicknameDraft = Nickname
+                                    NicknameSynced = false
+                                    NicknameHasPendingSync = false
+                                    NicknameRetryWaiting = false
+                                    IsEditingNickname = false
+                                    signedIn = false
                                 },
                                 successMessage = "Signed out. Progress reset.",
                                 dismissOnSuccess = true
                             )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 60.dp),
-                        shape = groupedSettingsShape(index = 0, itemCount = 2),
-                    ) {
-                        Text("Sign out")
-                    }
+                        }
+                    )
                 }
-                OutlinedButton(
-                    onClick = onSettingsClick,
+                ProfileMorphButton(
+                    Label = "General settings",
+                    OnClick = onSettingsClick,
+                    Outlined = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp),
-                    shape = groupedSettingsShape(
-                        index = if (signedIn) 1 else 2,
-                        itemCount = if (signedIn) 2 else 3
-                    )
-                ) {
-                    Text("General settings")
-                }
+                    ButtonShape = groupedSettingsShape(if (signedIn) 1 else 2, if (signedIn) 2 else 3),
+                    MorphShape = false,
+                    PressedNeighborOffsetY = if (signedIn) {
+                        if (IsSignOutActionPressed) 3.dp else 0.dp
+                    } else {
+                        if (IsCreateAccountActionPressed) 3.dp else 0.dp
+                    },
+                    OnPressedChange = { IsProfileSettingsActionPressed = it }
+                )
             }
-            if (
-                view == ProfileView.SIGN_IN ||
-                view == ProfileView.SIGN_UP
+            ProfileAnimatedSection(
+                Visible = view == ProfileView.SIGN_IN || view == ProfileView.SIGN_UP
             ) {
                 OutlinedTextField(
                     value = email,
@@ -1188,11 +2838,15 @@ private fun ProfileAccountCard(
                         PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Button(
-                    enabled = !busy &&
+                ProfileMorphButton(
+                    Label = if (busy) "Please wait..."
+                    else if (view == ProfileView.SIGN_IN) "Sign in" else "Create account",
+                    Enabled = !busy &&
                             email.isNotBlank() &&
                             password.isNotBlank(),
-                    onClick = {
+                    Outlined = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    OnClick = {
                         if (view == ProfileView.SIGN_IN) {
                             runAuth(
                                 action = {
@@ -1209,74 +2863,76 @@ private fun ProfileAccountCard(
                                 successMessage = "Account created."
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (busy) "Please wait..."
-                        else if (view == ProfileView.SIGN_IN) {
-                            "Sign in"
-                        } else {
-                            "Create account"
-                        }
-                    )
-                }
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        status = ""
-                        view = if (view == ProfileView.SIGN_IN) {
-                            ProfileView.SIGN_UP
-                        } else {
-                            ProfileView.SIGN_IN
-                        }
                     }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        if (view == ProfileView.SIGN_IN) {
-                            "Need an account? Create one"
-                        } else {
-                            "Already registered? Sign in"
+                    ProfileMorphButton(
+                        Label = if (view == ProfileView.SIGN_IN) "Create account" else "Sign in",
+                        Enabled = !busy,
+                        Outlined = true,
+                        modifier = Modifier.weight(1f),
+                        OnClick = {
+                            status = ""
+                            view = if (view == ProfileView.SIGN_IN) {
+                                ProfileView.SIGN_UP
+                            } else {
+                                ProfileView.SIGN_IN
+                            }
                         }
                     )
-                }
-                TextButton(
-                    enabled = !busy,
-                    onClick = { view = ProfileView.HOME }
-                ) {
-                    Text("Back")
+                    ProfileMorphButton(
+                        Label = "Back",
+                        Enabled = !busy,
+                        Outlined = true,
+                        modifier = Modifier.weight(1f),
+                        OnClick = { view = ProfileView.HOME }
+                    )
                 }
             }
-            if (view == ProfileView.ACCOUNTS) {
+            ProfileAnimatedSection(Visible = view == ProfileView.ACCOUNTS) {
                 if (savedEmails.isEmpty()) {
                     Text("No previously used accounts.")
                 }
                 savedEmails.forEach { savedEmail ->
-                    OutlinedButton(
-                        onClick = {
+                    ProfileMorphButton(
+                        Label = savedEmail,
+                        Outlined = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        OnClick = {
                             email = savedEmail
                             password = ""
                             status = ""
                             view = ProfileView.SIGN_IN
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(savedEmail)
-                    }
+                        }
+                    )
                 }
                 Text(
                     "Choose an email, then enter its password to sign in."
                 )
-                TextButton(
-                    onClick = { view = ProfileView.HOME }
-                ) {
-                    Text("Back")
-                }
+                ProfileMorphButton(
+                    Label = "Back",
+                    Outlined = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    OnClick = { view = ProfileView.HOME }
+                )
             }
-            if (busy) {
+            AnimatedVisibility(
+                visible = busy,
+                enter = fadeIn(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
+                exit = fadeOut(tween(motionDuration(100, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+            ) {
                 CircularProgressIndicator()
             }
-            if (status.isNotBlank()) {
+            AnimatedVisibility(
+                visible = status.isNotBlank(),
+                enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                    expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
+                exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
+                    shrinkVertically(tween(motionDuration(160, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+            ) {
                 Text(
                     text = status,
                     style = MaterialTheme.typography.bodySmall
@@ -1285,6 +2941,118 @@ private fun ProfileAccountCard(
         }
     }
 }
+
+@Composable
+private fun ProfileAnimatedSection(
+    Visible: Boolean,
+    Content: @Composable () -> Unit
+) {
+    val ReduceMotion = LocalReduceMotion.current
+    AnimatedVisibility(
+        visible = Visible,
+        enter = fadeIn(
+            tween(motionDuration(220, ReduceMotion), easing = motionEasing(ReduceMotion))
+        ) + expandVertically(
+            tween(motionDuration(280, ReduceMotion), easing = motionEasing(ReduceMotion))
+        ),
+        exit = fadeOut(
+            tween(motionDuration(140, ReduceMotion), easing = motionEasing(ReduceMotion))
+        ) + shrinkVertically(
+            tween(motionDuration(200, ReduceMotion), easing = motionEasing(ReduceMotion))
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Content()
+        }
+    }
+}
+
+@Composable
+private fun ProfileMorphButton(
+    modifier: Modifier = Modifier,
+    Label: String,
+    OnClick: () -> Unit,
+    Outlined: Boolean,
+    Enabled: Boolean = true,
+    PressedNeighborOffset: androidx.compose.ui.unit.Dp = 0.dp,
+    PressedNeighborOffsetY: androidx.compose.ui.unit.Dp = 0.dp,
+    ButtonShape: androidx.compose.ui.graphics.Shape? = null,
+    MorphShape: Boolean = true,
+    OnPressedChange: (Boolean) -> Unit = {}
+) {
+    val ReduceMotion = LocalReduceMotion.current
+    val InteractionSource = remember { MutableInteractionSource() }
+    val IsPressed by InteractionSource.collectIsPressedAsState()
+    val CornerPercent by animateIntAsState(
+        targetValue = if (MorphShape && IsPressed) 26 else 50,
+        animationSpec = tween(
+            durationMillis = motionDuration(150, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonShape"
+    )
+    val PressScale by animateFloatAsState(
+        targetValue = if (MorphShape && IsPressed) 0.96f else 1f,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonPress"
+    )
+    val NeighborOffset by animateDpAsState(
+        targetValue = PressedNeighborOffset,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonNeighborPush"
+    )
+    val NeighborOffsetY by animateDpAsState(
+        targetValue = PressedNeighborOffsetY,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonNeighborPushVertical"
+    )
+    LaunchedEffect(IsPressed) {
+        OnPressedChange(IsPressed)
+    }
+    val AnimatedButtonModifier = modifier.graphicsLayer {
+        scaleX = PressScale
+        scaleY = PressScale
+        translationY = NeighborOffsetY.toPx() +
+            if (MorphShape && IsPressed) 1.dp.toPx() else 0f
+        translationX = NeighborOffset.toPx()
+    }
+    val EffectiveShape = ButtonShape ?: RoundedCornerShape(percent = CornerPercent)
+    if (Outlined) {
+        OutlinedButton(
+            onClick = OnClick,
+            enabled = Enabled,
+            modifier = AnimatedButtonModifier,
+            shape = EffectiveShape,
+            interactionSource = InteractionSource
+        ) {
+            Text(Label)
+        }
+    } else {
+        Button(
+            onClick = OnClick,
+            enabled = Enabled,
+            modifier = AnimatedButtonModifier,
+            shape = EffectiveShape,
+            interactionSource = InteractionSource
+        ) {
+            Text(Label)
+        }
+    }
+}
+
 @Composable
 private fun ProfileStat(
     label: String,
@@ -1315,12 +3083,21 @@ private fun ProfileStat(
 @Composable
 private fun DoubleTapConfirmHost(
     enabled: Boolean,
+    gestureEnabled: Boolean,
+    submissionVersion: Int,
     reduceMotion: Boolean,
+    onOverlayVisibilityChanged: (Boolean) -> Unit = {},
+    onDoubleTap: () -> Boolean = { false },
     content: @Composable () -> Unit
 ) {
     var showOverlay by remember { mutableStateOf(false) }
     var trigger by remember { mutableIntStateOf(0) }
     val progress = remember { Animatable(0f) }
+    val currentOnDoubleTap = rememberUpdatedState(onDoubleTap)
+
+    LaunchedEffect(showOverlay) {
+        onOverlayVisibilityChanged(showOverlay)
+    }
 
     LaunchedEffect(trigger, enabled) {
         if (trigger == 0) return@LaunchedEffect
@@ -1342,7 +3119,7 @@ private fun DoubleTapConfirmHost(
                 easing = motionEasing(reduceMotion)
             )
         )
-        delay((3000 - enterDuration - exitDuration).coerceAtLeast(0).milliseconds)
+        delay((2000 - enterDuration - exitDuration).coerceAtLeast(0).milliseconds)
         progress.animateTo(
             targetValue = 0f,
             animationSpec = tween(
@@ -1353,11 +3130,14 @@ private fun DoubleTapConfirmHost(
         showOverlay = false
         trigger = 0
     }
+    LaunchedEffect(submissionVersion) {
+        if (submissionVersion > 0) trigger++
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
+            .pointerInput(gestureEnabled) {
+                if (!gestureEnabled) return@pointerInput
                 val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
                 val touchSlop = viewConfiguration.touchSlop
                 var previousTapTime = 0L
@@ -1386,7 +3166,7 @@ private fun DoubleTapConfirmHost(
                             now - previousTapTime <= doubleTapTimeoutMillis &&
                             (upPosition - previousTapPosition).getDistance() <= touchSlop
                         if (isSecondTap) {
-                            trigger++
+                            currentOnDoubleTap.value()
                             previousTapTime = 0L
                         } else {
                             previousTapTime = now
@@ -1418,8 +3198,8 @@ private fun DoubleTapConfirmHost(
                     colorFilter = ColorFilter.tint(Color.White)
                 )
                 Text(
-                    text = "Answer Locked. Proceeding...",
-                    style = MaterialTheme.typography.displayMedium,
+                    text = "Answer submitted.",
+                    style = MaterialTheme.typography.displaySmall,
                     color = Color.White,
                     modifier = Modifier.graphicsLayer {
                         translationY = 56.dp.toPx() * currentProgress

@@ -5,15 +5,22 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Interpolatable.Companion.lerp
 import androidx.compose.ui.graphics.Matrix
@@ -27,12 +34,16 @@ import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.pill
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
+import com.google.android.material.loadingindicator.LoadingIndicator
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
-import com.shine.auxi.screens.TargetAssesmentPage
+import com.shine.auxi.screens.TargetScreenEVariantFactories
+import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.TextColor
 import com.shine.auxi.ui.theme.JustWrong
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -130,16 +141,15 @@ enum class Anstate {
             val Ans = ans.toFloatOrNull() ?: return INVALID
             if (compareTarget) {
                 val Target = target.toFloatOrNull() ?: return INVALID
+                val V1 = x.toFloatOrNull()
+                val V2 = y.toFloatOrNull()
+                if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
+                    return TRIVIAL
+                }
                 val Diff = abs(Ans - Target)
                 return when {
                     Diff < 0.01f -> {
-                        val V1 = x.toFloatOrNull()
-                        val V2 = y.toFloatOrNull()
-                        if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
-                            TRIVIAL
-                        } else {
-                            VALID
-                        }
+                        VALID
                     }
                     Diff <= 2f -> PERCH
                     else -> INVALID
@@ -159,6 +169,12 @@ enum class Anstate {
             return if (isTrivial) TRIVIAL else VALID
         }
     }
+}
+fun Anstate.toPoints(): Float = when (this) {
+    Anstate.VALID -> 2.0f
+    Anstate.PERCH -> 1.0f
+    Anstate.TRIVIAL -> 0.5f
+    Anstate.MATHERR, Anstate.INVALID -> 0.0f
 }
 enum class BlockRole{
     NUMBER,
@@ -260,6 +276,7 @@ val OperationLibraries: List<List<MathItemSource>> = listOf(
 )
 val SmoothColorEasing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
 val Interpolation = CubicBezierEasing(0.30f, 0.65f, 0f, 1f)
+val OnboardingMotionEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 fun motionEasing(reduceMotion: Boolean): Easing {
     return if (reduceMotion) {
         LinearEasing
@@ -279,9 +296,11 @@ fun motionDuration(
 }
 @Composable
 fun LoadIndicator(
+    modifier: Modifier = Modifier,
     deck: List<PagesProfiles>,
     isCommitted: Boolean,
-    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    refreshState: PullToRefreshState,
     onAnimationComplete: (() -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -356,13 +375,18 @@ fun LoadIndicator(
     }
     val animatedColor = lerp(currentColor, nextColor, easedProgress)
     Box(
-        modifier = modifier
-            .size(100.dp)
-            .graphicsLayer {
-                rotationZ = easedProgress * 180f
-                clip = false
-            }
-            .drawWithCache {
+        modifier = modifier.size(100.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(0f)
+                .graphicsLayer {
+                    rotationZ = easedProgress * 180f
+                    clip = false
+                }
+                .drawWithCache {
                 val path = activeMorph.toPath(progress = easedProgress).asComposePath()
                 val bounds = path.getBounds()
 
@@ -383,7 +407,29 @@ fun LoadIndicator(
                     drawPath(path = path, color = animatedColor as Color)
                 }
             }
-    )
+        )
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = BackgroundColor,
+                strokeWidth = 3.dp,
+                modifier = Modifier
+                    .size(20.dp)
+                    .zIndex(1f)
+            )
+        } else if (refreshState.distanceFraction > 0f) {
+            CircularProgressIndicator(
+                progress = { refreshState.distanceFraction.coerceIn(0f, 1f) },
+                color = BackgroundColor,
+                strokeWidth = 3.dp,
+                modifier = Modifier
+                    .size(20.dp)
+                    .zIndex(1f)
+                    .graphicsLayer {
+                        rotationZ = refreshState.distanceFraction * 180f
+                    }
+            )
+        }
+    }
 }
 val GACHA_SHAPE_POOL = listOf(
     RoundedPolygon.star(numVerticesPerRadius = 4, innerRadius = 0.5f, rounding = CornerRounding(0.1f)),
@@ -415,13 +461,7 @@ abstract class PagesProfiles(
 object PageRegistry {
     // Standard equation assessments are excluded while AssessmentBase is decommissioned.
     val COMMON_POOL: List<() -> PagesProfiles> =
-        listOf(
-            { TargetAssesmentPage() },
-            { TargetAssesmentPage() },
-            { TargetAssesmentPage() },
-            { TargetAssesmentPage() },
-            { TargetAssesmentPage() }
-        )
+        TargetScreenEVariantFactories + listOf({ TargetScreenM() })
     val RARE_POOL: List<() -> PagesProfiles> =
         listOf({ GridPuzzle() }, { BonusPoints() })
     val EPIC_POOL: List<() -> PagesProfiles> =
@@ -436,6 +476,7 @@ enum class AssessmentType {
 }
 enum class DifficultyLevel(val label: String) {
     EASY("Easy"),
+    MEDIUM("Medium"),
     MODERATE("Moderate"),
     DIFFICULT("Difficult")
 }

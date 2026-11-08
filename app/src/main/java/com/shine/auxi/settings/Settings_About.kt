@@ -1,0 +1,140 @@
+package com.shine.auxi.settings
+
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.shine.auxi.skins.MaterialWheel
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.Tertiary
+import com.shine.auxi.ui.theme.TextColor
+
+@Composable
+fun AboutAuxiliaryEntry(
+    shape: RoundedCornerShape,
+    onClick: () -> Unit
+) {
+    SettingsOptionCard(
+        icon = Icons.Default.Settings,
+        title = "About Auxiliary",
+        subtitle = "About this app",
+        shape = shape,
+        onClick = onClick,
+        leadingContent = {
+            AuxiliaryNumberWheel(
+                modifier = Modifier.size(40.dp),
+                textSize = 16.sp
+            )
+        }
+    )
+}
+
+@Composable
+fun AboutAuxiliaryPage(
+    developerOptionsRevealed: Boolean,
+    onRevealDeveloperOptions: () -> Unit
+) {
+    val Context = LocalContext.current
+    var VersionTapCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(developerOptionsRevealed) {
+        if (developerOptionsRevealed) VersionTapCount = 0
+    }
+
+    Spacer(modifier = Modifier.height(28.dp))
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        AuxiliaryNumberWheel(
+            modifier = Modifier.size(112.dp),
+            textSize = 44.sp
+        )
+    }
+    Spacer(modifier = Modifier.height(16.dp))
+    Text(
+        text = "Auxiliary",
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.displaySmall,
+        color = TextColor
+    )
+    Spacer(modifier = Modifier.height(24.dp))
+    Text(
+        text = "ver. AUX_RC 0.1",
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .clickable {
+                if (!developerOptionsRevealed) {
+                    VersionTapCount = (VersionTapCount + 1).coerceAtMost(10)
+                    when {
+                        VersionTapCount == 5 -> Toast.makeText(
+                            Context,
+                            "5 more taps to show Developer options",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        VersionTapCount in 6..9 -> Toast.makeText(
+                            Context,
+                            "${10 - VersionTapCount} taps left",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        VersionTapCount == 10 -> {
+                            onRevealDeveloperOptions()
+                            Toast.makeText(
+                                Context,
+                                "Developer options enabled",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            }
+            .padding(vertical = 12.dp),
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun AuxiliaryNumberWheel(
+    modifier: Modifier = Modifier,
+    textSize: androidx.compose.ui.unit.TextUnit
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        MaterialWheel(
+            modifier = Modifier.fillMaxSize(),
+            Ticks = 0,
+            Rad = 8,
+            Color = Tertiary
+        )
+        Text(
+            text = "9",
+            fontSize = textSize,
+            color = BackgroundColor
+        )
+    }
+}

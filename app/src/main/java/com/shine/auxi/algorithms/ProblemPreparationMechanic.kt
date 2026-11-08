@@ -97,6 +97,13 @@ object ProblemGenerator {
             } else {
                 Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
             }
+            val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
+            val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
+            val SourceCoercedAnswer = MathEngine.Calculate(FloatX, FinalOP.Value, FloatY)
+            val SourceAnswerValues = listOfNotNull(
+                FinalAns.Value.toFloatOrNull(),
+                SourceCoercedAnswer
+            ).toSet()
             val TargetAOpIndex = when (Config.TargetAType) {
                 AssessmentType.ADDITION -> 0
                 AssessmentType.SUBTRACTION -> 1
@@ -107,13 +114,17 @@ object ProblemGenerator {
             val TargetAAnswers = AvailableAnswerLibraries.getOrNull(TargetAOpIndex)
                 ?.takeIf { it.isNotEmpty() }
                 ?: CurrentOpAnswers
+            val RandomTargetAChoices = TargetAAnswers
+                .distinctBy { it.Value }
+                .filterNot { TargetValue ->
+                    val NumericValue = TargetValue.Value.toFloatOrNull()
+                    NumericValue != null && NumericValue in SourceAnswerValues
+                }
             val FinalTargetA = when {
                 Config.OverrideTargetA != null -> Config.OverrideTargetA
-                Config.RandomizeTargetA -> TargetAAnswers.randomOrNull() ?: FinalAns
+                Config.RandomizeTargetA -> RandomTargetAChoices.randomOrNull() ?: continue
                 else -> FinalAns
             }
-            val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
-            val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
             val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
             if (!Config.AllowTrivial && IsTrivial) continue
             val IsDuplicate = History?.AlreadyUsed(FinalX.Value, FinalOP.Value, FinalY.Value) ?: false

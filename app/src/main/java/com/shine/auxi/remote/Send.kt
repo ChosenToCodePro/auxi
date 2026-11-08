@@ -70,4 +70,13 @@ object Send {
             )
             .decodeAs<GachaRefreshResponse>()
     }
+    suspend fun updateAccountNickname(nickname: String): AccountNicknameResponse {
+        return Connect.client
+            .postgrest
+            .rpc(
+                "set_account_nickname",
+                buildJsonObject { put("p_nickname", nickname) }
+            )
+            .decodeAs<AccountNicknameResponse>()
+    }
 }

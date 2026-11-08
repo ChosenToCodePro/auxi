@@ -13,17 +13,19 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.Anstate
@@ -57,13 +59,15 @@ import com.shine.auxi.ui.theme.Secondary
 import com.shine.auxi.ui.theme.TextColor
 import kotlin.math.abs
 
-data class TargetAssesmentPage(
-    override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+val LocalAssessmentReviewMode = staticCompositionLocalOf { false }
+data class TargetScreenE(
+    override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random(),
+    val targetAnswerOperation: AssessmentType = AssessmentType.ADDITION
 ) : PagesProfiles(
     rarity = ScreenRarity.COMMON,
     displayShape = displayShape,
     assessmentType = AssessmentType.RANDOM,
-    assessmentConfig = TargetAssesmentProblemConfig
+    assessmentConfig = targetScreenEVariantConfig(targetAnswerOperation)
 ) {
     @Composable
     override fun Content(
@@ -83,20 +87,10 @@ data class TargetAssesmentPage(
             BlockState = blockState,
             NumberItems = assessment.numberItems,
             AnswerLibraries = assessment.answerLibraries,
-            Config = TargetAssesmentProblemConfig
+            Config = requireNotNull(assessmentConfig)
         )
     }
 }
-val TargetAssesmentProblemConfig = ProbGenConf(
-    RandomizeX = true,
-    RandomizeY = true,
-    RandomizeOP = false,
-    RandomizeAns = false,
-    RandomizeTargetA = true,
-    TargetAType = AssessmentType.RANDOM,
-    OverrideTargetA = null,
-    AllowTrivial = false
-)
 @Composable
 fun ExpressionTargetBlock(
     Theme: AuxiTheme,
@@ -109,12 +103,20 @@ fun ExpressionTargetBlock(
     AnsPagerState: PagerState,
     TargetNumberItems: List<MathItemSource> = NumberList,
     TargetListState: LazyListState = rememberLazyListState(),
-    CurrentState: Anstate = Anstate.INVALID
+    CurrentState: Anstate = Anstate.INVALID,
+    AnimateAnswerChanges: Boolean = false,
+    AnswerChangeDirection: Int = 0,
+    BlockHeight: Dp = 200.dp,
+    EntitySize: Dp = 150.dp,
+    EntityHeight: Dp = 200.dp,
+    EntityItemHeight: Dp = 100.dp,
+    EntityTextSize: TextUnit = 45.sp,
+    EquationHeight: Dp = 200.dp,
+    EquationTextSize: TextUnit = 37.5.sp
 ) {
     Box(
         modifier = Modifier
-            .requiredSize(width = 350.dp, height = 220.dp)
-            .systemGestureExclusion(),
+            .requiredSize(width = 350.dp, height = BlockHeight),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -133,24 +135,24 @@ fun ExpressionTargetBlock(
                 InitialRollDelayMillis = 660L,
                 AnswerState = CurrentState,
                 ActiveTheme = Theme,
-                Width = 150.dp,
-                Height = 200.dp,
-                ItemHeight = 100.dp,
-                TextSize = 45.sp,
+                Width = EntitySize,
+                Height = EntityHeight,
+                ItemHeight = EntityItemHeight,
+                TextSize = EntityTextSize,
                 BackgroundSlot = { wheelState ->
                     Box(
-                        modifier = Modifier.size(150.dp),
+                        modifier = Modifier.size(EntitySize),
                         contentAlignment = Alignment.Center
                     ) {
                         Theme.DrawBackground(
                             state = wheelState.copy(Role = BlockRole.ANSWER),
-                            modifier = Modifier.size(150.dp)
+                            modifier = Modifier.size(EntitySize)
                         )
                         val (polygon, rotation) = remember(BlockState.OP.Value) {
                             operationWheelShape(BlockState.OP.Value)
                         }
                         MaterialWheel(
-                            modifier = Modifier.size(150.dp),
+                            modifier = Modifier.size(EntitySize),
                             Rad = 6,
                             Color = Secondary,
                             Polygon = polygon,
@@ -159,14 +161,18 @@ fun ExpressionTargetBlock(
                     }
                 },
                 ValueShift = { BlockState.Ans = it },
+                ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = AnsScrolling,
                 LoopingEnabled = true,
                 PlayInitialRoll = AnsScrolling && !BlockState.HasAnswerRollPlayed,
                 OnInitialRollStarted = { BlockState.HasAnswerRollPlayed = true },
-                TouchInput = false
+                TouchInput = false,
+                PagerGesturePassthrough = true,
+                AnimateTargetChanges = AnimateAnswerChanges,
+                TargetChangeDirection = AnswerChangeDirection
             )
             Box(
-                modifier = Modifier.height(200.dp),
+                modifier = Modifier.height(EquationHeight),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -174,7 +180,7 @@ fun ExpressionTargetBlock(
                     style = MaterialTheme.typography.headlineMedium.copy(
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
-                    fontSize = 37.5.sp,
+                    fontSize = EquationTextSize,
                     color = TextColor
                 )
             }
@@ -186,12 +192,14 @@ fun ExpressionTargetBlock(
                 ActiveTheme = Theme,
                 State = TargetListState,
                 ValueShift = { BlockState.TargetValue = it },
+                ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = true,
-                Width = 150.dp,
-                Height = 200.dp,
-                ItemHeight = 100.dp,
-                TextSize = 45.sp,
-                TouchInput = false
+                Width = EntitySize,
+                Height = EntityHeight,
+                ItemHeight = EntityItemHeight,
+                TextSize = EntityTextSize,
+                TouchInput = false,
+                PagerGesturePassthrough = true
             )
         }
     }
@@ -207,18 +215,25 @@ fun ExpressionSourceBlock(
     NumberItems: List<MathItemSource>,
     XListState: LazyListState,
     YListState: LazyListState,
-    OPListState: LazyListState
+    OPListState: LazyListState,
+    BlockHeight: Dp = 200.dp,
+    BackgroundHeight: Dp = 150.dp,
+    WheelHeight: Dp = 190.dp,
+    WheelItemHeight: Dp = 100.dp,
+    NumberTextSize: TextUnit = 45.sp,
+    OperationTextSize: TextUnit = 38.sp,
+    AnimateTargetChanges: Boolean = false,
+    TouchInput: Boolean = true
 ) {
     Box(
         modifier = Modifier
-            .requiredSize(width = 350.dp, height = 220.dp)
-            .systemGestureExclusion(),
+            .requiredSize(width = 350.dp, height = BlockHeight),
         contentAlignment = Alignment.Center
     ) {
         BlockBackground(
             State = CurrentState,
             Width = 360.dp,
-            Height = 150.dp
+            Height = BackgroundHeight
         )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
@@ -233,13 +248,16 @@ fun ExpressionSourceBlock(
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
                 ActiveTheme = Theme,
                 Width = 120.dp,
-                Height = 200.dp,
-                ItemHeight = 100.dp,
+                Height = WheelHeight,
+                ItemHeight = WheelItemHeight,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
+                ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasXInitialRollCompleted = true },
                 VertScrollEnabled = XScrolling,
-                TextSize = 45.sp
+                TextSize = NumberTextSize,
+                AnimateTargetChanges = AnimateTargetChanges,
+                TouchInput = TouchInput
             )
             EntityContainer(
                 Items = OperationList,
@@ -247,14 +265,16 @@ fun ExpressionSourceBlock(
                 Role = BlockRole.OPLOCKED,
                 CurrentValue = BlockState.OP.Value,
                 Width = 100.dp,
-                Height = 200.dp,
-                ItemHeight = 100.dp,
+                Height = WheelHeight,
+                ItemHeight = WheelItemHeight,
                 InitialRollDelayMillis = 0L,
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
+                ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = OPScrolling,
-                TextSize = 38.sp
+                TextSize = OperationTextSize,
+                TouchInput = TouchInput
             )
             EntityContainer(
                 Items = NumberItems,
@@ -264,13 +284,16 @@ fun ExpressionSourceBlock(
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
                 ActiveTheme = Theme,
                 Width = 120.dp,
-                Height = 200.dp,
-                ItemHeight = 100.dp,
+                Height = WheelHeight,
+                ItemHeight = WheelItemHeight,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
+                ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasYInitialRollCompleted = true },
                 VertScrollEnabled = YScrolling,
-                TextSize = 45.sp
+                TextSize = NumberTextSize,
+                AnimateTargetChanges = AnimateTargetChanges,
+                TouchInput = TouchInput
             )
         }
     }
@@ -288,7 +311,7 @@ fun ExpressionBlock(
     AnsScrolling: Boolean = true,
     NumberItems: List<MathItemSource> = NumberList,
     AnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
-    Config: ProbGenConf = TargetAssesmentProblemConfig,
+    Config: ProbGenConf = targetScreenEVariantConfig(AssessmentType.ADDITION),
     TargetAScrolling: Boolean = true
 ) {
     val EffectiveNumberItems = remember(NumberItems, Config.NumberRange) {
@@ -351,6 +374,7 @@ private fun ExpressionBlockContent(
     TargetAScrolling: Boolean
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val isReadOnlyReview = LocalAssessmentReviewMode.current
 
     val InitX = remember(BlockState, XScrolling, NumberItems, BlockState.HasXInitialRollCompleted) {
         val selected = NumberItems.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
@@ -520,7 +544,7 @@ private fun ExpressionBlockContent(
             DifficultyPill(AssessmentDifficulty(DifficultyLevel.EASY))
             Text(
                 text = "Target Number:",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.displaySmall,
                 color = TextColor,
                 textAlign = TextAlign.Center
             )
@@ -553,7 +577,8 @@ private fun ExpressionBlockContent(
                 NumberItems = NumberItems,
                 XListState = XListState,
                 YListState = YListState,
-                OPListState = OPListState
+                OPListState = OPListState,
+                TouchInput = !isReadOnlyReview
             )
         }
     }

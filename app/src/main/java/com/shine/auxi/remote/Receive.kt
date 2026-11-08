@@ -37,4 +37,8 @@ object Receive {
             .rpc("initialize_gacha_progress")
             .decodeAs<GachaProgress>()
     }
+    suspend fun accountNickname(): AccountNicknameResponse = Connect.client
+        .postgrest
+        .rpc("get_account_nickname")
+        .decodeAs<AccountNicknameResponse>()
 }

@@ -2,7 +2,6 @@ package com.shine.auxi.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Switch
@@ -18,7 +17,7 @@ fun AccessibilityPage(
         icon = Icons.Outlined.VolumeUp,
         title = "Sound",
         subtitle = "Play sounds provided by the active theme.",
-        shape = groupedSettingsShape(0, 4),
+        shape = groupedSettingsShape(0, 3),
         onClick = {
             settingsConfig.update {
                 it.copy(soundEnabled = !it.soundEnabled)
@@ -39,7 +38,7 @@ fun AccessibilityPage(
         icon = Icons.Outlined.Vibration,
         title = "Vibration",
         subtitle = "Use haptic feedback while interacting with number wheels.",
-        shape = groupedSettingsShape(1, 4),
+        shape = groupedSettingsShape(1, 3),
         onClick = {
             settingsConfig.update {
                 it.copy(vibrationEnabled = !it.vibrationEnabled)
@@ -57,31 +56,10 @@ fun AccessibilityPage(
         }
     )
     SettingsOptionCard(
-        icon = Icons.Outlined.TouchApp,
-        title = "Double tap to confirm",
-        subtitle = "Show the confirmation overlay when you double tap a screen.",
-        shape = groupedSettingsShape(2, 4),
-        onClick = {
-            settingsConfig.update {
-                it.copy(doubleTapToConfirmEnabled = !it.doubleTapToConfirmEnabled)
-            }
-        },
-        trailingContent = {
-            Switch(
-                checked = settings.doubleTapToConfirmEnabled,
-                onCheckedChange = { enabled ->
-                    settingsConfig.update {
-                        it.copy(doubleTapToConfirmEnabled = enabled)
-                    }
-                }
-            )
-        }
-    )
-    SettingsOptionCard(
         icon = Icons.Outlined.AccessibilityNew,
         title = "Reduce motion",
         subtitle = "Reduce animated movement and transitions throughout Auxiliary.",
-        shape = groupedSettingsShape(3, 4),
+        shape = groupedSettingsShape(2, 3),
         onClick = {
             settingsConfig.update {
                 it.copy(reduceMotion = !it.reduceMotion)

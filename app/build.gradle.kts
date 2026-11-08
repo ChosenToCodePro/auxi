@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.androidx.ui)
     implementation(platform(libs.bom))
     implementation(libs.ktor.client.android)
+    implementation(libs.material)
     implementation(libs.postgrest.kt)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

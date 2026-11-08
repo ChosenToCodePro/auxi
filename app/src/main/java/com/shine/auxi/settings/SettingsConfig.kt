@@ -16,16 +16,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-
 data class SettingsValues(
     val darkMode: DarkModeSetting = DarkModeSetting.SYSTEM,
     val materialYou: Boolean = true,
     val useSystemFont: Boolean = false,
+    val HorizontalPagerEnabled: Boolean = false,
+    val DisablePagerBackGesture: Boolean = false,
+    val HomeButtonRefreshEnabled: Boolean = true,
     val auxiTheme: String = "MaterialDesign",
     val reduceMotion: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
-    val doubleTapToConfirmEnabled: Boolean = true
+    val submissionInteractionMode: SubmissionInteractionMode = SubmissionInteractionMode.DOUBLE_TAP,
+    val demoModeEnabled: Boolean = false,
+    val onboardingEveryRestart: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false
 )
 val LocalReduceMotion = staticCompositionLocalOf { false }
 val LocalSoundEnabled = staticCompositionLocalOf { true }
@@ -35,13 +40,26 @@ enum class DarkModeSetting {
     LIGHT,
     DARK
 }
+enum class SubmissionInteractionMode {
+    DOUBLE_TAP,
+    SUBMIT_BUTTON,
+    BOTH
+}
 private val Context.settingsDataStore by preferencesDataStore("auxiliary_settings")
+private val Context.onboardingDataStore by preferencesDataStore("auxiliary_onboarding")
+private val DARK_MODE = stringPreferencesKey("dark_mode")
 private val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
 private val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
+private val HORIZONTAL_PAGER_ENABLED = booleanPreferencesKey("horizontal_pager_enabled")
+private val DISABLE_PAGER_BACK_GESTURE = booleanPreferencesKey("disable_pager_back_gesture")
+private val HOME_BUTTON_REFRESH_ENABLED = booleanPreferencesKey("home_button_refresh_enabled")
 private val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
 private val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
 private val DOUBLE_TAP_TO_CONFIRM_ENABLED = booleanPreferencesKey("double_tap_to_confirm_enabled")
-
+private val SUBMISSION_INTERACTION_MODE = stringPreferencesKey("submission_interaction_mode")
+private val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
+private val ONBOARDING_EVERY_RESTART = booleanPreferencesKey("onboarding_every_restart")
+private val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
 class SettingsConfig(
     context: Context,
     private val scope: CoroutineScope
@@ -49,46 +67,112 @@ class SettingsConfig(
     private val appContext = context.applicationContext
     private val _current = MutableStateFlow(SettingsValues())
     val current: StateFlow<SettingsValues> = _current.asStateFlow()
-
+    private val _isLoaded = MutableStateFlow(false)
+    val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+    @Volatile
+    private var darkModeWasUpdated = false
     @Volatile
     private var reduceMotionWasUpdated = false
     @Volatile
     private var useSystemFontWasUpdated = false
     @Volatile
+    private var horizontalPagerWasUpdated = false
+    @Volatile
+    private var disablePagerBackGestureWasUpdated = false
+    @Volatile
+    private var homeButtonRefreshWasUpdated = false
+    @Volatile
     private var soundWasUpdated = false
     @Volatile
     private var vibrationWasUpdated = false
     @Volatile
-    private var doubleTapToConfirmWasUpdated = false
-
+    private var submissionInteractionModeWasUpdated = false
+    @Volatile
+    private var demoModeWasUpdated = false
+    @Volatile
+    private var onboardingCompletionWasUpdated = false
     init {
         scope.launch {
             val savedSettings = runCatching {
                 appContext.settingsDataStore.data.first()
             }.getOrNull()
+            val savedOnboarding = runCatching {
+                appContext.onboardingDataStore.data.first()
+            }.getOrNull()
             if (savedSettings != null) {
                 val current = _current.value
                 _current.value = current.copy(
+                    darkMode = if (darkModeWasUpdated) current.darkMode else {
+                        runCatching {
+                            DarkModeSetting.valueOf(
+                                savedSettings[DARK_MODE] ?: DarkModeSetting.SYSTEM.name
+                            )
+                        }.getOrDefault(DarkModeSetting.SYSTEM)
+                    },
                     useSystemFont = if (useSystemFontWasUpdated) current.useSystemFont
                     else savedSettings[USE_SYSTEM_FONT] ?: false,
+                    HorizontalPagerEnabled = if (horizontalPagerWasUpdated) {
+                        current.HorizontalPagerEnabled
+                    } else savedSettings[HORIZONTAL_PAGER_ENABLED] ?: false,
+                    DisablePagerBackGesture = if (disablePagerBackGestureWasUpdated) {
+                        current.DisablePagerBackGesture
+                    } else savedSettings[DISABLE_PAGER_BACK_GESTURE] ?: false,
+                    HomeButtonRefreshEnabled = if (homeButtonRefreshWasUpdated) {
+                        current.HomeButtonRefreshEnabled
+                    } else savedSettings[HOME_BUTTON_REFRESH_ENABLED] ?: true,
                     reduceMotion = if (reduceMotionWasUpdated) current.reduceMotion
                     else savedSettings[REDUCE_MOTION] ?: false,
                     soundEnabled = if (soundWasUpdated) current.soundEnabled
                     else savedSettings[SOUND_ENABLED] ?: true,
                     vibrationEnabled = if (vibrationWasUpdated) current.vibrationEnabled
                     else savedSettings[VIBRATION_ENABLED] ?: true,
-                    doubleTapToConfirmEnabled = if (doubleTapToConfirmWasUpdated) {
-                        current.doubleTapToConfirmEnabled
-                    } else savedSettings[DOUBLE_TAP_TO_CONFIRM_ENABLED] ?: true
+                    submissionInteractionMode = if (submissionInteractionModeWasUpdated) {
+                        current.submissionInteractionMode
+                    } else {
+                        savedSettings[SUBMISSION_INTERACTION_MODE]?.let { SavedMode ->
+                            runCatching {
+                                SubmissionInteractionMode.valueOf(SavedMode)
+                            }.getOrNull()
+                        } ?: if (savedSettings[DOUBLE_TAP_TO_CONFIRM_ENABLED] ?: true) {
+                            SubmissionInteractionMode.DOUBLE_TAP
+                        } else {
+                            SubmissionInteractionMode.SUBMIT_BUTTON
+                        }
+                    },
+                    demoModeEnabled = if (demoModeWasUpdated) current.demoModeEnabled
+                    else savedSettings[DEMO_MODE_ENABLED] ?: false,
+                    onboardingEveryRestart = savedSettings[ONBOARDING_EVERY_RESTART] ?: false,
+                    // Keep first-run completion out of the backed-up settings file so a
+                    // reinstall or device restore always presents onboarding again.
+                    hasCompletedOnboarding = if (onboardingCompletionWasUpdated) {
+                        current.hasCompletedOnboarding
+                    } else {
+                        savedOnboarding?.get(HAS_COMPLETED_ONBOARDING) ?: false
+                    }
                 )
             }
+            _isLoaded.value = true
         }
     }
-
+    suspend fun awaitLoaded() {
+        isLoaded.first { it }
+    }
     fun update(transform: (SettingsValues) -> SettingsValues) {
         val updated = transform(_current.value)
+        if (updated.darkMode != _current.value.darkMode) {
+            darkModeWasUpdated = true
+        }
         if (updated.useSystemFont != _current.value.useSystemFont) {
             useSystemFontWasUpdated = true
+        }
+        if (updated.HorizontalPagerEnabled != _current.value.HorizontalPagerEnabled) {
+            horizontalPagerWasUpdated = true
+        }
+        if (updated.DisablePagerBackGesture != _current.value.DisablePagerBackGesture) {
+            disablePagerBackGestureWasUpdated = true
+        }
+        if (updated.HomeButtonRefreshEnabled != _current.value.HomeButtonRefreshEnabled) {
+            homeButtonRefreshWasUpdated = true
         }
         if (updated.reduceMotion != _current.value.reduceMotion) {
             reduceMotionWasUpdated = true
@@ -99,18 +183,39 @@ class SettingsConfig(
         if (updated.vibrationEnabled != _current.value.vibrationEnabled) {
             vibrationWasUpdated = true
         }
-        if (updated.doubleTapToConfirmEnabled != _current.value.doubleTapToConfirmEnabled) {
-            doubleTapToConfirmWasUpdated = true
+        if (updated.submissionInteractionMode != _current.value.submissionInteractionMode) {
+            submissionInteractionModeWasUpdated = true
+        }
+        if (updated.demoModeEnabled != _current.value.demoModeEnabled) {
+            demoModeWasUpdated = true
+        }
+        if (updated.hasCompletedOnboarding != _current.value.hasCompletedOnboarding) {
+            onboardingCompletionWasUpdated = true
         }
         _current.value = updated
         scope.launch {
             runCatching {
                 appContext.settingsDataStore.edit { preferences ->
+                    preferences[DARK_MODE] = updated.darkMode.name
                     preferences[USE_SYSTEM_FONT] = updated.useSystemFont
+                    preferences[HORIZONTAL_PAGER_ENABLED] = updated.HorizontalPagerEnabled
+                    preferences[DISABLE_PAGER_BACK_GESTURE] = updated.DisablePagerBackGesture
+                    preferences[HOME_BUTTON_REFRESH_ENABLED] = updated.HomeButtonRefreshEnabled
                     preferences[REDUCE_MOTION] = updated.reduceMotion
                     preferences[SOUND_ENABLED] = updated.soundEnabled
                     preferences[VIBRATION_ENABLED] = updated.vibrationEnabled
-                    preferences[DOUBLE_TAP_TO_CONFIRM_ENABLED] = updated.doubleTapToConfirmEnabled
+                    preferences[SUBMISSION_INTERACTION_MODE] =
+                        updated.submissionInteractionMode.name
+                    preferences[DEMO_MODE_ENABLED] = updated.demoModeEnabled
+                    preferences[ONBOARDING_EVERY_RESTART] = updated.onboardingEveryRestart
+                    preferences.remove(HAS_COMPLETED_ONBOARDING)
+                }
+            }
+            if (onboardingCompletionWasUpdated) {
+                runCatching {
+                    appContext.onboardingDataStore.edit { preferences ->
+                        preferences[HAS_COMPLETED_ONBOARDING] = updated.hasCompletedOnboarding
+                    }
                 }
             }
         }

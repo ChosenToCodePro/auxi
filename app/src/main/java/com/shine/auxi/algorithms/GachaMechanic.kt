@@ -12,6 +12,7 @@ import com.shine.auxi.remote.LocalGachaSlotResult
 import com.shine.auxi.remote.PendingAssessmentReward
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
+import com.shine.auxi.screens.TargetScreenMPreparation
 import com.shine.auxi.settings.ScoreStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -188,7 +189,10 @@ class GachaManager(
     ): DeckEntry {
         val type = profile.assessmentType
         val config = profile.assessmentConfig
-        val prepared = if (type != null && config != null) {
+        val prepared = when {
+            profile is TargetScreenMPreparation ->
+                profile.prepareTargetScreenMAssessment(assessmentId)
+            type != null && config != null ->
             AssessmentPreparer.Prepare(
                 id = assessmentId,
                 type = type,
@@ -196,8 +200,7 @@ class GachaManager(
                 pageCount = 3,
                 blocksPerPage = 3
             )
-        } else {
-            null
+            else -> null
         }
         return DeckEntry(
             id = entryId,

@@ -1,0 +1,780 @@
+package com.shine.auxi.screens
+
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.RoundedPolygon
+import com.shine.auxi.Anstate
+import com.shine.auxi.AdditionLibrary
+import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.DifficultyLevel
+import com.shine.auxi.GACHA_SHAPE_POOL
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.MultiplicationLibrary
+import com.shine.auxi.OperationList
+import com.shine.auxi.PagesProfiles
+import com.shine.auxi.ProbGenConf
+import com.shine.auxi.ScreenRarity
+import com.shine.auxi.buildAnswerLibraries
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.algorithms.ProblemSeed
+import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.skins.LavaBackground
+import com.shine.auxi.toPoints
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.screens.directionalWheelIndex
+import kotlin.math.abs
+val LocalOuterPagerIsHorizontal = staticCompositionLocalOf { false }
+interface TargetScreenMPreparation {
+    fun prepareTargetScreenMAssessment(id: Long): PreparedAssessment
+}
+
+interface TargetScreenMSubmission {
+    val isTargetScreenMComplete: Boolean
+    val pointsEarnedThisScreen: Float
+    fun canSubmitTargetScreenM(): Boolean
+    fun submitTargetScreenM(
+        session: AssessmentSession,
+        onEarnPoints: (String, Float) -> Unit
+    ): Boolean
+    fun canResetTargetScreenM(session: AssessmentSession): Boolean
+    fun resetTargetScreenM(session: AssessmentSession)
+}
+private val TargetScreenMTargetAnswerLibraries = listOf(
+    AdditionLibrary,
+    MultiplicationLibrary
+)
+private val TargetScreenMTargetAnswers = TargetScreenMTargetAnswerLibraries.flatten()
+    .distinctBy { it.Value }
+private val TargetScreenMSourceBlockHeight = 160.dp
+private val TargetScreenMSourceBlockOverlap = 28.dp
+private val TargetScreenMExpressionPagerHeight =
+    TargetScreenMSourceBlockHeight * 2f - TargetScreenMSourceBlockOverlap
+private val TargetScreenMAnswerLibraries by lazy {
+    OperationList.map { operation ->
+        val numberRange = when (operation.Value) {
+            "+", "*" -> 0..10
+            "-" -> -100..100
+            else -> 0..10
+        }.map { value -> MathItemSource(value.toString(), value.toString()) }
+        val operationAnswers = buildAnswerLibraries(numberRange, allowTrivial = true)[
+            MathEngine.CoerceHorizontalIndex(operation.Value)
+        ]
+        if (operation.Value == "/") {
+            listOf(MathItemSource("?", "?")) + operationAnswers
+        } else {
+            operationAnswers
+        }
+    }
+}
+private val TargetScreenMNumberItemsByOperation = mapOf(
+    "+" to (0..10).map { MathItemSource(it.toString(), it.toString()) },
+    "-" to (-100..100).map { MathItemSource(it.toString(), it.toString()) },
+    "*" to (0..10).map { MathItemSource(it.toString(), it.toString()) },
+    "/" to (0..10).map { MathItemSource(it.toString(), it.toString()) }
+)
+private val TargetScreenMConfig = ProbGenConf(
+    RandomizeX = true,
+    RandomizeY = true,
+    RandomizeOP = false,
+    RandomizeAns = false,
+    RandomizeTargetA = true,
+    TargetAType = AssessmentType.RANDOM,
+    AllowTrivial = false,
+    NumberRange = 1..100
+)
+
+private fun MathBlockState.coerceTargetScreenMAnswer() {
+    val position = MathEngine.CoercePosition(
+        XVal = X.Value,
+        OpVal = OP.Value,
+        YVal = Y.Value,
+        AnswerLibraries = TargetScreenMAnswerLibraries
+    )
+    val answer = TargetScreenMAnswerLibraries
+        .getOrNull(position.HorizontalIndex)
+        ?.getOrNull(position.VerticalIndex)
+        ?: return
+    Ans = answer
+}
+
+class TargetScreenM(
+    override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random(),
+    val ShowLavaLamp: Boolean = true
+) : PagesProfiles(
+    rarity = ScreenRarity.COMMON,
+    displayShape = displayShape,
+    assessmentType = AssessmentType.RANDOM,
+    assessmentConfig = TargetScreenMConfig,
+    difficulty = AssessmentDifficulty(DifficultyLevel.MEDIUM)
+), TargetScreenMPreparation, TargetScreenMSubmission {
+    override var pointsEarnedThisScreen by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+    var submittedPhase by mutableIntStateOf(0)
+        private set
+    var isLowerExpressionUnlocked by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    override var isTargetScreenMComplete by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private val recordedEquations = mutableStateListOf<String>()
+    private val answerScrollDirections = mutableStateMapOf<MathBlockState, Int>()
+    fun answerScrollDirection(block: MathBlockState): Int =
+        answerScrollDirections[block] ?: 0
+    fun updateAnswerScrollDirection(block: MathBlockState, direction: Int) {
+        answerScrollDirections[block] = direction
+    }
+    override fun prepareTargetScreenMAssessment(id: Long): PreparedAssessment {
+        val target = TargetScreenMTargetAnswerLibraries.random().random()
+        val blockSeeds = List(3) { blockIndex ->
+            val operation = if (blockIndex == 0) OperationList.first()
+            else OperationList.random()
+            val numberItems = TargetScreenMNumberItemsByOperation.getValue(operation.Value)
+            var chosenValues: Triple<MathItemSource, MathItemSource, MathItemSource>? = null
+            while (chosenValues == null) {
+                val x = numberItems.random()
+                val y = numberItems.random()
+                if (operation.Value == "/" && y.Value == "0") continue
+                if (MathEngine.IsTrivial(
+                        x.Value.toFloat(), operation.Value, y.Value.toFloat()
+                    )
+                ) continue
+                val result = MathEngine.Calculate(
+                    x.Value.toFloat(), operation.Value, y.Value.toFloat()
+                ) ?: continue
+                val answer = TargetScreenMAnswerLibraries[
+                    MathEngine.CoerceHorizontalIndex(operation.Value)
+                ].firstOrNull { it.Value.toFloatOrNull() == result } ?: continue
+                chosenValues = Triple(x, y, answer)
+            }
+            val (x, y, answer) = requireNotNull(chosenValues)
+            ProblemSeed(
+                XItem = x,
+                OPItem = operation,
+                YItem = y,
+                AnsItem = answer,
+                TargetAItem = target
+            )
+        }
+        return PreparedAssessment(
+            id = id,
+            type = AssessmentType.RANDOM,
+            problems = listOf(blockSeeds),
+            numberItems = TargetScreenMTargetAnswers,
+            answerLibraries = TargetScreenMAnswerLibraries
+        )
+    }
+
+    override fun canSubmitTargetScreenM(): Boolean = !isTargetScreenMComplete
+
+    override fun submitTargetScreenM(
+        session: AssessmentSession,
+        onEarnPoints: (String, Float) -> Unit
+    ): Boolean {
+        if (isTargetScreenMComplete) return false
+        val blocks = session.pageStates.firstOrNull().orEmpty()
+        when (submittedPhase) {
+            0 -> {
+                val initialBlock = blocks.getOrNull(0) ?: return false
+                initialBlock.coerceTargetScreenMAnswer()
+                val initialPoints = initialBlock.Evaluate(
+                    isAutomaticEnabled = true,
+                    compareTarget = true
+                ).toPoints()
+                onEarnPoints(
+                    "${session.id}:target-m:initial",
+                    initialPoints
+                )
+                pointsEarnedThisScreen += initialPoints
+                submittedPhase = 1
+                return true
+            }
+            1 -> {
+                val topBlock = blocks.getOrNull(1) ?: return false
+                topBlock.coerceTargetScreenMAnswer()
+                if (topBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
+                if (!recordEquationUponSubmission(topBlock)) return false
+                isLowerExpressionUnlocked = true
+                submittedPhase = 2
+                return true
+            }
+            else -> {
+                val topBlock = blocks.getOrNull(1) ?: return false
+                val lowerBlock = blocks.getOrNull(2) ?: return false
+                topBlock.coerceTargetScreenMAnswer()
+                lowerBlock.coerceTargetScreenMAnswer()
+                val topPoints = topBlock.Evaluate(true, compareTarget = true).toPoints()
+                if (topPoints <= 0f) return false
+                if (!lowerBlock.HasUserModified) {
+                    onEarnPoints(
+                        "${session.id}:target-m:alternate-top",
+                        topPoints
+                    )
+                    pointsEarnedThisScreen += topPoints
+                    isTargetScreenMComplete = true
+                    return true
+                }
+                if (lowerBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
+                if (isEquationRecorded(lowerBlock)) return false
+                recordEquationUponSubmission(lowerBlock)
+                val lowerPoints = lowerBlock.Evaluate(true, compareTarget = true).toPoints()
+                onEarnPoints(
+                    "${session.id}:target-m:alternate-top",
+                    topPoints
+                )
+                onEarnPoints(
+                    "${session.id}:target-m:alternate-lower",
+                    lowerPoints
+                )
+                pointsEarnedThisScreen += topPoints + lowerPoints
+                isTargetScreenMComplete = true
+                return true
+            }
+        }
+        return false
+    }
+
+    fun recordEquationUponSubmission(block: MathBlockState): Boolean {
+        val key = equationKey(block) ?: return false
+        if (key in recordedEquations) return false
+        recordedEquations.add(key)
+        return true
+    }
+
+    fun isEquationRecorded(block: MathBlockState): Boolean =
+        equationKey(block)?.let { it in recordedEquations } == true
+
+    private fun equationKey(block: MathBlockState): String? {
+        val op = block.OP.Value
+        var x = block.X.Value
+        var y = block.Y.Value
+        if ((op == "+" || op == "*" || op == "×") && x > y) {
+            val swap = x
+            x = y
+            y = swap
+        }
+        if (x.toFloatOrNull() == null || y.toFloatOrNull() == null) return null
+        return "$x$op$y"
+    }
+    override fun canResetTargetScreenM(session: AssessmentSession): Boolean =
+        submittedPhase == 0 &&
+            session.pageStates.flatten().any { it.HasUserModified }
+    override fun resetTargetScreenM(session: AssessmentSession) {
+        session.pageStates.flatten().forEach { it.ResetToInitialValues() }
+        recordedEquations.clear()
+        answerScrollDirections.clear()
+        submittedPhase = 0
+        pointsEarnedThisScreen = 0f
+        isLowerExpressionUnlocked = false
+        isTargetScreenMComplete = false
+    }
+    @Composable
+    override fun Content(
+        Prepared: PreparedAssessment?,
+        Session: AssessmentSession?,
+        onEarnPoints: (String, Float) -> Unit
+    ) {
+        val prepared = requireNotNull(Prepared)
+        val session = requireNotNull(Session)
+        TargetScreenMContent(
+            profile = this,
+            blocks = session.pageStates.firstOrNull().orEmpty(),
+            answerLibraries = prepared.answerLibraries,
+            showLavaLamp = ShowLavaLamp
+        )
+    }
+}
+
+@Composable
+private fun TargetScreenMContent(
+    profile: TargetScreenM,
+    blocks: List<MathBlockState>,
+    answerLibraries: List<List<MathItemSource>>,
+    showLavaLamp: Boolean
+) {
+    val outerPagerIsHorizontal = LocalOuterPagerIsHorizontal.current
+    val expressionPagerIsHorizontal = !outerPagerIsHorizontal
+    val reduceMotion = LocalReduceMotion.current
+    val expressionPager = rememberPagerState(pageCount = { 2 })
+    LaunchedEffect(profile.submittedPhase, reduceMotion) {
+        if (profile.submittedPhase > 0 && expressionPager.currentPage == 0) {
+            expressionPager.animateScrollToPage(
+                page = 1,
+                animationSpec = tween(
+                    durationMillis = motionDuration(450, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        } else if (profile.submittedPhase == 0 && expressionPager.currentPage != 0) {
+            expressionPager.animateScrollToPage(
+                page = 0,
+                animationSpec = tween(
+                    durationMillis = motionDuration(450, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        }
+    }
+    val activeAssessmentBlockIndex = profile.submittedPhase.coerceIn(0, 2)
+    val activeAssessmentBlock = blocks.getOrNull(activeAssessmentBlockIndex)
+    val activeBlockState = activeAssessmentBlock?.let { block ->
+        if (activeAssessmentBlockIndex == 2 &&
+            profile.isEquationRecorded(block) &&
+            !profile.isTargetScreenMComplete
+        ) {
+            Anstate.INVALID
+        } else {
+            block.Evaluate(true, compareTarget = true)
+        }
+    } ?: Anstate.INVALID
+    val navigationBarBottomInset = with(LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundColor)
+    ) {
+        if (showLavaLamp) {
+            LavaBackground(
+                modifier = Modifier.fillMaxSize(),
+                state = activeBlockState
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = navigationBarBottomInset + 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DifficultyPill(AssessmentDifficulty(DifficultyLevel.MEDIUM))
+                Text(
+                    text = "Target Number:",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = TextColor,
+                    textAlign = TextAlign.Center
+                )
+                activeAssessmentBlock?.let {
+                    Text(
+                        text = it.TargetValue.Display,
+                        style = MaterialTheme.typography.displayLarge,
+                        color = TextColor,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (expressionPager.currentPage == 1) {
+                    Text(
+                        text = "Find another way to match the number above",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            activeAssessmentBlock?.let {
+                TargetScreenMTargetBlock(
+                    profile = profile,
+                    block = it,
+                    answerLibraries = answerLibraries
+                )
+            }
+            if (expressionPagerIsHorizontal) {
+                HorizontalPager(
+                    state = expressionPager,
+                    userScrollEnabled = profile.submittedPhase > 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(TargetScreenMExpressionPagerHeight),
+                    verticalAlignment = Alignment.CenterVertically
+                ) { page ->
+                    TargetScreenMExpressionPage(
+                        page = page,
+                        profile = profile,
+                        blocks = blocks,
+                        answerLibraries = answerLibraries
+                    )
+                }
+                TargetScreenMPageIndicator(
+                    currentPage = expressionPager.currentPage,
+                    isVertical = false
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TargetScreenMPageIndicator(
+                        currentPage = expressionPager.currentPage,
+                        isVertical = true
+                    )
+                    if (blocks.isNotEmpty()) {
+                        VerticalPager(
+                            state = expressionPager,
+                            userScrollEnabled = profile.submittedPhase > 0,
+                            modifier = Modifier.weight(1f)
+                        ) { page ->
+                            TargetScreenMExpressionPage(
+                                page = page,
+                                profile = profile,
+                                blocks = blocks,
+                                answerLibraries = answerLibraries
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetScreenMTargetBlock(
+    profile: TargetScreenM,
+    block: MathBlockState,
+    answerLibraries: List<List<MathItemSource>>
+) {
+    val operationIndex = MathEngine.CoerceHorizontalIndex(block.OP.Value).coerceAtLeast(0)
+    val reduceMotion = LocalReduceMotion.current
+    val answerPager = rememberPagerState(
+        initialPage = operationIndex,
+        pageCount = { answerLibraries.size }
+    )
+    val answerStates = answerLibraries.map { library ->
+        val initialIndex = library.indexOfFirst { it.Value == block.Ans.Value }.coerceAtLeast(0)
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = wheelIndex(initialIndex, library.size)
+        )
+    }
+    val targetIndex = TargetScreenMTargetAnswers
+        .indexOfFirst { it.Value == block.TargetValue.Value }
+        .coerceAtLeast(0)
+    val targetState = rememberLazyListState(
+        initialFirstVisibleItemIndex = wheelIndex(targetIndex, TargetScreenMTargetAnswers.size)
+    )
+    val targetPosition = remember(
+        block.X.Value,
+        block.OP.Value,
+        block.Y.Value,
+        answerLibraries
+    ) {
+        MathEngine.CoercePosition(
+            XVal = block.X.Value,
+            OpVal = block.OP.Value,
+            YVal = block.Y.Value,
+            AnswerLibraries = answerLibraries
+        )
+    }
+    val targetOperationIndex = targetPosition.HorizontalIndex
+    val targetAnswer = remember(block.Ans, targetPosition) {
+        val operationIndex = targetPosition.HorizontalIndex
+        val answerIndex = targetPosition.VerticalIndex
+        if (operationIndex in answerLibraries.indices &&
+            answerIndex in answerLibraries[operationIndex].indices
+        ) {
+            answerLibraries[operationIndex][answerIndex]
+        } else block.Ans
+    }
+    val answerScrollDirection = profile.answerScrollDirection(block)
+    LaunchedEffect(operationIndex, answerLibraries, reduceMotion) {
+        if (operationIndex in answerLibraries.indices) {
+            val pagerIsAlreadySettledAtTarget =
+                !answerPager.isScrollInProgress &&
+                    answerPager.settledPage == operationIndex &&
+                    answerPager.currentPage == operationIndex &&
+                    abs(answerPager.currentPageOffsetFraction) < 0.001f
+            if (!pagerIsAlreadySettledAtTarget) {
+                answerPager.animateScrollToPage(
+                    page = operationIndex,
+                    animationSpec = tween(
+                        durationMillis = motionDuration(450, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
+                )
+            }
+        }
+    }
+    LaunchedEffect(
+        block.X.Value,
+        block.Y.Value,
+        block.OP.Value,
+        answerScrollDirection,
+        answerLibraries
+    ) {
+        val operationIndex = targetPosition.HorizontalIndex
+        val answerIndex = targetPosition.VerticalIndex
+        if (operationIndex !in answerLibraries.indices ||
+            answerIndex !in answerLibraries[operationIndex].indices
+        ) return@LaunchedEffect
+
+        val listState = answerStates[operationIndex]
+        val destination = directionalWheelIndex(
+            itemIndex = answerIndex,
+            currentIndex = listState.firstVisibleItemIndex,
+            itemCount = answerLibraries[operationIndex].size,
+            direction = answerScrollDirection
+        )
+        listState.animateScrollToItem(destination)
+        block.Ans = answerLibraries[operationIndex][answerIndex]
+    }
+    ExpressionTargetBlock(
+        Theme = MaterialDesign,
+        AnsScrolling = true,
+        BlockState = block,
+        AnswerLibraries = answerLibraries,
+        TargetAnswer = targetAnswer,
+        TargetOpIndex = targetOperationIndex,
+        AnsListStates = answerStates,
+        AnsPagerState = answerPager,
+        TargetNumberItems = TargetScreenMTargetAnswers,
+        TargetListState = targetState,
+        CurrentState = block.Evaluate(true, compareTarget = true),
+        BlockHeight = 150.dp,
+        EntitySize = 120.dp,
+        EntityHeight = 130.dp,
+        EntityItemHeight = 65.dp,
+        EntityTextSize = 36.sp,
+        EquationHeight = 130.dp,
+        EquationTextSize = 30.sp
+    )
+}
+
+@Composable
+private fun TargetScreenMExpressionPage(
+    page: Int,
+    profile: TargetScreenM,
+    blocks: List<MathBlockState>,
+    answerLibraries: List<List<MathItemSource>>
+) {
+    val firstBlockIndex = if (page == 0) 0 else 1
+    val blockCount = if (page == 0) 1 else 2
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (page == 1) {
+            Arrangement.spacedBy(-TargetScreenMSourceBlockOverlap, Alignment.Top)
+        } else {
+            Arrangement.Top
+        }
+    ) {
+        repeat(blockCount) { offset ->
+            val blockIndex = firstBlockIndex + offset
+            val block = blocks.getOrNull(blockIndex) ?: return@repeat
+            Box(
+                modifier = Modifier.requiredSize(350.dp, TargetScreenMSourceBlockHeight),
+                contentAlignment = Alignment.Center
+            ) {
+                TargetScreenMSourceExpression(
+                    profile = profile,
+                    block = block,
+                    isDuplicateInvalid = blockIndex == 2 &&
+                        profile.isEquationRecorded(block) &&
+                        !profile.isTargetScreenMComplete,
+                    answerLibraries = answerLibraries,
+                    blockHeight = TargetScreenMSourceBlockHeight,
+                    backgroundHeight = 120.dp,
+                    wheelHeight = 140.dp,
+                    wheelItemHeight = 70.dp,
+                    numberTextSize = 34.sp,
+                    operationTextSize = 30.sp
+                )
+                if (blockIndex == 2 && !profile.isLowerExpressionUnlocked) {
+                    TargetScreenMDisabledOverlay()
+                } else if (blockIndex == 1 && profile.submittedPhase >= 2) {
+                    TargetScreenMDisabledOverlay()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetScreenMDisabledOverlay() {
+    Box(
+        modifier = Modifier
+            .width(360.dp)
+            .height(120.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.Black.copy(alpha = 0.42f))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    )
+}
+
+@Composable
+private fun TargetScreenMSourceExpression(
+    profile: TargetScreenM,
+    block: MathBlockState,
+    isDuplicateInvalid: Boolean,
+    answerLibraries: List<List<MathItemSource>>,
+    blockHeight: androidx.compose.ui.unit.Dp,
+    backgroundHeight: androidx.compose.ui.unit.Dp,
+    wheelHeight: androidx.compose.ui.unit.Dp,
+    wheelItemHeight: androidx.compose.ui.unit.Dp,
+    numberTextSize: androidx.compose.ui.unit.TextUnit,
+    operationTextSize: androidx.compose.ui.unit.TextUnit
+) {
+    val numberItems = TargetScreenMNumberItemsByOperation[block.OP.Value]
+        ?: TargetScreenMNumberItemsByOperation.getValue("+")
+    val initialXIndex = if (!block.HasXInitialRollCompleted) {
+        numberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
+    } else {
+        numberItems.indexOfFirst { it.Value == block.X.Value }.coerceAtLeast(0)
+    }
+    val initialYIndex = if (!block.HasYInitialRollCompleted) {
+        numberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
+    } else {
+        numberItems.indexOfFirst { it.Value == block.Y.Value }.coerceAtLeast(0)
+    }
+    val initialOperationIndex = OperationList.indexOfFirst {
+        it.Value == block.OP.Value
+    }.coerceAtLeast(0)
+    val xState = rememberLazyListState(
+        initialFirstVisibleItemIndex = wheelIndex(initialXIndex, numberItems.size)
+    )
+    val yState = rememberLazyListState(
+        initialFirstVisibleItemIndex = wheelIndex(initialYIndex, numberItems.size)
+    )
+    val operationState = rememberLazyListState(
+        initialFirstVisibleItemIndex = wheelIndex(initialOperationIndex, OperationList.size)
+    )
+    val previousVariableWheelIndices = remember(xState, yState) {
+        intArrayOf(xState.firstVisibleItemIndex, yState.firstVisibleItemIndex)
+    }
+    LaunchedEffect(block.X.Value, block.Y.Value, block.OP.Value) {
+        val direction = updateVariableWheelDirection(
+            previousVariableWheelIndices,
+            xState.firstVisibleItemIndex,
+            yState.firstVisibleItemIndex
+        )
+        profile.updateAnswerScrollDirection(block, direction)
+    }
+    LaunchedEffect(block.OP.Value, numberItems) {
+        fun nearestAllowed(item: MathItemSource): MathItemSource =
+            numberItems.minByOrNull { candidate ->
+                kotlin.math.abs(
+                    (candidate.Value.toFloatOrNull() ?: 0f) -
+                        (item.Value.toFloatOrNull() ?: 0f)
+                )
+            } ?: numberItems.first()
+        if (block.X !in numberItems) block.X = nearestAllowed(block.X)
+        if (block.Y !in numberItems) block.Y = nearestAllowed(block.Y)
+    }
+    val validation = if (isDuplicateInvalid) Anstate.INVALID
+    else block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+    ExpressionSourceBlock(
+        Theme = MaterialDesign,
+        CurrentState = validation,
+        XScrolling = true,
+        YScrolling = true,
+        OPScrolling = true,
+        BlockState = block,
+        NumberItems = numberItems,
+        XListState = xState,
+        YListState = yState,
+        OPListState = operationState,
+        BlockHeight = blockHeight,
+        BackgroundHeight = backgroundHeight,
+        WheelHeight = wheelHeight,
+        WheelItemHeight = wheelItemHeight,
+        NumberTextSize = numberTextSize,
+        OperationTextSize = operationTextSize,
+        AnimateTargetChanges = true,
+        TouchInput = !LocalAssessmentReviewMode.current
+    )
+}
+@Composable
+private fun TargetScreenMPageIndicator(
+    currentPage: Int,
+    isVertical: Boolean
+) {
+    val labels = listOf("●", "●")
+    if (isVertical) {
+        Column(
+            modifier = Modifier.padding(end = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            labels.forEachIndexed { index, _ ->
+                Text(
+                    text = if (currentPage == index) "●" else "○",
+                    color = TextColor,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { index, _ ->
+                Text(
+                    text = if (currentPage == index) "●" else "○",
+                    color = TextColor,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+    }
+}

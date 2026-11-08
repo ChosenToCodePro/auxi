@@ -8,6 +8,10 @@ data class PendingAssessmentReward(
     val userId: String
 )
 @Serializable
+data class AccountNicknameResponse(
+    val nickname: String
+)
+@Serializable
 data class GachaProgress(
     @SerialName("user_id")
     val userId: String,
@@ -22,7 +26,8 @@ data class GachaProgress(
     @SerialName("epic_pity_counter")
     val epicPityCounter: Double = 0.0,
     @SerialName("gacha_version")
-    val gachaVersion: Int = 1
+    val gachaVersion: Int = 1,
+    val nickname: String = "Your Account"
 )
 @Serializable
 data class AssessmentRewardResponse(

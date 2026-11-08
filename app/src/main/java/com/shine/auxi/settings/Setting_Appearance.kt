@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,14 +20,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-
 @Composable
 fun AppearancePage(
     settingsConfig: SettingsConfig,
+    onOpenDarkMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by settingsConfig.current.collectAsState()
-    val darkModeLabel = when (settings.darkMode) {
+    val DarkModeLabel = when (settings.darkMode) {
         DarkModeSetting.SYSTEM -> "System"
         DarkModeSetting.DARK -> "Dark"
         DarkModeSetting.LIGHT -> "Light"
@@ -49,17 +52,8 @@ fun AppearancePage(
         AppearanceSettingRow(
             Icon = Icons.Default.DarkMode,
             Title = "Dark mode",
-            Subtitle = darkModeLabel,
-            OnClick = {
-                settingsConfig.update {
-                    val nextMode = when (it.darkMode) {
-                        DarkModeSetting.SYSTEM -> DarkModeSetting.DARK
-                        DarkModeSetting.DARK -> DarkModeSetting.LIGHT
-                        DarkModeSetting.LIGHT -> DarkModeSetting.SYSTEM
-                    }
-                    it.copy(darkMode = nextMode)
-                }
-            },
+            Subtitle = DarkModeLabel,
+            OnClick = onOpenDarkMode,
             shape = groupedSettingsShape(1, 4)
         ) {
             Text(
@@ -97,6 +91,51 @@ fun AppearancePage(
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+fun DarkModePage(settingsConfig: SettingsConfig) {
+    val Settings by settingsConfig.current.collectAsState()
+    val Modes = listOf(
+        DarkModeSetting.DARK,
+        DarkModeSetting.LIGHT,
+        DarkModeSetting.SYSTEM
+    )
+    val Labels = mapOf(
+        DarkModeSetting.DARK to ("Dark" to "Use a dark appearance"),
+        DarkModeSetting.LIGHT to ("Light" to "Use a light appearance"),
+        DarkModeSetting.SYSTEM to ("System" to "Follow your device setting")
+    )
+    val ModeIcons = mapOf(
+        DarkModeSetting.DARK to Icons.Default.DarkMode,
+        DarkModeSetting.LIGHT to Icons.Default.LightMode,
+        DarkModeSetting.SYSTEM to Icons.Default.SettingsBrightness
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Modes.forEachIndexed { Index, Mode ->
+            val (Title, Subtitle) = Labels.getValue(Mode)
+            AppearanceSettingRow(
+                Icon = ModeIcons.getValue(Mode),
+                Title = Title,
+                Subtitle = Subtitle,
+                OnClick = {
+                    settingsConfig.update { it.copy(darkMode = Mode) }
+                },
+                shape = groupedSettingsShape(Index, Modes.size)
+            ) {
+                RadioButton(
+                    selected = Settings.darkMode == Mode,
+                    onClick = {
+                        settingsConfig.update { it.copy(darkMode = Mode) }
+                    }
+                )
+            }
         }
     }
 }

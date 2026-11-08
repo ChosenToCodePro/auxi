@@ -21,13 +21,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,20 +44,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.shine.auxi.DevPlayGroundSettings
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
+import com.shine.auxi.ui.theme.TextColor
 
 data class MainSettingItem(
     val title: String,
@@ -60,7 +73,13 @@ data class MainSettingItem(
 object SettingsItems {
     const val HOME = "settings_home"
     const val APPEARANCE = "settings_appearance"
+    const val DARK_MODE = "settings_dark_mode"
+    const val INTERACTION = "settings_interaction"
+    const val SUBMISSION_MODE = "settings_submission_mode"
     const val ACCESSIBILITY = "settings_accessibility"
+    const val DEVELOPER = "settings_developer"
+    const val MISCELLANEOUS = "settings_miscellaneous"
+    const val ABOUT = "settings_about_auxiliary"
     val main = listOf(
         MainSettingItem(
             title = "Appearance",
@@ -69,10 +88,34 @@ object SettingsItems {
             route = APPEARANCE
         ),
         MainSettingItem(
+            title = "Interaction",
+            subtitle = "Choose how to move through screens",
+            icon = Icons.Outlined.TouchApp,
+            route = INTERACTION
+        ),
+        MainSettingItem(
             title = "Accessibility",
             subtitle = "Adjust Motion",
-            icon = Icons.Default.AccessibilityNew,
+            icon = Icons.Outlined.AccessibilityNew,
             route = ACCESSIBILITY
+        ),
+        MainSettingItem(
+            title = "Developer Settings",
+            subtitle = "Tools for testing screens",
+            icon = Icons.Default.Code,
+            route = DEVELOPER
+        ),
+        MainSettingItem(
+            title = "Miscellaneous",
+            subtitle = "Onboarding and other options",
+            icon = Icons.Outlined.Settings,
+            route = MISCELLANEOUS
+        ),
+        MainSettingItem(
+            title = "About Auxiliary",
+            subtitle = "About this app",
+            icon = Icons.Default.Settings,
+            route = ABOUT
         )
     )
 }
@@ -81,8 +124,14 @@ fun MainSettingsUI(
     settingsConfig: SettingsConfig,
     onClose: () -> Unit,
     onHomeChanged: (Boolean) -> Unit,
+    developerOptionsRevealed: Boolean,
+    onRevealDeveloperOptions: () -> Unit,
+    isDemoMode: Boolean,
+    onDemoModeChange: (Boolean) -> Unit,
+    onOpenOnboarding: () -> Unit,
     modifier: Modifier = Modifier
 ){
+    val settings by settingsConfig.current.collectAsState()
     val reduceMotion = LocalReduceMotion.current
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -177,17 +226,37 @@ fun MainSettingsUI(
                 title = "Auxiliary Settings",
                 onBack = onClose
             ) {
-                SettingsItems.main.forEachIndexed { index, item ->
-                    SettingsOptionCard(
-                        icon = item.icon,
-                        title = item.title,
-                        subtitle = item.subtitle,
-                        shape = groupedSettingsShape(index, SettingsItems.main.size),
-                        onClick = {
-                            navController.navigate(item.route)
-                        }
-                    )
+                val visibleItems = SettingsItems.main.filter { item ->
+                    item.route != SettingsItems.DEVELOPER || developerOptionsRevealed
                 }
+                visibleItems.forEachIndexed { index, item ->
+                    val openItem = { navController.navigate(item.route) }
+                    if (item.route == SettingsItems.ABOUT) {
+                        AboutAuxiliaryEntry(
+                            shape = groupedSettingsShape(index, visibleItems.size),
+                            onClick = openItem
+                        )
+                    } else {
+                        SettingsOptionCard(
+                            icon = item.icon,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            shape = groupedSettingsShape(index, visibleItems.size),
+                            onClick = openItem
+                        )
+                    }
+                }
+            }
+        }
+        composable(SettingsItems.ABOUT) {
+            SettingsPageLayout(
+                title = "About Auxiliary",
+                onBack = { navController.popBackStack() }
+            ) {
+                AboutAuxiliaryPage(
+                    developerOptionsRevealed = developerOptionsRevealed,
+                    onRevealDeveloperOptions = onRevealDeveloperOptions
+                )
             }
         }
         composable(SettingsItems.APPEARANCE) {
@@ -195,7 +264,18 @@ fun MainSettingsUI(
                 title = "Appearance",
                 onBack = { navController.popBackStack() }
             ) {
-                AppearancePage(settingsConfig = settingsConfig)
+                AppearancePage(
+                    settingsConfig = settingsConfig,
+                    onOpenDarkMode = { navController.navigate(SettingsItems.DARK_MODE) }
+                )
+            }
+        }
+        composable(SettingsItems.DARK_MODE) {
+            SettingsPageLayout(
+                title = "Dark Mode",
+                onBack = { navController.popBackStack() }
+            ) {
+                DarkModePage(settingsConfig)
             }
         }
         composable(SettingsItems.ACCESSIBILITY) {
@@ -205,6 +285,52 @@ fun MainSettingsUI(
             ) {
                 AccessibilityPage(
                     settingsConfig = settingsConfig
+                )
+            }
+        }
+        composable(SettingsItems.INTERACTION) {
+            SettingsPageLayout(
+                title = "Interaction",
+                onBack = { navController.popBackStack() }
+            ) {
+                InteractionPage(
+                    settingsConfig = settingsConfig,
+                    onOpenSubmissionMode = {
+                        navController.navigate(SettingsItems.SUBMISSION_MODE)
+                    }
+                )
+            }
+        }
+        composable(SettingsItems.SUBMISSION_MODE) {
+            SettingsPageLayout(
+                title = "Submit Action",
+                onBack = { navController.popBackStack() }
+            ) {
+                SubmissionModePage(settingsConfig = settingsConfig)
+            }
+        }
+        composable(SettingsItems.DEVELOPER) {
+            SettingsPageLayout(
+                title = "Developer Settings",
+                onBack = { navController.popBackStack() }
+            ) {
+                DevPlayGroundSettings(
+                    isDemoMode = isDemoMode,
+                    onDemoModeChange = onDemoModeChange,
+                    onboardingEveryRestart = settings.onboardingEveryRestart,
+                    onOnboardingEveryRestartChange = { Enabled ->
+                        settingsConfig.update { it.copy(onboardingEveryRestart = Enabled) }
+                    }
+                )
+            }
+        }
+        composable(SettingsItems.MISCELLANEOUS) {
+            SettingsPageLayout(
+                title = "Miscellaneous",
+                onBack = { navController.popBackStack() }
+            ) {
+                MiscellaneousSettingsPage(
+                    onOpenOnboarding = onOpenOnboarding
                 )
             }
         }
@@ -218,6 +344,7 @@ fun SettingsOptionCard(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     onClick: (() -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
@@ -252,18 +379,22 @@ fun SettingsOptionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(SecCont),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+            if (leadingContent != null) {
+                leadingContent()
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(SecCont),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -271,12 +402,13 @@ fun SettingsOptionCard(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextColor
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextColor
                 )
             }
             trailingContent()
@@ -314,6 +446,7 @@ fun SettingsPageLayout(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundColor)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
     ) {
         IconButton(

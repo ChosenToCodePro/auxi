@@ -56,7 +56,7 @@ abstract class OperationAssessmentProfile(
         val session = requireNotNull(Session) {
             "$assessmentType requires an assessment session."
         }
-        MathAssesment(
+        MathAssessment(
             Prepared = assessment,
             Session = session,
             Difficulty = requireNotNull(difficulty),

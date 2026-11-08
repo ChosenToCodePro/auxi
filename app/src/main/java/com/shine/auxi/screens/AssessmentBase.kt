@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentDifficulty
 import com.shine.auxi.BlockRole
 import com.shine.auxi.DifficultyLevel
@@ -61,6 +60,7 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.BlockBackground
 import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.CoroutineScope
@@ -68,19 +68,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
-
-fun Anstate.toPoints(): Float = when (this) {
-    Anstate.VALID -> 2.0f
-    Anstate.PERCH -> 1.0f
-    Anstate.TRIVIAL -> 0.5f
-    Anstate.MATHERR, Anstate.INVALID -> 0.0f
-}
 fun List<List<MathBlockState>>.calculateTotalPoints(): Float {
     return this.flatten().sumOf { blockState ->
         blockState.Evaluate(isAutomaticEnabled = true).toPoints().toDouble()
     }.toFloat()
 }
-class AssesmentState(
+class AssessmentState(
     val Pager: PagerState,
     val PageCount: Int,
     private val Scope: CoroutineScope,
@@ -126,7 +119,7 @@ fun rememberState(
     PageCount: Int,
     InitialPage: Int = 0,
     EventDelay: Long = 3000L
-): AssesmentState {
+): AssessmentState {
     val reduceMotion = LocalReduceMotion.current
     val Pager = rememberPagerState(
         initialPage = InitialPage.coerceIn(0, PageCount - 1),
@@ -134,7 +127,7 @@ fun rememberState(
     )
     val Scope = rememberCoroutineScope()
     val state = remember(Pager, PageCount, EventDelay, Scope) {
-        AssesmentState(
+        AssessmentState(
             Pager = Pager,
             PageCount = PageCount,
             Scope = Scope,
@@ -145,7 +138,7 @@ fun rememberState(
     return state
 }
 @Composable
-fun MathAssesment(
+fun MathAssessment(
     Prepared: PreparedAssessment,
     Session: AssessmentSession,
     Difficulty: AssessmentDifficulty = AssessmentDifficulty(DifficultyLevel.EASY),
@@ -497,13 +490,13 @@ private fun EquationPage(
     ) {
         Column(
             modifier = Modifier.padding(30.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             DifficultyPill(difficulty = Difficulty)
             Text(
                 text = "Balance the Equation",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 color = TextColor
             )
             Text(

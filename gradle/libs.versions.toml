@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.0"
+agp = "9.5.1"
 coreKtx = "1.10.1"
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -28,6 +28,7 @@ bom = "3.8.0"
 ktorClientAndroid = "3.6.0"
 datastorePreferences = "1.2.1"
 animationCore = "1.12.1"
+material = "1.14.0"
 
 [libraries]
 compose-ui-test = { group = "androidx.compose.ui", name = "ui-test-junit4", version = "1.12.1" }
@@ -64,6 +65,7 @@ bom = { group = "io.github.jan-tennert.supabase", name = "bom", version.ref = "b
 ktor-client-android = { group = "io.ktor", name = "ktor-client-android", version.ref = "ktorClientAndroid" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 androidx-compose-animation-core = { group = "androidx.compose.animation", name = "animation-core", version.ref = "animationCore" }
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

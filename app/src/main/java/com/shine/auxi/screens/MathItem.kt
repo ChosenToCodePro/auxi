@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -64,7 +65,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
-val LocalVerticalPageSettled = staticCompositionLocalOf { true }
+val LocalPageSettled = staticCompositionLocalOf { true }
 val LocalPageBackgroundTopInset = staticCompositionLocalOf { 0.dp }
 class MathBlockState(
     iX: MathItemSource = NumberList[0],
@@ -77,6 +78,11 @@ class MathBlockState(
     },
     iTargetA: MathItemSource = iAns
 ) {
+    private val OriginalX = iX
+    private val OriginalY = iY
+    private val OriginalOP = iOP
+    private val OriginalAns = iAns
+    private val OriginalTargetValue = iTargetA
     var X by mutableStateOf(iX)
     var Y by mutableStateOf(iY)
     var OP by mutableStateOf(iOP)
@@ -85,6 +91,23 @@ class MathBlockState(
     var HasAnswerRollPlayed = false
     var HasXInitialRollCompleted = false
     var HasYInitialRollCompleted = false
+    val HasUserModified: Boolean
+        get() = X.Value != OriginalX.Value ||
+                Y.Value != OriginalY.Value ||
+                OP.Value != OriginalOP.Value ||
+                TargetValue.Value != OriginalTargetValue.Value
+    var ResetVersion by mutableIntStateOf(0)
+        private set
+
+    fun ResetToInitialValues() {
+        X = OriginalX
+        Y = OriginalY
+        OP = OriginalOP
+        Ans = OriginalAns
+        TargetValue = OriginalTargetValue
+        ResetVersion++
+    }
+
     fun Evaluate(
         isAutomaticEnabled: Boolean,
         compareTarget: Boolean = false
@@ -202,8 +225,10 @@ fun EntityContainer(
     PagerState: PagerState = rememberPagerState { PagedItems.size },
     BackgroundSlot: (@Composable (VisualState) -> Unit)? = null,
     ValueShift: (MathItemSource) -> Unit,
+    ResetVersion: Int = 0,
     VertScrollEnabled: Boolean = true,
     TouchInput: Boolean = true,
+    PagerGesturePassthrough: Boolean = false,
     LoopingEnabled: Boolean = VertScrollEnabled,
     HorScrollEnabled: Boolean = false,
     PlayInitialRoll: Boolean = true,
@@ -211,7 +236,10 @@ fun EntityContainer(
     OnInitialRollCompleted: () -> Unit = {},
     InitialRollDelayMillis: Long = 0L,
     InitialRollPage: Int = 0,
-    TextSize : TextUnit = 30.sp
+    TextSize : TextUnit = 30.sp,
+    AnimateTargetChanges: Boolean = false,
+    TargetChangeDirection: Int = 0,
+    ContentOffsetY: Float = 0f
 ) {
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
@@ -236,14 +264,19 @@ fun EntityContainer(
                 State = TargetState,
                 BackgroundSlot = BackgroundSlot,
                 ValueShift = ValueShift,
+                ResetVersion = ResetVersion,
                 VertScrollEnabled = VertScrollEnabled,
                 TouchInput = TouchInput,
+                PagerGesturePassthrough = PagerGesturePassthrough,
                 LoopingEnabled = LoopingEnabled,
                 OnInitialRollStarted = OnInitialRollStarted,
                 OnInitialRollCompleted = OnInitialRollCompleted,
                 RollToInitialValue = PlayInitialRoll && PageIndex == InitialRollPage,
                 InitialRollDelayMillis = InitialRollDelayMillis,
-                TextSize = TextSize
+                TextSize = TextSize,
+                AnimateTargetChanges = AnimateTargetChanges,
+                TargetChangeDirection = TargetChangeDirection,
+                ContentOffsetY = ContentOffsetY
             )
         }
     } else {
@@ -260,14 +293,19 @@ fun EntityContainer(
             State = State,
             BackgroundSlot = BackgroundSlot,
             ValueShift = ValueShift,
+            ResetVersion = ResetVersion,
             VertScrollEnabled = VertScrollEnabled,
             TouchInput = TouchInput,
+            PagerGesturePassthrough = PagerGesturePassthrough,
             LoopingEnabled = LoopingEnabled,
             OnInitialRollStarted = OnInitialRollStarted,
             OnInitialRollCompleted = OnInitialRollCompleted,
             RollToInitialValue = PlayInitialRoll,
             InitialRollDelayMillis = InitialRollDelayMillis,
-            TextSize = TextSize
+            TextSize = TextSize,
+            AnimateTargetChanges = AnimateTargetChanges,
+            TargetChangeDirection = TargetChangeDirection,
+            ContentOffsetY = ContentOffsetY
         )
     }
 }
@@ -286,20 +324,26 @@ private fun SingleNumberColumn(
     State: LazyListState,
     BackgroundSlot: (@Composable (VisualState) -> Unit)?,
     ValueShift: (MathItemSource) -> Unit,
+    ResetVersion: Int,
     TouchInput: Boolean,
+    PagerGesturePassthrough: Boolean,
     LoopingEnabled: Boolean,
     RollToInitialValue: Boolean = true,
     OnInitialRollStarted: () -> Unit,
     OnInitialRollCompleted: () -> Unit,
     InitialRollDelayMillis: Long = 0L,
-    TextSize: TextUnit = 30.sp
+    TextSize: TextUnit = 30.sp,
+    AnimateTargetChanges: Boolean = false,
+    TargetChangeDirection: Int = 0,
+    ContentOffsetY: Float = 0f
 ) {
     val WheelValueFeedback = ActiveTheme.rememberWheelValueFeedback()
     val IsSoundEnabled = LocalSoundEnabled.current
     val IsVibrationEnabled = LocalVibrationEnabled.current
     val IsLooping = LoopingEnabled && Items.size > 1
-    val IsVerticalPageSettled = LocalVerticalPageSettled.current
+    val IsPageSettled = LocalPageSettled.current
     val VirtualItemCount = if (IsLooping) Items.size * WHEEL_CYCLES else Items.size
+    val VerticalWheelPadding = ((Height - ItemHeight) / 2).coerceAtLeast(0.dp)
     val ActiveIndex by remember(IsLooping, Items.size) {
         derivedStateOf {
             if (Items.isEmpty()) 0 else if (IsLooping) {
@@ -323,11 +367,13 @@ private fun SingleNumberColumn(
         TargetItem,
         IsRoleLocked,
         IsLooping,
-        IsVerticalPageSettled,
+        IsPageSettled,
         RollToInitialValue,
-        VertScrollEnabled
+        VertScrollEnabled,
+        AnimateTargetChanges,
+        TargetChangeDirection
     ) {
-        if (!IsVerticalPageSettled) return@LaunchedEffect
+        if (!IsPageSettled) return@LaunchedEffect
         val targetIndex = Items.indexOfFirst { it == TargetItem }
         if (targetIndex < 0 || Items.isEmpty()) return@LaunchedEffect
         if (RollToInitialValue && !IsRoleLocked && VertScrollEnabled) {
@@ -339,6 +385,36 @@ private fun SingleNumberColumn(
             IsRolling = false
             ValueShift(Items[targetIndex])
             OnInitialRollCompleted()
+        } else if (AnimateTargetChanges && (
+                if (IsLooping) {
+                    wheelItemIndex(State.firstVisibleItemIndex, Items.size)
+                } else {
+                    State.firstVisibleItemIndex
+                }
+            ) != targetIndex
+        ) {
+            val destination = if (IsLooping) {
+                if (TargetChangeDirection == 0) {
+                    nearestWheelIndex(
+                        targetIndex,
+                        State.firstVisibleItemIndex,
+                        Items.size
+                    )
+                } else {
+                    directionalWheelIndex(
+                        targetIndex,
+                        State.firstVisibleItemIndex,
+                        Items.size,
+                        TargetChangeDirection
+                    )
+                }
+            } else targetIndex
+            IsRolling = true
+            try {
+                State.animateScrollToItem(destination)
+            } finally {
+                IsRolling = false
+            }
         } else if (IsRoleLocked || !VertScrollEnabled) {
             val destination = if (IsLooping) {
                 nearestWheelIndex(
@@ -352,6 +428,26 @@ private fun SingleNumberColumn(
             }
         } else if (!IsLooping) {
             State.animateScrollToItem(targetIndex)
+        }
+    }
+    LaunchedEffect(ResetVersion, TargetItem, Items, IsLooping) {
+        if (ResetVersion == 0 || Items.isEmpty()) return@LaunchedEffect
+        val TargetIndex = Items.indexOfFirst { it == TargetItem }
+        if (TargetIndex < 0) return@LaunchedEffect
+        val Destination = if (IsLooping) {
+            nearestWheelIndex(
+                TargetIndex,
+                State.firstVisibleItemIndex,
+                Items.size
+            )
+        } else {
+            TargetIndex
+        }
+        IsRolling = true
+        try {
+            State.animateScrollToItem(Destination)
+        } finally {
+            IsRolling = false
         }
     }
     LaunchedEffect(State, IsLooping, ActiveIndex) {
@@ -403,6 +499,7 @@ private fun SingleNumberColumn(
                 .width(Width)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
+                    translationY = ContentOffsetY
                 }
                 .drawWithContent {
                     drawContent()
@@ -419,7 +516,10 @@ private fun SingleNumberColumn(
                     )
                 },
             flingBehavior = rememberSnapFlingBehavior(lazyListState = State),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = ItemHeight / 2)
+            contentPadding = PaddingValues(
+                horizontal = 10.dp,
+                vertical = VerticalWheelPadding
+            )
         ) {
             items(VirtualItemCount) { VirtualIndex ->
                 val Index = if (IsLooping) wheelItemIndex(VirtualIndex, Items.size) else VirtualIndex
@@ -438,7 +538,7 @@ private fun SingleNumberColumn(
                 }
             }
         }
-        if (!TouchInput) {
+        if (!TouchInput && !PagerGesturePassthrough) {
             Box(
                 modifier = Modifier
                     .matchParentSize()

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -31,6 +32,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -262,31 +265,44 @@ fun rememberAnimatedTime(
 fun LavaBackground(
     modifier: Modifier = Modifier,
     state: Anstate = Anstate.INVALID,
+    CustomColor: Color? = null,
     speedMultiplier: Float = 1f,
     waxAlpha: Float = 0.20f
 ) {
     val reduceMotion = LocalReduceMotion.current
     val backgroundTopInset = LocalPageBackgroundTopInset.current
-    val targetColors = remember(state) {
-        when (state) {
+    val IsDarkMode = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val TargetColors = remember(state, CustomColor, IsDarkMode) {
+        if (CustomColor != null) {
+            val ThemeColor = if (IsDarkMode) {
+                lerp(CustomColor, Color.White, 0.16f)
+            } else {
+                lerp(CustomColor, Color.Black, 0.12f)
+            }
+            listOf(
+                lerp(ThemeColor, Color.White, 0.22f),
+                ThemeColor,
+                lerp(ThemeColor, Color.Black, 0.18f)
+            )
+        } else when (state) {
             Anstate.VALID -> listOf(
-                Color(0xFF4CAF50),
+                Color(0xFF00FF55),
                 Color(0xFF81C784),
                 Color(0xFFA5D6A7)
             )
             Anstate.PERCH -> listOf(
                 Color(0xFFFFB74D),
-                Color(0xFFFFD54F),
+                Color(0xFFFFC200),
                 Color(0xFFFFE082)
             )
             Anstate.TRIVIAL -> listOf(
                 Color(0xFF64B5F6),
-                Color(0xFF4FC3F7),
+                Color(0xFF0055FF),
                 Color(0xFF81D4FA)
             )
             Anstate.MATHERR -> listOf(
                 Color(0xFFE57373),
-                Color(0xFFEF5350),
+                Color(0xFFFF0600),
                 Color(0xFFFF8A80)
             )
             Anstate.INVALID -> listOf(
@@ -296,15 +312,15 @@ fun LavaBackground(
             )
         }
     }
-    val stateColors = targetColors.mapIndexed { index, targetColor ->
+    val StateColors = TargetColors.mapIndexed { Index, TargetColor ->
         animateColorAsState(
-            targetValue = targetColor,
+            targetValue = TargetColor,
             animationSpec = tween(
                 durationMillis = motionDuration(1000, reduceMotion),
                 delayMillis = motionDuration(200, reduceMotion),
                 easing = SmoothColorEasing
             ),
-            label = "LavaColorTransition$index"
+            label = "LavaColorTransition$Index"
         ).value
     }
     val time = rememberAnimatedTime(
@@ -332,9 +348,9 @@ fun LavaBackground(
             density = density
         )
         if (lava != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            drawRect(lava.brushFor(blobs, stateColors, waxAlpha))
+            drawRect(lava.brushFor(blobs, StateColors, waxAlpha))
         } else {
-            drawSoftBlobs(blobs, stateColors, waxAlpha)
+            drawSoftBlobs(blobs, StateColors, waxAlpha)
         }
     }
 }
