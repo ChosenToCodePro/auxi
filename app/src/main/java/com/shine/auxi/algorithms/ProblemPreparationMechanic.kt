@@ -13,6 +13,7 @@ import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.buildAnswerLibraries
+import com.shine.auxi.buildAnswerLibrariesByOperation
 import com.shine.auxi.screens.MathBlockState
 
 data class ProblemSeed(
@@ -51,6 +52,7 @@ object ProblemGenerator {
     fun GenerateProblem(
         Config: ProbGenConf = ProbGenConf(),
         AvailableNumbers: List<MathItemSource> = NumberList,
+        AvailableNumbersByOperation: Map<String, List<MathItemSource>> = emptyMap(),
         AvailableOperations: List<MathItemSource> = OperationList,
         AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
         History: AssessmentHistory? = null,
@@ -61,19 +63,25 @@ object ProblemGenerator {
         require(AvailableOperations.isNotEmpty()) { "AvailableOperations must not be empty." }
 
         for (attempt in 0 until MaxAttempts) {
-            val FinalX = if (Config.RandomizeX) AvailableNumbers.random()
-            else (Config.OverrideX ?: AvailableNumbers[0])
             val FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
             else (Config.OverrideOP ?: AvailableOperations[0])
             val IsDivision = FinalOP.Value == "/" || FinalOP.Value == "÷"
+            val OperationNumbers = AvailableNumbersByOperation[FinalOP.Value]
+                ?.takeIf { it.isNotEmpty() }
+                ?: AvailableNumbers
+            if (OperationNumbers.isEmpty()) {
+                throw IllegalArgumentException("No input numbers are available for ${FinalOP.Value}.")
+            }
+            val FinalX = if (Config.RandomizeX) OperationNumbers.random()
+            else (Config.OverrideX ?: OperationNumbers[0])
             val YChoices = if (!Config.AllowTrivial && IsDivision) {
-                AvailableNumbers.filter { (it.Value.toFloatOrNull() ?: 0f) != 0f }
+                OperationNumbers.filter { (it.Value.toFloatOrNull() ?: 0f) != 0f }
             } else {
-                AvailableNumbers
+                OperationNumbers
             }
             if (
                 !Config.AllowTrivial && IsDivision && !Config.RandomizeY &&
-                ((Config.OverrideY ?: AvailableNumbers[0]).Value.toFloatOrNull() ?: 0f) == 0f
+                ((Config.OverrideY ?: OperationNumbers[0]).Value.toFloatOrNull() ?: 0f) == 0f
             ) {
                 throw IllegalArgumentException(
                     "Division with AllowTrivial=false cannot use a fixed zero divisor."
@@ -85,7 +93,7 @@ object ProblemGenerator {
                 )
             }
             val FinalY = if (Config.RandomizeY) YChoices.random()
-            else (Config.OverrideY ?: AvailableNumbers[0])
+            else (Config.OverrideY ?: OperationNumbers[0])
             val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
             val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
@@ -148,7 +156,8 @@ data class PreparedAssessment(
     val type: AssessmentType,
     val problems: List<List<ProblemSeed>>,
     val numberItems: List<MathItemSource> = NumberList,
-    val answerLibraries: List<List<MathItemSource>> = OperationLibraries
+    val answerLibraries: List<List<MathItemSource>> = OperationLibraries,
+    val numberItemsByOperation: Map<String, List<MathItemSource>> = emptyMap()
 )
 object AssessmentPreparer {
     fun Prepare(
@@ -159,18 +168,32 @@ object AssessmentPreparer {
         blocksPerPage: Int = 3
     ): PreparedAssessment {
         val history = AssessmentHistory()
-        val availableNumbers = config.NumberRange.map { value ->
-            MathItemSource(Display = value.toString(), Value = value.toString())
+        val numbersByOperation = config.NumberRangesByOperation.mapValues { (_, range) ->
+            range.map { value ->
+                MathItemSource(Display = value.toString(), Value = value.toString())
+            }
         }
-        val availableAnswerLibraries = buildAnswerLibraries(
-            numbers = availableNumbers,
-            allowTrivial = config.AllowTrivial
-        )
+        val availableNumbers = (
+            config.NumberRange.asSequence() +
+                config.NumberRangesByOperation.values.asSequence().flatMap { it.asSequence() }
+            ).distinct().sorted().map { value ->
+                MathItemSource(Display = value.toString(), Value = value.toString())
+            }.toList()
+        val availableAnswerLibraries = if (numbersByOperation.isEmpty()) {
+            buildAnswerLibraries(numbers = availableNumbers, allowTrivial = config.AllowTrivial)
+        } else {
+            buildAnswerLibrariesByOperation(
+                numbersByOperation = numbersByOperation,
+                fallbackNumbers = availableNumbers,
+                allowTrivial = config.AllowTrivial
+            )
+        }
         val problems = List(pageCount) {
             List(blocksPerPage) {
                 ProblemGenerator.GenerateProblem(
                     Config = config,
                     AvailableNumbers = availableNumbers,
+                    AvailableNumbersByOperation = numbersByOperation,
                     AvailableAnswerLibraries = availableAnswerLibraries,
                     History = history
                 )
@@ -181,7 +204,8 @@ object AssessmentPreparer {
             type = type,
             problems = problems,
             numberItems = availableNumbers,
-            answerLibraries = availableAnswerLibraries
+            answerLibraries = availableAnswerLibraries,
+            numberItemsByOperation = numbersByOperation
         )
     }
 }

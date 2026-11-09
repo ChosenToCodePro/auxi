@@ -21,7 +21,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun InteractionPage(
     settingsConfig: SettingsConfig,
-    onOpenSubmissionMode: () -> Unit
+    onOpenSubmissionMode: () -> Unit,
+    onOpenPagerLockSettings: () -> Unit
 ) {
     val Settings by settingsConfig.current.collectAsState()
     val SubmissionModeLabel = when (Settings.submissionInteractionMode) {
@@ -34,14 +35,21 @@ fun InteractionPage(
         icon = Icons.Outlined.TouchApp,
         title = "Submit action",
         subtitle = SubmissionModeLabel,
-        shape = groupedSettingsShape(index = 0, itemCount = 4),
+        shape = groupedSettingsShape(index = 0, itemCount = 6),
         onClick = onOpenSubmissionMode
     )
     SettingsOptionCard(
+        icon = Icons.Outlined.TouchApp,
+        title = "Long Press to Lock the pager",
+        subtitle = "Hold anywhere to temporarily lock page swipes.",
+        shape = groupedSettingsShape(index = 1, itemCount = 6),
+        onClick = onOpenPagerLockSettings
+    )
+    SettingsOptionCard(
         icon = Icons.Outlined.Swipe,
-        title = "Horizontal pager",
-        subtitle = "Swipe left and right to move between problem screens.",
-        shape = groupedSettingsShape(index = 1, itemCount = 4),
+        title = "Vertical pager",
+        subtitle = "Swipe up and down to move between problem screens.",
+        shape = groupedSettingsShape(index = 2, itemCount = 6),
         onClick = {
             settingsConfig.update {
                 it.copy(HorizontalPagerEnabled = !it.HorizontalPagerEnabled)
@@ -49,11 +57,30 @@ fun InteractionPage(
         },
         trailingContent = {
             Switch(
-                checked = Settings.HorizontalPagerEnabled,
+                checked = !Settings.HorizontalPagerEnabled,
                 onCheckedChange = { Enabled ->
                     settingsConfig.update {
-                        it.copy(HorizontalPagerEnabled = Enabled)
+                        it.copy(HorizontalPagerEnabled = !Enabled)
                     }
+                }
+            )
+        }
+    )
+    SettingsOptionCard(
+        icon = Icons.Outlined.Swipe,
+        title = "Pull down to refresh",
+        subtitle = "Swipe down to reload the deck in either pager orientation.",
+        shape = groupedSettingsShape(index = 3, itemCount = 6),
+        onClick = {
+            settingsConfig.update {
+                it.copy(pullToRefreshEnabled = !it.pullToRefreshEnabled)
+            }
+        },
+        trailingContent = {
+            Switch(
+                checked = Settings.pullToRefreshEnabled,
+                onCheckedChange = { Enabled ->
+                    settingsConfig.update { it.copy(pullToRefreshEnabled = Enabled) }
                 }
             )
         }
@@ -62,7 +89,7 @@ fun InteractionPage(
         icon = Icons.Outlined.TouchApp,
         title = "Reduce System Back gesture hitbox over pager",
         subtitle = "Reserve edge swipes for paging while the pager is visible. This only covers 20% of the center to prevent gestures. Developer Limitation.",
-        shape = groupedSettingsShape(index = 2, itemCount = 4),
+        shape = groupedSettingsShape(index = 4, itemCount = 6),
         onClick = {
             settingsConfig.update {
                 it.copy(DisablePagerBackGesture = !it.DisablePagerBackGesture)
@@ -83,7 +110,7 @@ fun InteractionPage(
         icon = Icons.Outlined.Home,
         title = "Refresh with Home button",
         subtitle = "Refresh the deck when you return to the first page with the Home button.",
-        shape = groupedSettingsShape(index = 3, itemCount = 4),
+        shape = groupedSettingsShape(index = 5, itemCount = 6),
         onClick = {
             settingsConfig.update {
                 it.copy(HomeButtonRefreshEnabled = !it.HomeButtonRefreshEnabled)
@@ -100,6 +127,50 @@ fun InteractionPage(
             )
         }
     )
+}
+
+@Composable
+fun PagerLockSettingsPage(settingsConfig: SettingsConfig) {
+    val Settings by settingsConfig.current.collectAsState()
+    AppearanceSettingRow(
+        Icon = Icons.Outlined.TouchApp,
+        Title = "Turn on Long Press to Lock Pager",
+        Subtitle = "Touch and hold the screen to lock page swipes.",
+        OnClick = {
+            settingsConfig.update {
+                it.copy(longPressPagerLockEnabled = !it.longPressPagerLockEnabled)
+            }
+        },
+        shape = groupedSettingsShape(0, 2)
+    ) {
+        Switch(
+            checked = Settings.longPressPagerLockEnabled,
+            onCheckedChange = { Enabled ->
+                settingsConfig.update { it.copy(longPressPagerLockEnabled = Enabled) }
+            }
+        )
+    }
+    AppearanceSettingRow(
+        Icon = Icons.Outlined.TouchApp,
+        Title = "Auto Unlock upon doing submit",
+        Subtitle = "Turning this off will need you to long press to unlock again.",
+        OnClick = if (Settings.longPressPagerLockEnabled) {
+            {
+                settingsConfig.update {
+                    it.copy(autoUnlockPagerOnSubmit = !it.autoUnlockPagerOnSubmit)
+                }
+            }
+        } else null,
+        shape = groupedSettingsShape(1, 2)
+    ) {
+        Switch(
+            checked = Settings.autoUnlockPagerOnSubmit,
+            enabled = Settings.longPressPagerLockEnabled,
+            onCheckedChange = { Enabled ->
+                settingsConfig.update { it.copy(autoUnlockPagerOnSubmit = Enabled) }
+            }
+        )
+    }
 }
 
 @Composable

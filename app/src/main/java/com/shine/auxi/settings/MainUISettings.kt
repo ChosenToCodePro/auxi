@@ -76,6 +76,7 @@ object SettingsItems {
     const val DARK_MODE = "settings_dark_mode"
     const val INTERACTION = "settings_interaction"
     const val SUBMISSION_MODE = "settings_submission_mode"
+    const val PAGER_LOCK = "settings_pager_lock"
     const val ACCESSIBILITY = "settings_accessibility"
     const val DEVELOPER = "settings_developer"
     const val MISCELLANEOUS = "settings_miscellaneous"
@@ -297,8 +298,19 @@ fun MainSettingsUI(
                     settingsConfig = settingsConfig,
                     onOpenSubmissionMode = {
                         navController.navigate(SettingsItems.SUBMISSION_MODE)
+                    },
+                    onOpenPagerLockSettings = {
+                        navController.navigate(SettingsItems.PAGER_LOCK)
                     }
                 )
+            }
+        }
+        composable(SettingsItems.PAGER_LOCK) {
+            SettingsPageLayout(
+                title = "Long Press to Lock the pager",
+                onBack = { navController.popBackStack() }
+            ) {
+                PagerLockSettingsPage(settingsConfig = settingsConfig)
             }
         }
         composable(SettingsItems.SUBMISSION_MODE) {

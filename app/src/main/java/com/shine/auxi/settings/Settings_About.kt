@@ -58,6 +58,11 @@ fun AboutAuxiliaryPage(
     onRevealDeveloperOptions: () -> Unit
 ) {
     val Context = LocalContext.current
+    val VersionName = remember(Context) {
+        runCatching {
+            Context.packageManager.getPackageInfo(Context.packageName, 0).versionName
+        }.getOrNull() ?: "Unknown"
+    }
     var VersionTapCount by remember { mutableIntStateOf(0) }
     LaunchedEffect(developerOptionsRevealed) {
         if (developerOptionsRevealed) VersionTapCount = 0
@@ -83,7 +88,7 @@ fun AboutAuxiliaryPage(
     )
     Spacer(modifier = Modifier.height(24.dp))
     Text(
-        text = "ver. AUX_RC 0.1",
+        text = "ver. $VersionName",
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))

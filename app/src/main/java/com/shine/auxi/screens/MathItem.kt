@@ -1,4 +1,5 @@
 package com.shine.auxi.screens
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -54,6 +55,9 @@ import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.R
 import com.shine.auxi.VisualState
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
+import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.algorithms.ProblemGenerator
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
@@ -67,6 +71,8 @@ import kotlin.time.Duration.Companion.milliseconds
 
 val LocalPageSettled = staticCompositionLocalOf { true }
 val LocalPageBackgroundTopInset = staticCompositionLocalOf { 0.dp }
+val LocalPagerWheelGestureActive = staticCompositionLocalOf<(Boolean) -> Unit>({ { } })
+val MathEntityTextSize = 44.sp
 class MathBlockState(
     iX: MathItemSource = NumberList[0],
     iY: MathItemSource = NumberList[0],
@@ -130,12 +136,14 @@ class MathBlockState(
         fun Generate(
             Config: ProbGenConf = ProbGenConf(),
             AvailableNumbers: List<MathItemSource> = NumberList,
+            AvailableNumbersByOperation: Map<String, List<MathItemSource>> = emptyMap(),
             AvailableAnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
             History: AssessmentHistory? = null
         ): MathBlockState {
             val seed = ProblemGenerator.GenerateProblem(
                 Config = Config,
                 AvailableNumbers = AvailableNumbers,
+                AvailableNumbersByOperation = AvailableNumbersByOperation,
                 AvailableAnswerLibraries = AvailableAnswerLibraries,
                 History = History
             )
@@ -149,14 +157,18 @@ class MathBlockState(
         }
     }
 }
-private const val WHEEL_CYCLES = 1001
+// A little over fifty repeats in each direction keeps wheel scrolling continuous
+// while avoiding oversized virtual lists on large input ranges.
+private const val WHEEL_CYCLES = 101
 private const val WHEEL_MIDDLE_CYCLE = WHEEL_CYCLES / 2
 internal fun wheelIndex(itemIndex: Int, itemCount: Int): Int =
-    WHEEL_MIDDLE_CYCLE * itemCount + itemIndex.coerceIn(0, itemCount - 1)
+    if (itemCount <= 0) 0
+    else WHEEL_MIDDLE_CYCLE * itemCount + itemIndex.coerceIn(0, itemCount - 1)
 private fun wheelItemIndex(virtualIndex: Int, itemCount: Int): Int =
-    ((virtualIndex % itemCount) + itemCount) % itemCount
+    if (itemCount <= 0) 0 else ((virtualIndex % itemCount) + itemCount) % itemCount
 internal fun nearestWheelIndex(itemIndex: Int, currentIndex: Int, itemCount: Int):
         Int {
+        if (itemCount <= 0) return 0
         val currentCycle = currentIndex / itemCount
         val candidates = (currentCycle - 1..currentCycle + 1).map{ cycle ->
             cycle * itemCount + itemIndex
@@ -188,7 +200,8 @@ internal fun directionalWheelIndex(
 internal fun updateVariableWheelDirection(
     previousWheelIndices: IntArray,
     currentXIndex: Int,
-    currentYIndex: Int
+    currentYIndex: Int,
+    operation: String = ""
 ): Int {
     val xDelta = currentXIndex - previousWheelIndices[0]
     val yDelta = currentYIndex - previousWheelIndices[1]
@@ -197,11 +210,15 @@ internal fun updateVariableWheelDirection(
 
     val xDirection = xDelta.compareTo(0)
     val yDirection = yDelta.compareTo(0)
+    // Increasing Y lowers X - Y, so its answer wheel must travel opposite the Y wheel.
+    val yAnswerDirection = if (operation == "-" || operation == "−") {
+        -yDirection
+    } else yDirection
     return when {
-        xDirection == 0 -> yDirection
+        xDirection == 0 -> yAnswerDirection
         yDirection == 0 -> xDirection
         abs(xDelta) >= abs(yDelta) -> xDirection
-        else -> yDirection
+        else -> yAnswerDirection
     }
 }
 @Composable
@@ -236,7 +253,7 @@ fun EntityContainer(
     OnInitialRollCompleted: () -> Unit = {},
     InitialRollDelayMillis: Long = 0L,
     InitialRollPage: Int = 0,
-    TextSize : TextUnit = 30.sp,
+    TextSize : TextUnit = MathEntityTextSize,
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
     ContentOffsetY: Float = 0f
@@ -332,11 +349,13 @@ private fun SingleNumberColumn(
     OnInitialRollStarted: () -> Unit,
     OnInitialRollCompleted: () -> Unit,
     InitialRollDelayMillis: Long = 0L,
-    TextSize: TextUnit = 30.sp,
+    TextSize: TextUnit = MathEntityTextSize,
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
     ContentOffsetY: Float = 0f
 ) {
+    val OnPagerWheelGestureActive = LocalPagerWheelGestureActive.current
+    val reduceMotion = LocalReduceMotion.current
     val WheelValueFeedback = ActiveTheme.rememberWheelValueFeedback()
     val IsSoundEnabled = LocalSoundEnabled.current
     val IsVibrationEnabled = LocalVibrationEnabled.current
@@ -361,6 +380,7 @@ private fun SingleNumberColumn(
     }
     var PreviousValue by remember { mutableStateOf<String?>(null) }
     var IsRolling by remember { mutableStateOf(false) }
+    var handledResetVersion by remember(State) { mutableIntStateOf(ResetVersion) }
     val IsRoleLocked = Role.name.contains("LOCK", ignoreCase = true)
     LaunchedEffect(
         Items,
@@ -371,18 +391,43 @@ private fun SingleNumberColumn(
         RollToInitialValue,
         VertScrollEnabled,
         AnimateTargetChanges,
-        TargetChangeDirection
+        TargetChangeDirection,
+        ResetVersion,
+        reduceMotion
     ) {
         if (!IsPageSettled) return@LaunchedEffect
         val targetIndex = Items.indexOfFirst { it == TargetItem }
         if (targetIndex < 0 || Items.isEmpty()) return@LaunchedEffect
+        val settledDestination = if (IsLooping) {
+            nearestWheelIndex(targetIndex, State.firstVisibleItemIndex, Items.size)
+        } else targetIndex
+        if (ResetVersion != handledResetVersion) {
+            handledResetVersion = ResetVersion
+            IsRolling = true
+            try {
+                if (reduceMotion) State.scrollToItem(settledDestination)
+                else State.animateScrollToItem(settledDestination)
+            } finally {
+                IsRolling = false
+            }
+            return@LaunchedEffect
+        }
         if (RollToInitialValue && !IsRoleLocked && VertScrollEnabled) {
-            if (InitialRollDelayMillis > 0L) delay(InitialRollDelayMillis.milliseconds)
+            if (InitialRollDelayMillis > 0L && !reduceMotion) {
+                delay(InitialRollDelayMillis.milliseconds)
+            }
             OnInitialRollStarted()
             IsRolling = true
-            val destination = if (IsLooping) wheelIndex(targetIndex, Items.size) else targetIndex
-            State.animateScrollToItem(destination)
-            IsRolling = false
+            val initialDestination = if (IsLooping) wheelIndex(targetIndex, Items.size) else targetIndex
+            var completed = false
+            try {
+                if (reduceMotion) State.scrollToItem(initialDestination)
+                else State.animateScrollToItem(initialDestination)
+                completed = true
+            } finally {
+                IsRolling = false
+            }
+            if (!completed) return@LaunchedEffect
             ValueShift(Items[targetIndex])
             OnInitialRollCompleted()
         } else if (AnimateTargetChanges && (
@@ -411,7 +456,8 @@ private fun SingleNumberColumn(
             } else targetIndex
             IsRolling = true
             try {
-                State.animateScrollToItem(destination)
+                if (reduceMotion) State.scrollToItem(destination)
+                else State.animateScrollToItem(destination)
             } finally {
                 IsRolling = false
             }
@@ -427,27 +473,8 @@ private fun SingleNumberColumn(
                 State.scrollToItem(destination)
             }
         } else if (!IsLooping) {
-            State.animateScrollToItem(targetIndex)
-        }
-    }
-    LaunchedEffect(ResetVersion, TargetItem, Items, IsLooping) {
-        if (ResetVersion == 0 || Items.isEmpty()) return@LaunchedEffect
-        val TargetIndex = Items.indexOfFirst { it == TargetItem }
-        if (TargetIndex < 0) return@LaunchedEffect
-        val Destination = if (IsLooping) {
-            nearestWheelIndex(
-                TargetIndex,
-                State.firstVisibleItemIndex,
-                Items.size
-            )
-        } else {
-            TargetIndex
-        }
-        IsRolling = true
-        try {
-            State.animateScrollToItem(Destination)
-        } finally {
-            IsRolling = false
+            if (reduceMotion) State.scrollToItem(targetIndex)
+            else State.animateScrollToItem(targetIndex)
         }
     }
     LaunchedEffect(State, IsLooping, ActiveIndex) {
@@ -472,7 +499,12 @@ private fun SingleNumberColumn(
         if (Items.isEmpty()) return@LaunchedEffect
         val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
         val CurrentValue = Items[SafeIndex].Display
-        if (!IsRolling && PreviousValue != null && PreviousValue != CurrentValue) {
+        val IsAutoCoercedAnswer = Role == BlockRole.ANSWER && !TouchInput
+        val IsAtCoercedTarget = !IsAutoCoercedAnswer ||
+                Items[SafeIndex].Value == TargetItem?.Value
+        if (!IsRolling && IsAtCoercedTarget &&
+            PreviousValue != null && PreviousValue != CurrentValue
+        ) {
             ValueShift(Items[SafeIndex])
             if (IsSoundEnabled) WheelValueFeedback.playSound()
             if (IsVibrationEnabled) WheelValueFeedback.vibrate()
@@ -480,7 +512,25 @@ private fun SingleNumberColumn(
         PreviousValue = CurrentValue
     }
     Box(
-        modifier = Modifier.wrapContentSize(),
+        modifier = Modifier
+            .wrapContentSize()
+            .then(
+                if (TouchInput && VertScrollEnabled) {
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            OnPagerWheelGestureActive(true)
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                OnPagerWheelGestureActive(false)
+                            }
+                        }
+                    }
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (BackgroundSlot != null) {
@@ -531,8 +581,10 @@ private fun SingleNumberColumn(
                 ) {
                     Text(
                         text = Items[Index].Display,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontSize = TextSize,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = TextSize,
+                            lineHeight = TextSize * 1.15f
+                        ),
                         color = Items[Index].TextColor ?: BackgroundColor
                     )
                 }

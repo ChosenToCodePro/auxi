@@ -1,8 +1,15 @@
 package com.shine.auxi
+import android.app.Activity
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -23,6 +30,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,8 +38,11 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,37 +55,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -82,21 +103,24 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
-import com.shine.auxi.screens.DifficultyPill
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.ExpressionTargetBlock
 import com.shine.auxi.screens.MathBlockState
+import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.directionalWheelIndex
 import com.shine.auxi.screens.updateVariableWheelDirection
 import com.shine.auxi.screens.wheelIndex
@@ -113,6 +137,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -300,6 +325,7 @@ fun OnboardingWelcome(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
+                .widthIn(350.dp)
                 .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -315,7 +341,6 @@ fun OnboardingWelcome(
                 progress = subtitleProgress
             )
         }
-
         val GetStartedInteraction = remember { MutableInteractionSource() }
         val SkipInteraction = remember { MutableInteractionSource() }
         val GetStartedPressed by GetStartedInteraction.collectIsPressedAsState()
@@ -359,7 +384,6 @@ fun OnboardingWelcome(
         ) {
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 360.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -401,53 +425,93 @@ fun OnboardingAccountSetup(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val View = LocalView.current
     val scope = rememberCoroutineScope()
+    DisposableEffect(View) {
+        val Window = View.context.findActivity()?.window
+        val OriginalSoftInputMode = Window?.attributes?.softInputMode
+        if (OriginalSoftInputMode != null) {
+            Window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+        onDispose {
+            if (Window != null && OriginalSoftInputMode != null) {
+                Window.setSoftInputMode(OriginalSoftInputMode)
+            }
+        }
+    }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
+    var isCreatingAccount by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    val signInInteraction = remember { MutableInteractionSource() }
-    val skipInteraction = remember { MutableInteractionSource() }
-    val signInPressed by signInInteraction.collectIsPressedAsState()
-    val skipPressed by skipInteraction.collectIsPressedAsState()
-    val skipOffset by animateDpAsState(
-        targetValue = if (signInPressed) 4.dp else 0.dp,
-        animationSpec = tween(
-            durationMillis = motionDuration(150, reduceMotion),
-            easing = if (reduceMotion) LinearEasing else OnboardingMotionEasing
-        ),
-        label = "OnboardingSkipNeighborPush"
-    )
-    val signInOffset by animateDpAsState(
-        targetValue = if (skipPressed) (-4).dp else 0.dp,
-        animationSpec = tween(
-            durationMillis = motionDuration(150, reduceMotion),
-            easing = if (reduceMotion) LinearEasing else OnboardingMotionEasing
-        ),
-        label = "OnboardingSignInNeighborPush"
-    )
-    val signInCorner by animateIntAsState(
-        targetValue = if (signInPressed) 26 else 50,
-        animationSpec = tween(
-            durationMillis = motionDuration(150, reduceMotion),
-            easing = if (reduceMotion) LinearEasing else OnboardingMotionEasing
-        ),
-        label = "OnboardingSignInCorner"
-    )
-    val skipCorner by animateIntAsState(
-        targetValue = if (skipPressed) 26 else 50,
-        animationSpec = tween(
-            durationMillis = motionDuration(150, reduceMotion),
-            easing = if (reduceMotion) LinearEasing else OnboardingMotionEasing
-        ),
-        label = "OnboardingSkipCorner"
-    )
+    var IsSignInPressed by remember { mutableStateOf(false) }
+    var IsSignUpPressed by remember { mutableStateOf(false) }
+    var IsLaterPressed by remember { mutableStateOf(false) }
+    val SignInShape = groupedSettingsShape(0, 3)
+    val SignUpShape = groupedSettingsShape(1, 3)
+    val LaterShape = groupedSettingsShape(2, 3)
+
+    suspend fun finishAccountSetup(nicknameToSync: String) {
+        val userId = AuthManager.UserId()
+            ?: error("The account session could not be started.")
+        val preferences = context.getSharedPreferences(
+            "auxiliary_profile",
+            Context.MODE_PRIVATE
+        )
+        val pendingKey = "pending_nickname_$userId"
+        val accountKey = "account_nickname_$userId"
+        val retryCountKey = "nickname_retry_count_$userId"
+        val retryAtKey = "nickname_retry_at_$userId"
+        if (nicknameToSync.isNotBlank()) {
+            preferences.edit {
+                putString(pendingKey, nicknameToSync)
+                remove(retryCountKey)
+                remove(retryAtKey)
+            }
+        }
+        var nicknameSynced = nicknameToSync.isBlank()
+        try {
+            val resolvedNickname = withContext(Dispatchers.IO) {
+                Receive.initializeGachaProgress()
+                if (nicknameToSync.isNotBlank()) {
+                    Send.updateAccountNickname(nicknameToSync).nickname
+                } else {
+                    Receive.accountNickname().nickname
+                }
+            }
+            preferences.edit {
+                putString(
+                    accountKey,
+                    resolvedNickname.takeIf { it.isNotBlank() } ?: "Your Account"
+                )
+                if (nicknameToSync.isNotBlank()) {
+                    remove(pendingKey)
+                    remove(retryCountKey)
+                    remove(retryAtKey)
+                }
+                remove("nickname")
+            }
+            nicknameSynced = true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Keep a pending nickname for the profile card's passive sync.
+        }
+        onAccountSignedIn()
+        status = if (nicknameSynced) {
+            "Signed in."
+        } else {
+            "Signed in. Your nickname will sync when online."
+        }
+        onComplete()
+    }
+
     val skipNickname = {
         val cleanNickname = nickname.trim().take(32)
         val preferences = context.getSharedPreferences(
             "auxiliary_profile",
-            android.content.Context.MODE_PRIVATE
+            Context.MODE_PRIVATE
         )
         preferences.edit {
             if (cleanNickname.isBlank() || cleanNickname == "Your Account") remove("nickname")
@@ -468,18 +532,24 @@ fun OnboardingAccountSetup(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
+                .navigationBarsPadding()
+                .padding(bottom = 210.dp)
                 .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Sign in",
+                text = if (isCreatingAccount) "Create account" else "Sign in",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Sign in to link your progress and nickname to your account.",
+                text = if (isCreatingAccount) {
+                    "Create an account to link your progress and nickname."
+                } else {
+                    "Sign in to link your progress and nickname to your account."
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -490,7 +560,10 @@ fun OnboardingAccountSetup(
                 onValueChange = { email = it },
                 label = { Text("Email") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -500,17 +573,20 @@ fun OnboardingAccountSetup(
                 label = { Text("Password") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = nickname,
-                onValueChange = { nickname = it.take(32) },
-                label = { Text("Nickname") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
+            AnimatedVisibility(visible = isCreatingAccount) {
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it.take(32) },
+                    label = { Text("Nickname") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (status.isNotBlank()) {
                 Text(
                     text = status,
@@ -524,78 +600,22 @@ fun OnboardingAccountSetup(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .widthIn(max = 360.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 28.dp)
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Button(
+            OnboardingAccountMorphButton(
                 onClick = {
                     scope.launch {
                         busy = true
                         status = "Signing in…"
                         try {
                             AuthManager.SignIn(email, password)
-                            val userId = AuthManager.UserId()
-                                ?: error("The account session could not be started.")
-                            val cleanNickname = nickname.trim().take(32)
-                            val preferences = context.getSharedPreferences(
-                                "auxiliary_profile",
-                                android.content.Context.MODE_PRIVATE
-                            )
-                            val pendingKey = "pending_nickname_$userId"
-                            val accountKey = "account_nickname_$userId"
-                            val retryCountKey = "nickname_retry_count_$userId"
-                            val retryAtKey = "nickname_retry_at_$userId"
-                            val nicknameToSync = cleanNickname.ifBlank {
-                                preferences.getString(pendingKey, null).orEmpty()
-                            }
-                            if (nicknameToSync.isNotBlank()) {
-                                preferences.edit {
-                                    putString(pendingKey, nicknameToSync)
-                                    remove(retryCountKey)
-                                    remove(retryAtKey)
-                                }
-                            }
-                            var nicknameSynced = nicknameToSync.isBlank()
-                            try {
-                                val resolvedNickname = withContext(Dispatchers.IO) {
-                                    Receive.initializeGachaProgress()
-                                    if (nicknameToSync.isNotBlank()) {
-                                        Send.updateAccountNickname(nicknameToSync).nickname
-                                    } else {
-                                        Receive.accountNickname().nickname
-                                    }
-                                }
-                                preferences.edit {
-                                    putString(
-                                        accountKey,
-                                        resolvedNickname.takeIf { it.isNotBlank() } ?: "Your Account"
-                                    )
-                                    if (nicknameToSync.isNotBlank()) {
-                                        remove(pendingKey)
-                                        remove(retryCountKey)
-                                        remove(retryAtKey)
-                                    }
-                                    remove("nickname")
-                                }
-                                nicknameSynced = true
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                // Leave the pending nickname for the profile card's passive sync.
-                            }
-                            onAccountSignedIn()
-                            status = if (nicknameSynced) {
-                                "Signed in."
-                            } else {
-                                "Signed in. Your nickname will sync when online."
-                            }
-                            onComplete()
+                            finishAccountSetup(nicknameToSync = "")
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
@@ -614,12 +634,15 @@ fun OnboardingAccountSetup(
                     }
                 },
                 enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .offset(y = signInOffset),
-                shape = RoundedCornerShape(percent = signInCorner),
-                interactionSource = signInInteraction
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                shape = SignInShape,
+                outlined = false,
+                reduceMotion = reduceMotion,
+                pressedNeighborOffsetY = when {
+                    IsSignUpPressed || IsLaterPressed -> (-3).dp
+                    else -> 0.dp
+                },
+                onPressedChange = { IsSignInPressed = it }
             ) {
                 if (busy) {
                     CircularProgressIndicator(
@@ -631,35 +654,172 @@ fun OnboardingAccountSetup(
                     Text("Sign in")
                 }
             }
-            OutlinedButton(
+            OnboardingAccountMorphButton(
+                onClick = {
+                    if (!isCreatingAccount) {
+                        isCreatingAccount = true
+                        status = ""
+                    } else {
+                        scope.launch {
+                            busy = true
+                            status = "Creating account…"
+                            try {
+                                AuthManager.SignUp(email, password)
+                                if (!AuthManager.IsSignedIn()) {
+                                    status = "Account created. Check your email to confirm it, then sign in."
+                                    isCreatingAccount = false
+                                    return@launch
+                                }
+                                finishAccountSetup(nickname.trim().take(32))
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                status = "We couldn't create the account. Check your details and try again."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                },
+                enabled = !busy && (
+                    !isCreatingAccount || (email.isNotBlank() && password.isNotBlank())
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                shape = SignUpShape,
+                outlined = true,
+                reduceMotion = reduceMotion,
+                pressedNeighborOffsetY = when {
+                    IsSignInPressed -> 3.dp
+                    IsLaterPressed -> (-3).dp
+                    else -> 0.dp
+                },
+                onPressedChange = { IsSignUpPressed = it }
+            ) {
+                Text(if (isCreatingAccount) "Create account" else "Sign up")
+            }
+            OnboardingAccountMorphButton(
                 onClick = skipNickname,
                 enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .offset(y = skipOffset),
-                shape = RoundedCornerShape(percent = skipCorner),
-                interactionSource = skipInteraction
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                shape = LaterShape,
+                outlined = true,
+                reduceMotion = reduceMotion,
+                pressedNeighborOffsetY = when {
+                    IsSignInPressed || IsSignUpPressed -> 3.dp
+                    else -> 0.dp
+                },
+                onPressedChange = { IsLaterPressed = it }
             ) {
-                Text("Skip, I know what I’m doing.")
+                Text("I’ll log in later.")
             }
         }
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun OnboardingAccountMorphButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier,
+    shape: androidx.compose.ui.graphics.Shape,
+    outlined: Boolean,
+    reduceMotion: Boolean,
+    pressedNeighborOffsetY: androidx.compose.ui.unit.Dp,
+    onPressedChange: (Boolean) -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
+    val Interaction = remember { MutableInteractionSource() }
+    val IsPressed by Interaction.collectIsPressedAsState()
+    val NeighborOffset by animateDpAsState(
+        targetValue = pressedNeighborOffsetY,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "OnboardingAccountButtonNeighborPush"
+    )
+    LaunchedEffect(IsPressed) { onPressedChange(IsPressed) }
+    val AnimatedModifier = modifier.graphicsLayer {
+        translationY = NeighborOffset.toPx()
+    }
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = AnimatedModifier,
+            shape = shape,
+            interactionSource = Interaction,
+            content = content
+        )
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = AnimatedModifier,
+            shape = shape,
+            interactionSource = Interaction,
+            content = content
+        )
+    }
+}
+
+private data class OnboardingColorStatus(
+    val state: Anstate,
+    val color: Color,
+    val title: String,
+    val description: String
+)
+
+private val OnboardingColorStatuses = listOf(
+    OnboardingColorStatus(
+        Anstate.INVALID,
+        Color(0xFFE86262),
+        "Invalid",
+        "When your answer does not match the target and is more than two units away, red shows that it is not quite right yet."
+    ),
+    OnboardingColorStatus(
+        Anstate.PERCH,
+        Color(0xFFFFC200),
+        "Perching",
+        "When your answer is within two units of the target, yellow shows that you are close."
+    ),
+    OnboardingColorStatus(
+        Anstate.TRIVIAL,
+        Color(0xFF0055FF),
+        "Trivial",
+        "The equation is right, but uses a simple case such as adding or subtracting 0, adding 1, multiplying by 0 or 1, or dividing by 1 or by itself. It still earns points, but fewer than a valid answer."
+    ),
+    OnboardingColorStatus(
+        Anstate.VALID,
+        Color(0xFF78CE78),
+        "Valid",
+        "When X and Y produce the target value without using a trivial case, green marks a valid answer. It earns more points than Trivial."
+    )
+)
+
 @Composable
 fun OnboardingTutorial(
     reduceMotion: Boolean,
     onFinishWithRefresh: suspend () -> Boolean,
+    onBackAtFirstPage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableIntStateOf(0) }
+    BackHandler {
+        if (page > 0) page-- else onBackAtFirstPage()
+    }
     val TutorialScope = rememberCoroutineScope()
     val OrbGuideProgress = remember { Animatable(0f) }
     val OrbGuideAlpha = remember { Animatable(0f) }
     val WheelOrbOffset = remember { Animatable(0f) }
     var OrbGuideJob by remember { mutableStateOf<Job?>(null) }
-    val WheelOrbOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+    val WheelOrbOffsetPx = with(LocalDensity.current) {
         8.dp.toPx()
     }
     var IntroWheelTapCount by remember { mutableIntStateOf(0) }
@@ -668,6 +828,18 @@ fun OnboardingTutorial(
         (1..10).map { Value -> MathItemSource(Value.toString(), Value.toString()) }
     }
     var IntroNumber by remember { mutableStateOf(IntroNumbers.first()) }
+    var HighlightedColorStatus by remember { mutableIntStateOf(0) }
+    LaunchedEffect(page) {
+        if (page == 4) {
+            HighlightedColorStatus = 0
+            while (true) {
+                delay(1_500.milliseconds)
+                HighlightedColorStatus = (HighlightedColorStatus + 1) % OnboardingColorStatuses.size
+            }
+        } else {
+            HighlightedColorStatus = 0
+        }
+    }
     val IntroWheelState = rememberLazyListState()
     fun OnIntroWheelTap() {
         IntroWheelTapCount++
@@ -679,7 +851,7 @@ fun OnboardingTutorial(
                 OrbGuideAlpha.snapTo(0f)
                 WheelOrbOffset.snapTo(0f)
                 suspend fun RiseOrbAndNudgeWheel() {
-                    val OrbFadeIn = launch {
+                    val OrbFadeIn = this@launch.launch {
                         OrbGuideAlpha.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(
@@ -688,7 +860,7 @@ fun OnboardingTutorial(
                             )
                         )
                     }
-                    val WheelNudge = launch {
+                    val WheelNudge = this@launch.launch {
                         WheelOrbOffset.animateTo(
                             targetValue = -WheelOrbOffsetPx,
                             animationSpec = tween(
@@ -777,6 +949,15 @@ fun OnboardingTutorial(
         }
     }
     val IsBalanced = BalanceLeft.Value == BalanceTarget.Value
+    val BalanceDifference = abs(
+        (BalanceLeft.Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) -
+            (BalanceTarget.Value.toFloatOrNull() ?: Float.NaN)
+    )
+    val BalanceState = when {
+        IsBalanced -> Anstate.VALID
+        BalanceDifference <= 2f -> Anstate.PERCH
+        else -> Anstate.INVALID
+    }
 
     val VariablePracticeConfig = remember {
         ProbGenConf(
@@ -786,7 +967,8 @@ fun OnboardingTutorial(
             RandomizeAns = false,
             RandomizeTargetA = true,
             TargetAType = AssessmentType.ADDITION,
-            AllowTrivial = false
+            AllowTrivial = false,
+            NumberRange = AdditionInputRange
         )
     }
     val VariablePracticeState = remember {
@@ -802,7 +984,11 @@ fun OnboardingTutorial(
             iOP = OperationList.first { it.Value == "+" },
             iAns = Sixteen,
             iTargetA = MathItemSource(Display = "64", Value = "64")
-        )
+        ).apply {
+            // The operands are fixed for this lesson, so show their calculated answer
+            // immediately instead of playing the generic initial answer-wheel roll.
+            HasAnswerRollPlayed = true
+        }
     }
     val FixedOperationConfig = remember {
         ProbGenConf(
@@ -853,7 +1039,7 @@ fun OnboardingTutorial(
         }
     }
 
-    val DoubleTapModifier = if (page == 4) {
+    val DoubleTapModifier = if (page == 5) {
         Modifier.pointerInput(page, showConfirmation) {
             detectTapGestures(
                 onDoubleTap = {
@@ -870,9 +1056,11 @@ fun OnboardingTutorial(
             .then(DoubleTapModifier)
     ) {
         val TutorialBackgroundState = when (page) {
-            1 -> if (IsBalanced) Anstate.VALID else Anstate.INVALID
+            0 -> Anstate.TRIVIAL
+            1 -> BalanceState
             2 -> VariablePracticeState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
             3 -> FixedOperationState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+            4 -> OnboardingColorStatuses[HighlightedColorStatus].state
             else -> Anstate.INVALID
         }
         LavaBackground(
@@ -903,7 +1091,7 @@ fun OnboardingTutorial(
             },
             label = "OnboardingTutorialPageTransition"
         ) { tutorialPage ->
-        if (tutorialPage == 4) {
+        if (tutorialPage == 5) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -946,6 +1134,10 @@ fun OnboardingTutorial(
                     3 -> OnboardingTutorialHeader(
                         title = "Swap Perspectives",
                         subtitle = "Change the operation instead. Maybe that's all you have to do."
+                    )
+                    4 -> OnboardingTutorialHeader(
+                        title = "Answer Colors",
+                        subtitle = "Each color tells you how your answer is doing."
                     )
                 }
                 Box(
@@ -1010,13 +1202,13 @@ fun OnboardingTutorial(
                                     LoopingEnabled = true,
                                     PlayInitialRoll = true,
                                     ContentOffsetY = WheelOrbOffset.value,
-                                    TextSize = 48.sp
+                                    TextSize = MathEntityTextSize
                                 )
                             }
                         }
                         1 -> Box(contentAlignment = Alignment.Center) {
                             BlockBackground(
-                                State = if (IsBalanced) Anstate.VALID else Anstate.INVALID,
+                                State = BalanceState,
                                 Width = 340.dp,
                                 Height = 176.dp
                             )
@@ -1038,7 +1230,7 @@ fun OnboardingTutorial(
                                     TouchInput = true,
                                     LoopingEnabled = true,
                                     PlayInitialRoll = false,
-                                    TextSize = 40.sp
+                                    TextSize = MathEntityTextSize
                                 )
                                 Text(
                                     text = "=",
@@ -1059,7 +1251,7 @@ fun OnboardingTutorial(
                                     TouchInput = false,
                                     LoopingEnabled = true,
                                     PlayInitialRoll = false,
-                                    TextSize = 40.sp
+                                    TextSize = MathEntityTextSize
                                 )
                             }
                         }
@@ -1093,6 +1285,21 @@ fun OnboardingTutorial(
                             YTouchInput = false,
                             OPTouchInput = true
                         )
+                        4 -> Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OnboardingColorStatuses.forEachIndexed { index, status ->
+                                OnboardingColorStatusRow(
+                                    status = status,
+                                    highlighted = HighlightedColorStatus == index,
+                                    reduceMotion = reduceMotion
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1116,7 +1323,7 @@ fun OnboardingTutorial(
                         else -> true
                     },
                     reduceMotion = reduceMotion,
-                    onClick = { page = (tutorialPage + 1).coerceAtMost(4) },
+                    onClick = { page = (tutorialPage + 1).coerceAtMost(5) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
@@ -1131,8 +1338,7 @@ fun OnboardingTutorial(
                 else OnboardingOrbEasing.transform(OrbGuideProgress.value)
                 val alpha = OrbGuideAlpha.value.coerceIn(0f, 1f)
                 if (alpha > 0f) {
-                    val wheelBounds = IntroWheelBounds
-                    if (wheelBounds == null) return@Canvas
+                    val wheelBounds = IntroWheelBounds ?: return@Canvas
                     val gap = 18.dp.toPx()
                     val orbRadius = 15.dp.toPx()
                     val centerX = if (wheelBounds.right + gap + orbRadius < size.width) {
@@ -1174,6 +1380,94 @@ fun OnboardingTutorial(
         }
     }
 }
+
+@Composable
+private fun OnboardingColorStatusRow(
+    status: OnboardingColorStatus,
+    highlighted: Boolean,
+    reduceMotion: Boolean
+) {
+    val containerBorderColor by animateColorAsState(
+        targetValue = if (highlighted) status.color.copy(alpha = 0.5f)
+            else Color.Gray.copy(alpha = 0.5f),
+        animationSpec = tween(
+            durationMillis = motionDuration(420, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "AnswerStatusContainerColor${status.title}"
+    )
+    val highlightProgress = remember { Animatable(0f) }
+    LaunchedEffect(highlighted, reduceMotion) {
+        if (!highlighted) {
+            highlightProgress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        highlightProgress.snapTo(0f)
+        highlightProgress.animateTo(
+            0.5f,
+            tween(motionDuration(360, reduceMotion), easing = motionEasing(reduceMotion))
+        )
+        delay(780.milliseconds)
+        highlightProgress.animateTo(
+            1f,
+            tween(motionDuration(360, reduceMotion), easing = motionEasing(reduceMotion))
+        )
+    }
+    val progress = highlightProgress.value
+    val thicknessProgress = if (progress <= 0.5f) progress * 2f else (1f - progress) * 2f
+    val borderAlpha = when {
+        progress < 0.15f -> (progress / 0.15f).coerceIn(0f, 1f)
+        progress > 0.85f -> ((1f - progress) / 0.15f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(2.dp, containerBorderColor, RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(64.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(status.color, CircleShape)
+            )
+            if (borderAlpha > 0f) {
+                Canvas(Modifier.size(64.dp)) {
+                    val strokeWidth = 1.5.dp.toPx() + 5.5.dp.toPx() * thicknessProgress
+                    drawCircle(
+                        color = Color.White.copy(alpha = borderAlpha),
+                        radius = 24.dp.toPx() + strokeWidth / 2f,
+                        center = center,
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = status.title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Normal
+                ),
+                color = TextColor,
+                textAlign = TextAlign.Start
+            )
+            Text(
+                text = status.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextColor,
+                textAlign = TextAlign.Start
+            )
+        }
+    }
+}
+
 @Composable
 private fun OnboardingExpressionBlock(
     BlockState: MathBlockState,
@@ -1356,12 +1650,14 @@ private fun OnboardingExpressionBlockContent(
         BlockState.OP.Value,
         VCEnabled,
         AnsScrolling,
-        AnswerLibraries
+        AnswerLibraries,
+        reduceMotion
     ) {
         val VariableDirection = updateVariableWheelDirection(
             PreviousVariableWheelIndices,
             XListState.firstVisibleItemIndex,
-            YListState.firstVisibleItemIndex
+            YListState.firstVisibleItemIndex,
+            BlockState.OP.Value
         )
         if (!VCEnabled) return@LaunchedEffect
         val OperationIndex = TargetPosition.HorizontalIndex
@@ -1378,8 +1674,9 @@ private fun OnboardingExpressionBlockContent(
                     VariableDirection
                 )
             } else AnswerIndex
-            ListState.animateScrollToItem(Destination)
             BlockState.Ans = AnswerLibraries[OperationIndex][AnswerIndex]
+            if (reduceMotion) ListState.scrollToItem(Destination)
+            else ListState.animateScrollToItem(Destination)
         }
     }
     val CurrentState = remember(
@@ -1401,7 +1698,6 @@ private fun OnboardingExpressionBlockContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            DifficultyPill(AssessmentDifficulty(DifficultyLevel.EASY))
             Text(
                 text = "Target Number:",
                 style = MaterialTheme.typography.displaySmall,
@@ -1463,13 +1759,13 @@ private fun OnboardingExpressionSourceBlock(
     OPListState: LazyListState
 ) {
     Box(
-        modifier = Modifier.requiredSize(width = 350.dp, height = 200.dp),
+        modifier = Modifier.requiredSize(width = 330.dp, height = 160.dp),
         contentAlignment = Alignment.Center
     ) {
-        BlockBackground(State = CurrentState, Width = 360.dp, Height = 150.dp)
+        BlockBackground(State = CurrentState, Width = 330.dp, Height = 120.dp)
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(1.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             EntityContainer(
@@ -1479,15 +1775,15 @@ private fun OnboardingExpressionSourceBlock(
                 InitialRollDelayMillis = 400L,
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
                 ActiveTheme = Theme,
-                Width = 120.dp,
-                Height = 190.dp,
-                ItemHeight = 100.dp,
+                Width = 115.dp,
+                Height = 140.dp,
+                ItemHeight = 70.dp,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
                 ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasXInitialRollCompleted = true },
                 VertScrollEnabled = XScrolling,
-                TextSize = 45.sp,
+                TextSize = MathEntityTextSize,
                 TouchInput = XTouchInput
             )
             EntityContainer(
@@ -1496,14 +1792,14 @@ private fun OnboardingExpressionSourceBlock(
                 Role = BlockRole.OPLOCKED,
                 CurrentValue = BlockState.OP.Value,
                 ActiveTheme = Theme,
-                Width = 100.dp,
-                Height = 190.dp,
-                ItemHeight = 100.dp,
+                Width = 90.dp,
+                Height = 140.dp,
+                ItemHeight = 70.dp,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
                 ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = OPScrolling,
-                TextSize = 38.sp,
+                TextSize = MathEntityTextSize,
                 TouchInput = OPTouchInput
             )
             EntityContainer(
@@ -1513,15 +1809,15 @@ private fun OnboardingExpressionSourceBlock(
                 InitialRollDelayMillis = 530L,
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
                 ActiveTheme = Theme,
-                Width = 120.dp,
-                Height = 190.dp,
-                ItemHeight = 100.dp,
+                Width = 115.dp,
+                Height = 140.dp,
+                ItemHeight = 70.dp,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
                 ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasYInitialRollCompleted = true },
                 VertScrollEnabled = YScrolling,
-                TextSize = 45.sp,
+                TextSize = MathEntityTextSize,
                 TouchInput = YTouchInput
             )
         }
@@ -1569,7 +1865,9 @@ private fun OnboardingMorphButton(
     enabled: Boolean,
     reduceMotion: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    outlined: Boolean = false
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -1589,20 +1887,446 @@ private fun OnboardingMorphButton(
         ),
         label = "OnboardingTutorialButtonPress"
     )
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .heightIn(min = 60.dp)
+    val buttonModifier = modifier
+            .heightIn(min = if (compact) 42.dp else 60.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
                 translationY = if (pressed) 1.dp.toPx() else 0f
-            },
-        shape = RoundedCornerShape(percent = corner),
-        interactionSource = interaction
+            }
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shape = RoundedCornerShape(percent = corner),
+            interactionSource = interaction,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        ) { Text(label) }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shape = RoundedCornerShape(percent = corner),
+            interactionSource = interaction,
+            contentPadding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                else ButtonDefaults.ContentPadding
+        ) { Text(label) }
+    }
+}
+
+/** First-run guide for the controls users meet on the home page. */
+@Composable
+fun PostOnboardingTutorial(
+    reduceMotion: Boolean,
+    horizontalPagerEnabled: Boolean = true,
+    directionOnly: Boolean = false,
+    onFinish: () -> Unit,
+    onNudgePager: (pageOffsetFraction: Float, durationMillis: Int) -> Unit = { _, _ -> }
+) {
+    var step by remember(directionOnly) { mutableIntStateOf(if (directionOnly) 5 else 0) }
+    var isTransitioning by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val bubbleReveal = remember { Animatable(0f) }
+    val overlayReveal = remember { Animatable(1f) }
+    val focus = listOf(
+        Offset(0.09f, 0.105f), Offset(0.91f, 0.105f),
+        Offset(0.50f, 0.135f), Offset(0.09f, 0.925f), Offset(0.88f, 0.925f)
+    )
+    val messages = listOf(
+        "This is where all your scores go. Scores can decrease when you refresh because loading screens costs one point. Spending points can also bring up... interesting content besides math.",
+        "Your account, stats, and general settings live here. You can change how the app behaves in Settings.",
+        "This shows the difficulty of the current screen.",
+        "This is your Home button. It returns to the top page and refreshes your decks. You can change its behavior in Settings.",
+        "This is Reset. Tap it to restore the wheel if you changed its values. Once submitted, the screen can no longer be reset."
+    )
+    val spotlightProgress = remember { Animatable(1f) }
+    LaunchedEffect(step, reduceMotion) {
+        if (step < 5) {
+            bubbleReveal.snapTo(0f)
+            bubbleReveal.animateTo(
+                1f,
+                tween(motionDuration(300, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+        }
+        isTransitioning = false
+    }
+    LaunchedEffect(step, reduceMotion) {
+        if (step < 5) {
+            spotlightProgress.snapTo(0f)
+            spotlightProgress.animateTo(
+                1f,
+                tween(motionDuration(560, reduceMotion), easing = if (reduceMotion) LinearEasing else OnboardingOrbEasing)
+            )
+        }
+    }
+    val orbCycle = remember { Animatable(0f) }
+    var finishButtonBottomPx by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(step, reduceMotion, isTransitioning) {
+        if (step == 5 && !isTransitioning) {
+            if (reduceMotion) {
+                orbCycle.snapTo(0f)
+                return@LaunchedEffect
+            }
+            while (true) {
+                orbCycle.snapTo(0f)
+                onNudgePager(0.035f, 2600)
+                orbCycle.animateTo(0.62f, tween(2600, easing = LinearEasing))
+                onNudgePager(0f, 1100)
+                orbCycle.animateTo(0.90f, tween(1100, easing = LinearEasing))
+                orbCycle.animateTo(1f, tween(380, easing = LinearEasing))
+                delay(280.milliseconds)
+            }
+        } else orbCycle.snapTo(0f)
+    }
+    fun finishWithOutro() {
+        if (isTransitioning) return
+        isTransitioning = true
+        scope.launch {
+            if (step < 5) {
+                bubbleReveal.animateTo(
+                    0f,
+                    tween(motionDuration(220, reduceMotion), easing = motionEasing(reduceMotion))
+                )
+            }
+            overlayReveal.animateTo(
+                0f,
+                tween(motionDuration(220, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            onFinish()
+        }
+    }
+    fun advanceStep() {
+        if (isTransitioning) return
+        isTransitioning = true
+        scope.launch {
+            bubbleReveal.animateTo(
+                0f,
+                tween(motionDuration(220, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            step = (step + 1).coerceAtMost(5)
+        }
+    }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(step, isTransitioning, horizontalPagerEnabled) {
+                if (step != 5 || isTransitioning) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    var previousY = down.position.y
+                    var previousX = down.position.x
+                    var totalVerticalMovement = 0f
+                    var totalHorizontalMovement = 0f
+                    var swipeDismissed = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: break
+                        totalVerticalMovement += change.position.y - previousY
+                        totalHorizontalMovement += change.position.x - previousX
+                        previousY = change.position.y
+                        previousX = change.position.x
+                        val dismissSwipeDetected = if (horizontalPagerEnabled) {
+                            kotlin.math.abs(totalHorizontalMovement) > viewConfiguration.touchSlop
+                        } else totalVerticalMovement < -viewConfiguration.touchSlop
+                        if (!swipeDismissed && dismissSwipeDetected) {
+                            swipeDismissed = true
+                            event.changes.forEach { it.consume() }
+                            finishWithOutro()
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .drawWithContent {
+                val width = size.width * overlayReveal.value
+                val height = size.height * overlayReveal.value
+                clipRect(
+                    left = (size.width - width) / 2f,
+                    top = (size.height - height) / 2f,
+                    right = (size.width + width) / 2f,
+                    bottom = (size.height + height) / 2f
+                ) { this@drawWithContent.drawContent() }
+            }
     ) {
-        Text(label)
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
+        val center = if (step < 5) Offset(focus[step].x * widthPx, focus[step].y * heightPx)
+            else Offset(widthPx / 2f, heightPx / 2f)
+        Canvas(
+            Modifier.fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .pointerInput(step) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+        ) {
+            drawRect(Color.Black.copy(alpha = if (step == 5) 0.66f else 0.72f))
+            if (step < 5) {
+                val largeRadius = max(size.width, size.height) * 1.5f
+                val radius = largeRadius * (1f - spotlightProgress.value) + 72.dp.toPx() * spotlightProgress.value
+                drawCircle(Color.Transparent, radius = radius, center = center, blendMode = BlendMode.Clear)
+            }
+        }
+        if (step < 5) {
+            val bubbleAtCenter = step >= 3 || center.y < heightPx * .25f
+            Column(
+                Modifier.align(if (bubbleAtCenter) Alignment.Center else Alignment.TopCenter)
+                    .padding(horizontal = 22.dp)
+                    .then(if (bubbleAtCenter) Modifier else Modifier.padding(top = 145.dp))
+                    .widthIn(max = 420.dp)
+                    .drawWithContent {
+                        val width = size.width * bubbleReveal.value
+                        val height = size.height * bubbleReveal.value
+                        clipRect(
+                            left = (size.width - width) / 2f,
+                            top = (size.height - height) / 2f,
+                            right = (size.width + width) / 2f,
+                            bottom = (size.height + height) / 2f
+                        ) { this@drawWithContent.drawContent() }
+                    }
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(messages[step], style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = TextColor)
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OnboardingMorphButton(
+                        "Skip", !isTransitioning, reduceMotion, ::finishWithOutro,
+                        compact = true, outlined = true
+                    )
+                    OnboardingMorphButton(
+                        "Next", !isTransitioning, reduceMotion, ::advanceStep,
+                        compact = true
+                    )
+                }
+            }
+        } else {
+            Column(
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    if (horizontalPagerEnabled) "Swipe Left or Right" else "Swipe Up",
+                    style = MaterialTheme.typography.displaySmall,
+                    textAlign = TextAlign.Center,
+                    color = Color.White
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (horizontalPagerEnabled) {
+                        "Swipe anywhere except over an active number wheel to move between pages. You can change this behavior in Settings."
+                    } else {
+                        "Anywhere except over an active number wheel to move to the next page. You can change this behavior in Settings."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = Color.White
+                )
+                Spacer(Modifier.height(84.dp))
+                OnboardingMorphButton(
+                    "Finish Tutorial",
+                    !isTransitioning,
+                    reduceMotion,
+                    ::finishWithOutro,
+                    Modifier.fillMaxWidth().onGloballyPositioned {
+                        finishButtonBottomPx = it.boundsInRoot().bottom
+                    }
+                )
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val ascent = (orbCycle.value / 0.62f).coerceIn(0f, 1f)
+                val retract = ((orbCycle.value - 0.62f) / 0.28f).coerceIn(0f, 1f)
+                val tailProgress = if (orbCycle.value <= 0.62f) ascent else 1f - retract
+                val orbAlpha = if (orbCycle.value <= 0.90f) 1f
+                    else ((1f - orbCycle.value) / 0.10f).coerceIn(0f, 1f)
+                val tailLength = 120.dp.toPx() * tailProgress
+                val orbX: Float
+                val orbY: Float
+                if (horizontalPagerEnabled) {
+                    val startX = size.width * .90f
+                    val peakX = size.width * .10f
+                    orbX = startX - (startX - peakX) * ascent
+                    orbY = (finishButtonBottomPx ?: (size.height * .68f)) + 18.dp.toPx()
+                    if (tailLength > 0f && orbAlpha > 0f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                listOf(Color.White.copy(alpha = .55f * orbAlpha), Color.Transparent),
+                                startX = orbX,
+                                endX = orbX + tailLength
+                            ),
+                            topLeft = Offset(orbX, orbY - 2.dp.toPx()),
+                            size = Size(tailLength, 4.dp.toPx())
+                        )
+                    }
+                } else {
+                    val startY = size.height * .90f
+                    val peakY = (finishButtonBottomPx ?: (size.height * .68f)) + 18.dp.toPx()
+                    orbX = size.width / 2f
+                    orbY = startY - (startY - peakY).coerceAtLeast(0f) * ascent
+                    if (tailLength > 0f && orbAlpha > 0f) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = .55f * orbAlpha), Color.Transparent),
+                                startY = orbY,
+                                endY = orbY + tailLength
+                            ),
+                            topLeft = Offset(orbX - 2.dp.toPx(), orbY),
+                            size = Size(4.dp.toPx(), tailLength)
+                        )
+                    }
+                }
+                drawCircle(Color.White.copy(alpha = .25f * orbAlpha), 17.dp.toPx(), Offset(orbX, orbY))
+                drawCircle(Color.White.copy(alpha = orbAlpha), 7.dp.toPx(), Offset(orbX, orbY))
+            }
+        }
+    }
+}
+
+@Composable
+fun LongPressPagerTutorialOverlay(
+    reduceMotion: Boolean,
+    onUnderstand: () -> Unit,
+    onLongPressLock: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val reveal = remember { Animatable(1f) }
+    val ringProgress = remember { Animatable(0f) }
+    val currentOnLongPressLock = rememberUpdatedState(onLongPressLock)
+    var isFinishing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            ringProgress.snapTo(0.5f)
+        } else {
+            while (true) {
+                ringProgress.snapTo(0f)
+                ringProgress.animateTo(1f, tween(1600, easing = LinearEasing))
+                delay(180.milliseconds)
+            }
+        }
+    }
+
+    fun finish(useLongPress: Boolean) {
+        if (isFinishing) return
+        isFinishing = true
+        scope.launch {
+            reveal.animateTo(
+                0f,
+                tween(motionDuration(240, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            if (useLongPress) currentOnLongPressLock.value()
+            else onUnderstand()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    var longPressTriggered = false
+                    var hasMoved = false
+                    val downTime = SystemClock.uptimeMillis()
+                    do {
+                        val event = withTimeoutOrNull(16L) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        }
+                        if (event != null) {
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: break
+                            if ((change.position - down.position).getDistance() >
+                                viewConfiguration.touchSlop
+                            ) hasMoved = true
+                        }
+                        if (!hasMoved && !longPressTriggered &&
+                            SystemClock.uptimeMillis() - downTime >=
+                            viewConfiguration.longPressTimeoutMillis
+                        ) {
+                            longPressTriggered = true
+                            finish(useLongPress = true)
+                        }
+                        if (longPressTriggered) event?.changes?.forEach { it.consume() }
+                    } while (event?.changes?.any { it.pressed } != false)
+                }
+            }
+            .drawWithContent {
+                val width = size.width * reveal.value
+                val height = size.height * reveal.value
+                clipRect(
+                    left = (size.width - width) / 2f,
+                    top = (size.height - height) / 2f,
+                    right = (size.width + width) / 2f,
+                    bottom = (size.height + height) / 2f
+                ) { this@drawWithContent.drawContent() }
+            }
+            .background(Color.Black.copy(alpha = 0.70f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val progress = ringProgress.value
+            val radius = size.minDimension * 0.22f * (1f - progress)
+            if (radius > 0f) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.5f * progress),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 4.dp.toPx())
+                )
+            }
+            val orbCenter = Offset(size.width / 2f, size.height * 0.37f)
+            drawCircle(Color.White.copy(alpha = 0.22f), 23.dp.toPx(), orbCenter)
+            drawCircle(Color.White, 9.dp.toPx(), orbCenter)
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Spacer(Modifier.height(88.dp))
+            Text(
+                "Long Press to Lock the Pager",
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                color = Color.White
+            )
+            Text(
+                "Touch and hold anywhere to lock page swipes. Long press again to unlock. You can change this behavior in Settings.",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                color = Color.White
+            )
+            Spacer(Modifier.height(16.dp))
+            OnboardingMorphButton(
+                "I Understand",
+                enabled = !isFinishing,
+                reduceMotion = reduceMotion,
+                onClick = { finish(useLongPress = false) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -1647,7 +2371,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShrinkingColorA
     drawRoundRect(
         color = color,
         topLeft = Offset(left, top),
-        size = androidx.compose.ui.geometry.Size(width, height),
+        size = Size(width, height),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadius, cornerRadius)
     )
 }
