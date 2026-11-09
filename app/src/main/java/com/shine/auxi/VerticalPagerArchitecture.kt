@@ -58,7 +58,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,8 +104,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -139,6 +145,7 @@ import com.shine.auxi.screens.LocalAssessmentReviewMode
 import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.screens.LocalPageSettled
+import com.shine.auxi.screens.LocalPagerWheelGestureActive
 import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.TargetScreenMSubmission
@@ -167,10 +174,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
 
 private class SubmissionReveal(
@@ -186,17 +195,42 @@ private class SubmissionReveal(
     var isReviewing by mutableStateOf(false)
 }
 
-private fun Anstate.isSuccessfulSubmissionState(): Boolean =
-    this == Anstate.VALID || this == Anstate.TRIVIAL
+private fun List<Anstate>.completionOutcomeTitle(): String {
+    val summaryState = when {
+        isEmpty() || any { it == Anstate.INVALID || it == Anstate.MATHERR } ->
+            Anstate.INVALID
+        any { it == Anstate.PERCH } -> Anstate.PERCH
+        any { it == Anstate.TRIVIAL } -> Anstate.TRIVIAL
+        else -> Anstate.VALID
+    }
+    return when (summaryState) {
+        Anstate.VALID -> "Target Completed!"
+        Anstate.INVALID, Anstate.MATHERR -> "Not Quite, Good Try Anyway"
+        Anstate.TRIVIAL -> "It Gets the Job Done... I guess."
+        Anstate.PERCH -> "Almost there, but not Really."
+    }
+}
 
-private fun MathBlockState.matchesTargetEquation(): Boolean {
-    val XValue = X.Value.toFloatOrNull() ?: return false
-    val YValue = Y.Value.toFloatOrNull() ?: return false
-    val AnswerValue = Ans.Value.toFloatOrNull() ?: return false
-    val Target = TargetValue.Value.toFloatOrNull() ?: return false
-    val CalculatedAnswer = MathEngine.Calculate(XValue, OP.Value, YValue) ?: return false
-    return abs(CalculatedAnswer - AnswerValue) < 0.01f &&
-            abs(CalculatedAnswer - Target) < 0.01f
+private fun MathBlockState.coerceAnswerToExpression(
+    answerLibraries: List<List<MathItemSource>>
+) {
+    val operationIndex = MathEngine.CoerceHorizontalIndex(OP.Value)
+    val library = answerLibraries.getOrNull(operationIndex) ?: return
+    val x = X.Value.toFloatOrNull() ?: return
+    val y = Y.Value.toFloatOrNull() ?: return
+    val result = MathEngine.Calculate(x, OP.Value, y)
+    if (result == null && (OP.Value == "/" || OP.Value == "÷") && y == 0f) {
+        Ans = library.firstOrNull { it.Display == "?" || it.Value == "?" }
+            ?: MathItemSource("?", "?")
+        return
+    }
+    val actual = result ?: return
+    Ans = library.firstOrNull { item ->
+        item.Value.toFloatOrNull()?.let { abs(it - actual) < 0.01f } == true
+    } ?: run {
+        val display = if (actual % 1f == 0f) actual.toInt().toString() else actual.toString()
+        MathItemSource(Display = display, Value = actual.toString())
+    }
 }
 
 private enum class OnboardingFlowPage {
@@ -217,9 +251,21 @@ fun MainAppScreen(
     val submittedPagerIds = remember { mutableStateMapOf<Long, Boolean>() }
     val completionReveals = remember { mutableStateMapOf<Long, SubmissionReveal>() }
     var currentPagerPage by remember { mutableIntStateOf(0) }
+    var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
+    var isPagerLocked by remember { mutableStateOf(false) }
+    var showLongPressPagerTutorial by remember { mutableStateOf(false) }
+    var awaitingLongPressPagerTutorial by remember { mutableStateOf(false) }
+    var longPressTutorialPageAtDismiss by remember { mutableIntStateOf(0) }
+    var tutorialLockRequest by remember { mutableIntStateOf(0) }
     var isShufflingComplete by remember { mutableStateOf(false) }
     var pointsUsed by remember { mutableFloatStateOf(0f) }
     val context = LocalContext.current
+    val tutorialPreferences = remember(context) {
+        context.getSharedPreferences("auxiliary_tutorials", android.content.Context.MODE_PRIVATE)
+    }
+    var hasSeenLongPressPagerTutorial by remember(context) {
+        mutableStateOf(tutorialPreferences.getBoolean("long_press_pager_tutorial_seen", false))
+    }
     val gachaManager = remember { GachaManager(context, scope) }
     val DevPlayGround = remember { DevPlayGroundState() }
     var developerOptionsRevealed by remember { mutableStateOf(false) }
@@ -229,6 +275,42 @@ fun MainAppScreen(
     val submitButtonShown =
         settings.submissionInteractionMode != SubmissionInteractionMode.DOUBLE_TAP
     var showSettings by remember { mutableStateOf(false) }
+    var horizontalPagerAtSettingsOpen by remember {
+        mutableStateOf(settings.HorizontalPagerEnabled)
+    }
+    var showPagerDirectionTutorial by remember { mutableStateOf(false) }
+    fun queueLongPressPagerTutorial() {
+        if (settings.longPressPagerLockEnabled && !hasSeenLongPressPagerTutorial) {
+            longPressTutorialPageAtDismiss = currentPagerPage
+            awaitingLongPressPagerTutorial = true
+        }
+    }
+    LaunchedEffect(settings.longPressPagerLockEnabled) {
+        if (!settings.longPressPagerLockEnabled) isPagerLocked = false
+    }
+    LaunchedEffect(acceptedSubmissionVersion) {
+        if (acceptedSubmissionVersion > 0 && settings.autoUnlockPagerOnSubmit) {
+            isPagerLocked = false
+        }
+    }
+    LaunchedEffect(settingsLoaded) {
+        if (!settingsLoaded) return@LaunchedEffect
+        val versionPreferences = context.getSharedPreferences(
+            "auxiliary_app_version",
+            android.content.Context.MODE_PRIVATE
+        )
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val currentVersionCode = packageInfo.longVersionCode.toInt()
+        val previousVersionCode = versionPreferences.getInt("last_seen_version_code", 0)
+        val hasVersionBumped = currentVersionCode > previousVersionCode &&
+            (previousVersionCode > 0 || packageInfo.lastUpdateTime > packageInfo.firstInstallTime)
+        if (hasVersionBumped && settings.hasCompletedOnboarding) {
+            showPagerDirectionTutorial = true
+        }
+        versionPreferences.edit {
+            putInt("last_seen_version_code", currentVersionCode)
+        }
+    }
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner?.lifecycle
@@ -242,6 +324,7 @@ fun MainAppScreen(
         onDispose { lifecycle?.removeObserver(observer) }
     }
     var showOnboarding by remember { mutableStateOf(false) }
+    var showPostOnboardingTutorial by remember { mutableStateOf(false) }
     var onboardingFlowPage by remember { mutableStateOf(OnboardingFlowPage.WELCOME) }
     var tutorialRefreshActive by remember { mutableStateOf(false) }
     var tutorialRefreshRequested by remember { mutableStateOf(false) }
@@ -249,7 +332,6 @@ fun MainAppScreen(
     var isProfileCardOpen by remember { mutableStateOf(false) }
     var isDoubleTapConfirmOverlayVisible by remember { mutableStateOf(false) }
     val reviewedPageIds = remember { mutableStateMapOf<Long, Boolean>() }
-    var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
     var settingsIsHome by remember { mutableStateOf(true) }
     val settingsBackProgress = remember {
         Animatable(0f)
@@ -269,6 +351,8 @@ fun MainAppScreen(
                 )
             )
             showSettings = false
+            showPagerDirectionTutorial =
+                settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
             settingsBackProgress.snapTo(0f)
         } catch (e: CancellationException) {
             settingsBackProgress.animateTo(
@@ -387,7 +471,17 @@ fun MainAppScreen(
                 )
             )
             showOnboarding = false
+            showPostOnboardingTutorial = true
             onboardingOutroProgress.snapTo(0f)
+        }
+    }
+    BackHandler(enabled = showOnboarding && onboardingFlowPage != OnboardingFlowPage.TUTORIAL) {
+        when (onboardingFlowPage) {
+            OnboardingFlowPage.ACCOUNT_SETUP -> {
+                onboardingFlowPage = OnboardingFlowPage.WELCOME
+            }
+            OnboardingFlowPage.WELCOME -> finishOnboarding()
+            OnboardingFlowPage.TUTORIAL -> Unit
         }
     }
     LaunchedEffect(isDemoMode) {
@@ -399,6 +493,9 @@ fun MainAppScreen(
     val resetAvailability = remember { mutableStateMapOf<Int, Boolean>() }
     LaunchedEffect(deck) {
         val ActivePageIds = deck.mapTo(mutableSetOf<Long>()) { it.id }
+        val ActiveAssessmentIds = deck.mapNotNullTo(mutableSetOf<Long>()) {
+            it.assessment?.id
+        }
         submittedPagerIds.keys
             .filterNot { it in ActivePageIds }
             .forEach { PageId -> submittedPagerIds.remove(PageId) }
@@ -406,6 +503,9 @@ fun MainAppScreen(
             .forEach { PageId -> completionReveals.remove(PageId) }
         reviewedPageIds.keys.filterNot { it in ActivePageIds }
             .forEach { PageId -> reviewedPageIds.remove(PageId) }
+        assessmentSessions.keys
+            .filterNot { it in ActiveAssessmentIds }
+            .forEach { AssessmentId -> assessmentSessions.remove(AssessmentId) }
     }
     fun isPageSubmitted(PageIndex: Int): Boolean {
         val Entry = deck.getOrNull(PageIndex) ?: return false
@@ -492,19 +592,16 @@ fun MainAppScreen(
                 acceptedSubmissionVersion++
                 if (Profile.isTargetScreenMComplete) {
                     val TargetBlocks = Session.pageStates.firstOrNull().orEmpty()
-                    val ResultBlocks = listOfNotNull(
-                        TargetBlocks.getOrNull(1),
-                        TargetBlocks.getOrNull(2)?.takeIf { it.HasUserModified }
-                    )
-                    val WasSuccessful = ResultBlocks.isNotEmpty() && ResultBlocks.all { Block ->
-                        Block.matchesTargetEquation()
+                    val ResultBlocks = TargetBlocks.take(2)
+                    val ResultStates = ResultBlocks.map { Block ->
+                        Block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
                     }
                     val Reveal = SubmissionReveal(
                         key = "${Entry.id}:$acceptedSubmissionVersion",
                         pageId = Entry.id,
                         difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.MEDIUM),
                         points = Profile.pointsEarnedThisScreen,
-                        outcomeTitle = if (WasSuccessful) "Target Hit!" else "Not Quite!",
+                        outcomeTitle = ResultStates.completionOutcomeTitle(),
                         pointEvents = pointEvents
                     )
                     completionReveals[Entry.id] = Reveal
@@ -538,17 +635,14 @@ fun MainAppScreen(
         } else {
             Session.pageStates.flatten()
         }
+        // Submission may happen before the answer-wheel animation catches up.
+        // Coerce the model synchronously so scoring always uses the current expression.
+        ScoreStates.forEach { it.coerceAnswerToExpression(Assessment.answerLibraries) }
         val EvaluatedStates = ScoreStates.map { MathBlock ->
             MathBlock.Evaluate(
                 isAutomaticEnabled = true,
                 compareTarget = IsTargetAssessment
             )
-        }
-        val WasSuccessful = if (IsTargetAssessment) {
-            ScoreStates.isNotEmpty() && ScoreStates.all { it.matchesTargetEquation() }
-        } else {
-            EvaluatedStates.isNotEmpty() &&
-                    EvaluatedStates.all { it.isSuccessfulSubmissionState() }
         }
         val Score = EvaluatedStates.sumOf { it.toPoints().toDouble() }.toFloat()
         acceptedSubmissionVersion++
@@ -557,7 +651,7 @@ fun MainAppScreen(
             pageId = Entry.id,
             difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.EASY),
             points = Score,
-            outcomeTitle = if (WasSuccessful) "Target Hit!" else "Not Quite!",
+            outcomeTitle = EvaluatedStates.completionOutcomeTitle(),
             pointEvents = listOf(Session.id to Score)
         )
         completionReveals[Entry.id] = Reveal
@@ -581,11 +675,22 @@ fun MainAppScreen(
         enabled = !showSettings && !isProfileCardOpen && !isRefreshing,
         gestureEnabled = doubleTapSubmissionEnabled &&
                 !showSettings && !isProfileCardOpen && !isRefreshing &&
-                !showOnboarding &&
+                !showOnboarding && !showPostOnboardingTutorial &&
+                !showPagerDirectionTutorial && !showLongPressPagerTutorial &&
                 completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
                 reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true,
         submissionVersion = acceptedSubmissionVersion,
         reduceMotion = reduceMotion,
+        longPressEnabled = settings.longPressPagerLockEnabled &&
+                !showSettings && !isProfileCardOpen && !isRefreshing &&
+                !showOnboarding && !showLongPressPagerTutorial &&
+                (isPagerLocked || (
+                    completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
+                        reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true
+                    )),
+        isPagerLocked = isPagerLocked,
+        tutorialLockRequest = tutorialLockRequest,
+        onPagerLockChanged = { isPagerLocked = it },
         onOverlayVisibilityChanged = { isDoubleTapConfirmOverlayVisible = it },
         onDoubleTap = { submitPage(currentPagerPage) }
     ) {
@@ -596,10 +701,40 @@ fun MainAppScreen(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 ExpandingVerticalPager(
+                    ShowPostOnboardingTutorial = showPostOnboardingTutorial,
+                    ShowPagerDirectionTutorial = showPagerDirectionTutorial,
+                    onPostOnboardingTutorialFinished = {
+                        showPostOnboardingTutorial = false
+                        queueLongPressPagerTutorial()
+                    },
+                    onPagerDirectionTutorialFinished = {
+                        showPagerDirectionTutorial = false
+                        queueLongPressPagerTutorial()
+                    },
+                    ShowLongPressPagerTutorial = showLongPressPagerTutorial,
+                    PagerLocked = isPagerLocked,
+                    onLongPressPagerTutorialDismissed = {
+                        showLongPressPagerTutorial = false
+                        awaitingLongPressPagerTutorial = false
+                        hasSeenLongPressPagerTutorial = true
+                        tutorialPreferences.edit {
+                            putBoolean("long_press_pager_tutorial_seen", true)
+                        }
+                    },
+                    onLongPressPagerTutorialLock = {
+                        showLongPressPagerTutorial = false
+                        awaitingLongPressPagerTutorial = false
+                        hasSeenLongPressPagerTutorial = true
+                        tutorialPreferences.edit {
+                            putBoolean("long_press_pager_tutorial_seen", true)
+                        }
+                        tutorialLockRequest++
+                    },
                     deck = deck,
                     pageCount = deck.size,
                     DemoModeEnabled = isDemoMode,
                     HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
+                    PullToRefreshEnabled = settings.pullToRefreshEnabled,
                     HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
                     ShowLoadingOverlay = !tutorialRefreshActive,
                     PagerGestureExclusionEnabled = settings.DisablePagerBackGesture &&
@@ -620,7 +755,17 @@ fun MainAppScreen(
                     isResetEnabled = { PageIndex ->
                         resetAvailability[PageIndex] ?: canResetPage(PageIndex)
                     },
-                    onCurrentPageChanged = { currentPagerPage = it },
+                    onCurrentPageChanged = { pageIndex ->
+                        currentPagerPage = pageIndex
+                        if (awaitingLongPressPagerTutorial &&
+                            pageIndex != longPressTutorialPageAtDismiss
+                        ) {
+                            awaitingLongPressPagerTutorial = false
+                            if (settings.longPressPagerLockEnabled && !hasSeenLongPressPagerTutorial) {
+                                showLongPressPagerTutorial = true
+                            }
+                        }
+                    },
                     onRefreshAnimationComplete = {},
                     onAccountSignIn = { scope.launch { handleAccountSignIn() } },
                     onSignOut = {
@@ -643,6 +788,7 @@ fun MainAppScreen(
                     onSettingsClick = {
                         scope.launch {
                             settingsBackProgress.snapTo(1f)
+                            horizontalPagerAtSettingsOpen = settings.HorizontalPagerEnabled
                             showSettings = true
                             settingsBackProgress.animateTo(
                                 targetValue = 0f,
@@ -660,6 +806,7 @@ fun MainAppScreen(
                             completionReveals[entry.id]?.let { Reveal ->
                                 SubmissionCompletionOverlay(
                                     reveal = Reveal,
+                                    horizontalPagerEnabled = settings.HorizontalPagerEnabled,
                                     onReview = {
                                         if (!Reveal.isReviewing) {
                                             Reveal.isReviewing = true
@@ -758,6 +905,8 @@ fun MainAppScreen(
                                     )
                                     settingsConfig.update { it.copy(demoModeEnabled = Enabled) }
                                     showSettings = false
+                                    showPagerDirectionTutorial =
+                                        settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
                                     settingsBackProgress.snapTo(0f)
                                 }
                             }
@@ -772,6 +921,7 @@ fun MainAppScreen(
                                     )
                                 )
                                 showSettings = false
+                                showPagerDirectionTutorial = false
                                 settingsBackProgress.snapTo(0f)
                                 showOnboarding = true
                             }
@@ -786,6 +936,8 @@ fun MainAppScreen(
                                     )
                                 )
                                 showSettings = false
+                                showPagerDirectionTutorial =
+                                    settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
                                 settingsBackProgress.snapTo(0f)
                             }
                         },
@@ -958,6 +1110,9 @@ fun MainAppScreen(
                             OnboardingFlowPage.TUTORIAL -> {
                                 OnboardingTutorial(
                                     reduceMotion = reduceMotion,
+                                    onBackAtFirstPage = {
+                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                    },
                                     onFinishWithRefresh = {
                                         if (tutorialRefreshRequested) {
                                             false
@@ -1006,6 +1161,7 @@ fun MainAppScreen(
                         onRevealStarted = {
                             settingsConfig.update { it.copy(hasCompletedOnboarding = true) }
                             showOnboarding = false
+                            showPostOnboardingTutorial = true
                         },
                         onRevealComplete = {
                             isCommitted = false
@@ -1022,12 +1178,21 @@ fun MainAppScreen(
 @Composable
 fun ExpandingVerticalPager(
     modifier: Modifier = Modifier,
+    ShowPostOnboardingTutorial: Boolean = false,
+    ShowPagerDirectionTutorial: Boolean = false,
+    ShowLongPressPagerTutorial: Boolean = false,
+    PagerLocked: Boolean = false,
+    onPostOnboardingTutorialFinished: () -> Unit = {},
+    onPagerDirectionTutorialFinished: () -> Unit = {},
+    onLongPressPagerTutorialDismissed: () -> Unit = {},
+    onLongPressPagerTutorialLock: () -> Unit = {},
     deck: List<DeckEntry> = emptyList(),
-    pageCount: Int = 10,
-    HorizontalPagerEnabled: Boolean = false,
+    pageCount: Int = deck.size,
+    HorizontalPagerEnabled: Boolean = true,
     DemoModeEnabled: Boolean = false,
     HomeButtonRefreshEnabled: Boolean = true,
     ShowLoadingOverlay: Boolean = true,
+    PullToRefreshEnabled: Boolean = true,
     PagerGestureExclusionEnabled: Boolean = false,
     ShowSubmitButton: Boolean = true,
     totalPoints: Float = 0f,
@@ -1055,6 +1220,7 @@ fun ExpandingVerticalPager(
 )  {
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val pullDownRefreshThresholdPx = with(LocalDensity.current) { 80.dp.toPx() }
     val HomeButtonScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val HorizontalPagerFlingBehavior = PagerDefaults.flingBehavior(
@@ -1066,12 +1232,14 @@ fun ExpandingVerticalPager(
     )
     val GestureExclusionHeightPx = with(LocalDensity.current) { 200.dp.toPx() }
     val GestureExclusionWidthPx = with(LocalDensity.current) { 32.dp.toPx() }
-    LaunchedEffect(isRefreshing, isCommitted, deck) {
+    val deckPageIds = remember(deck) { deck.map { it.id } }
+    val deckProfiles = remember(deck) { deck.map { it.profile } }
+    LaunchedEffect(isRefreshing, isCommitted, deckPageIds) {
         if (isRefreshing && isCommitted && deck.isNotEmpty()) {
             pagerState.scrollToPage(0)
         }
     }
-    LaunchedEffect(deck) {
+    LaunchedEffect(deckPageIds) {
         if (deck.isNotEmpty()) pagerState.scrollToPage(0)
     }
     LaunchedEffect(pagerState.currentPage) {
@@ -1079,17 +1247,25 @@ fun ExpandingVerticalPager(
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var topBarHeightPx by remember { mutableIntStateOf(0) }
+    var pagerWheelGestureActive by remember { mutableStateOf(false) }
+    val currentPagerWheelGestureActive = rememberUpdatedState(pagerWheelGestureActive)
+    val currentOnRefresh = rememberUpdatedState(onRefresh)
+    val onPagerWheelGestureActive: (Boolean) -> Unit = remember {
+        { active -> pagerWheelGestureActive = active }
+    }
     val scoreListState = rememberLazyListState()
     val targetPointIndex = remember(totalPoints) {
         totalPoints.toInt().coerceIn(0, ScoreLibrary.lastIndex)
     }
-    LaunchedEffect(targetPointIndex) {
-        scoreListState.animateScrollToItem(targetPointIndex)
+    LaunchedEffect(targetPointIndex, reduceMotion) {
+        if (scoreListState.firstVisibleItemIndex == targetPointIndex) return@LaunchedEffect
+        if (reduceMotion) scoreListState.scrollToItem(targetPointIndex)
+        else scoreListState.animateScrollToItem(targetPointIndex)
     }
     val RenderPage: @Composable (Int) -> Unit = { PageIndex ->
         val Density = LocalDensity.current
         val PageContentTopInset = with(Density) {
-            (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp)
+            (topBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp) + 16.dp
         }
         Box(
             modifier = Modifier
@@ -1097,13 +1273,15 @@ fun ExpandingVerticalPager(
                 .graphicsLayer {
                     val PageOffset =
                         (PageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
-                    val IsIncomingPage = if (HorizontalPagerEnabled) {
-                        pagerState.isScrollInProgress &&
-                            PageIndex != pagerState.settledPage &&
-                            abs(PageOffset) <= 1f
-                    } else {
-                        PageOffset > 0f && PageOffset <= 1f
-                    }
+                    val IsIncomingPage = !reduceMotion && (
+                        if (HorizontalPagerEnabled) {
+                            pagerState.isScrollInProgress &&
+                                PageIndex != pagerState.settledPage &&
+                                abs(PageOffset) <= 1f
+                        } else {
+                            PageOffset > 0f && PageOffset <= 1f
+                        }
+                    )
                     val PageExpansion = if (IsIncomingPage) {
                         (1f - abs(PageOffset)).coerceIn(0f, 1f)
                     } else 1f
@@ -1154,13 +1332,15 @@ fun ExpandingVerticalPager(
                     .graphicsLayer {
                         val PageOffset =
                             (PageIndex - pagerState.currentPage) - pagerState.currentPageOffsetFraction
-                        val IsIncomingPage = if (HorizontalPagerEnabled) {
-                            pagerState.isScrollInProgress &&
-                                PageIndex != pagerState.settledPage &&
-                                abs(PageOffset) <= 1f
-                        } else {
-                            PageOffset > 0f && PageOffset <= 1f
-                        }
+                        val IsIncomingPage = !reduceMotion && (
+                            if (HorizontalPagerEnabled) {
+                                pagerState.isScrollInProgress &&
+                                    PageIndex != pagerState.settledPage &&
+                                    abs(PageOffset) <= 1f
+                            } else {
+                                PageOffset > 0f && PageOffset <= 1f
+                            }
+                        )
                         val PageExpansion = if (IsIncomingPage) {
                             (1f - abs(PageOffset)).coerceIn(0f, 1f)
                         } else 1f
@@ -1179,6 +1359,7 @@ fun ExpandingVerticalPager(
                     CompositionLocalProvider(
                         LocalPageBackgroundTopInset provides PageContentTopInset,
                         LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
+                        LocalPagerWheelGestureActive provides onPagerWheelGestureActive,
                         LocalPageSettled provides (
                             PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
                         )
@@ -1197,14 +1378,9 @@ fun ExpandingVerticalPager(
             .onSizeChanged { containerSize = it },
         contentAlignment = Alignment.Center
     ) {
-        PullToRefreshBox(
-            state = refreshState,
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-            indicator ={}
-        ) {
-            val PagerModifier = Modifier.fillMaxSize().then(
+        val PagerModifier = Modifier
+            .fillMaxSize()
+            .then(
                 if (PagerGestureExclusionEnabled) {
                     Modifier
                         .systemGestureExclusion { Coordinates ->
@@ -1239,10 +1415,54 @@ fun ExpandingVerticalPager(
                     Modifier
                 }
             )
+            .then(
+                if (HorizontalPagerEnabled && PullToRefreshEnabled) {
+                    Modifier.pointerInput(isRefreshing, PullToRefreshEnabled) {
+                        if (isRefreshing) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            var previous = down.position
+                            var horizontalDistance = 0f
+                            var verticalDistance = 0f
+                            var rejected = down.position.y < topBarHeightPx
+                            var refreshTriggered = false
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: break
+                                val delta = change.position - previous
+                                previous = change.position
+                                horizontalDistance += delta.x
+                                verticalDistance += delta.y
+                                if (currentPagerWheelGestureActive.value) rejected = true
+                                if (abs(horizontalDistance) > viewConfiguration.touchSlop &&
+                                    abs(horizontalDistance) > abs(verticalDistance)
+                                ) rejected = true
+                                if (!rejected && !refreshTriggered &&
+                                    verticalDistance > viewConfiguration.touchSlop &&
+                                    verticalDistance > abs(horizontalDistance) &&
+                                    verticalDistance >= pullDownRefreshThresholdPx
+                                ) {
+                                    refreshTriggered = true
+                                    event.changes.forEach { it.consume() }
+                                    currentOnRefresh.value()
+                                } else if (refreshTriggered) {
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                } else Modifier
+            )
+        val PagerPages: @Composable () -> Unit = {
             if (HorizontalPagerEnabled) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = PagerModifier,
+                    userScrollEnabled = !pagerWheelGestureActive && !PagerLocked,
                     flingBehavior = HorizontalPagerFlingBehavior,
                     beyondViewportPageCount = 0,
                     key = { PageIndex -> deck.getOrNull(PageIndex)?.id ?: PageIndex }
@@ -1251,15 +1471,33 @@ fun ExpandingVerticalPager(
                 VerticalPager(
                     state = pagerState,
                     modifier = PagerModifier,
+                    userScrollEnabled = !pagerWheelGestureActive && !PagerLocked,
+                    flingBehavior = HorizontalPagerFlingBehavior,
                     beyondViewportPageCount = 0,
                     key = { PageIndex -> deck.getOrNull(PageIndex)?.id ?: PageIndex }
                 ) { PageIndex -> RenderPage(PageIndex) }
+            }
+        }
+        if (PullToRefreshEnabled && !HorizontalPagerEnabled) {
+            PullToRefreshBox(
+                state = refreshState,
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {}
+            ) {
+                PagerPages()
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxSize()) {
+                PagerPages()
             }
         }
         TopBar(
             currentPoints = totalPoints,
             lifetimePoints = lifetimePoints,
             demoModeEnabled = DemoModeEnabled,
+            pagerLocked = PagerLocked,
             scoreListState = scoreListState,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -1282,7 +1520,14 @@ fun ExpandingVerticalPager(
             onReset = onResetCurrentPage,
             onHome = {
                 HomeButtonScope.launch {
-                    pagerState.animateScrollToPage(0)
+                    if (reduceMotion) pagerState.scrollToPage(0)
+                    else pagerState.animateScrollToPage(
+                        0,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(500, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
                     if (HomeButtonRefreshEnabled) onRefresh()
                 }
             }
@@ -1300,6 +1545,49 @@ fun ExpandingVerticalPager(
                 }
             )
         }
+        if (ShowPostOnboardingTutorial || ShowPagerDirectionTutorial) {
+            PostOnboardingTutorial(
+                reduceMotion = reduceMotion,
+                horizontalPagerEnabled = HorizontalPagerEnabled,
+                directionOnly = ShowPagerDirectionTutorial && !ShowPostOnboardingTutorial,
+                onFinish = {
+                    if (ShowPagerDirectionTutorial && !ShowPostOnboardingTutorial) {
+                        onPagerDirectionTutorialFinished()
+                    } else {
+                        HomeButtonScope.launch {
+                            if (reduceMotion) pagerState.scrollToPage(0)
+                            else pagerState.animateScrollToPage(
+                                0,
+                                animationSpec = tween(
+                                    durationMillis = motionDuration(500, reduceMotion),
+                                    easing = motionEasing(reduceMotion)
+                                )
+                            )
+                            onPostOnboardingTutorialFinished()
+                        }
+                    }
+                },
+                onNudgePager = { pageOffsetFraction, durationMillis ->
+                    HomeButtonScope.launch {
+                        pagerState.animateScrollToPage(
+                            pagerState.currentPage,
+                            animationSpec = tween(
+                                durationMillis = motionDuration(durationMillis, reduceMotion),
+                                easing = motionEasing(reduceMotion)
+                            ),
+                            pageOffsetFraction = pageOffsetFraction
+                        )
+                    }
+                }
+            )
+        }
+        if (ShowLongPressPagerTutorial) {
+            LongPressPagerTutorialOverlay(
+                reduceMotion = reduceMotion,
+                onUnderstand = onLongPressPagerTutorialDismissed,
+                onLongPressLock = onLongPressPagerTutorialLock
+            )
+        }
         val pullProgress = refreshState.distanceFraction.coerceIn(0f, 1f)
         val indicatorOffset = with(LocalDensity.current) {
             ((if (isRefreshing) 1f else pullProgress) * 100.dp.toPx()).toDp()
@@ -1314,7 +1602,7 @@ fun ExpandingVerticalPager(
                 }
         ) {
             LoadIndicator(
-                deck = deck.map { it.profile },
+                deck = deckProfiles,
                 isCommitted = isCommitted,
                 isLoading = isRefreshing,
                 refreshState = refreshState,
@@ -1853,6 +2141,7 @@ private fun FloatingLoadingText(
 @Composable
 private fun SubmissionCompletionOverlay(
     reveal: SubmissionReveal,
+    horizontalPagerEnabled: Boolean,
     onReview: () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -1864,6 +2153,11 @@ private fun SubmissionCompletionOverlay(
         reveal.points.toInt().toString()
     } else {
         reveal.points.toString()
+    }
+    val swipePrompt = if (horizontalPagerEnabled) {
+        "Swipe Left or Right to continue"
+    } else {
+        "Swipe Up or Down to continue"
     }
 
     LaunchedEffect(reveal.key, isActive) {
@@ -1938,7 +2232,7 @@ private fun SubmissionCompletionOverlay(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Swipe to continue",
+                        text = swipePrompt,
                         color = TextColor,
                         style = MaterialTheme.typography.headlineSmall,
                         textAlign = TextAlign.Center
@@ -1958,7 +2252,7 @@ private fun SubmissionCompletionOverlay(
                         style = MaterialTheme.typography.headlineMedium
                     )
                     FloatingLoadingText(
-                        text = "Swipe to continue",
+                        text = swipePrompt,
                         color = TextColor,
                         start = true,
                         delayMillis = 360L,
@@ -1984,12 +2278,18 @@ fun TopBar(
     currentPoints: Float = 0f,
     lifetimePoints: Float = 0f,
     demoModeEnabled: Boolean = false,
+    pagerLocked: Boolean = false,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
     onAccountSignIn: suspend () -> Unit,
     onSignedOut: suspend () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val lockIconAlpha by animateFloatAsState(
+        targetValue = if (pagerLocked) 1f else 0f,
+        animationSpec = tween(motionDuration(180, reduceMotion)),
+        label = "pager-lock-icon-alpha"
+    )
     val profileCoroutineScope = rememberCoroutineScope()
     val accountNicknameSyncJob = remember { mutableStateOf<Job?>(null) }
     val profileProgress = remember { Animatable(0f) }
@@ -2054,11 +2354,38 @@ fun TopBar(
                 State = scoreListState,
                 Width = 40.dp,
                 VertScrollEnabled = false,
+                TouchInput = false,
                 ValueShift = {},
                 TextSize = 20.sp,
                 Role = BlockRole.SCORE
             )
-            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = if (pagerLocked) "Pager locked" else null,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { alpha = lockIconAlpha },
+                        tint = TextColor
+                    )
+                    if (pagerLocked) {
+                        Text(
+                            text = "Pager Locked",
+                            color = TextColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.graphicsLayer { alpha = lockIconAlpha }
+                        )
+                    } else {
+                        Spacer(Modifier.height(14.dp))
+                    }
+                }
+            }
             IconButton(
                 onClick = { isProfileExpanded = true },
                 modifier = Modifier.onGloballyPositioned { coordinates ->
@@ -3084,8 +3411,12 @@ private fun ProfileStat(
 private fun DoubleTapConfirmHost(
     enabled: Boolean,
     gestureEnabled: Boolean,
+    longPressEnabled: Boolean,
+    isPagerLocked: Boolean,
+    tutorialLockRequest: Int,
     submissionVersion: Int,
     reduceMotion: Boolean,
+    onPagerLockChanged: (Boolean) -> Unit,
     onOverlayVisibilityChanged: (Boolean) -> Unit = {},
     onDoubleTap: () -> Boolean = { false },
     content: @Composable () -> Unit
@@ -3093,7 +3424,13 @@ private fun DoubleTapConfirmHost(
     var showOverlay by remember { mutableStateOf(false) }
     var trigger by remember { mutableIntStateOf(0) }
     val progress = remember { Animatable(0f) }
+    var pagerLockHoldProgress by remember { mutableFloatStateOf(0f) }
+    val pagerLockReveal = remember { Animatable(0f) }
+    val pagerLockOutro = remember { Animatable(0f) }
+    var showPagerLockedOverlay by remember { mutableStateOf(false) }
     val currentOnDoubleTap = rememberUpdatedState(onDoubleTap)
+    val currentOnPagerLockChanged = rememberUpdatedState(onPagerLockChanged)
+    val currentPagerLocked = rememberUpdatedState(isPagerLocked)
 
     LaunchedEffect(showOverlay) {
         onOverlayVisibilityChanged(showOverlay)
@@ -3133,13 +3470,52 @@ private fun DoubleTapConfirmHost(
     LaunchedEffect(submissionVersion) {
         if (submissionVersion > 0) trigger++
     }
+    LaunchedEffect(isPagerLocked, reduceMotion) {
+        if (isPagerLocked) {
+            showPagerLockedOverlay = true
+            pagerLockOutro.snapTo(0f)
+            pagerLockReveal.snapTo(0f)
+            pagerLockReveal.animateTo(
+                1f,
+                tween(motionDuration(260, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            delay(650L)
+            pagerLockOutro.animateTo(
+                1f,
+                tween(motionDuration(520, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            showPagerLockedOverlay = false
+        } else {
+            showPagerLockedOverlay = false
+            pagerLockReveal.snapTo(0f)
+            pagerLockOutro.snapTo(0f)
+        }
+    }
+    LaunchedEffect(longPressEnabled) {
+        if (!longPressEnabled) pagerLockHoldProgress = 0f
+    }
+    LaunchedEffect(tutorialLockRequest, reduceMotion) {
+        if (tutorialLockRequest == 0) return@LaunchedEffect
+        pagerLockHoldProgress = 0f
+        val startedAt = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - startedAt < 850L) {
+            delay(16L)
+            pagerLockHoldProgress =
+                ((SystemClock.uptimeMillis() - startedAt) / 850f).coerceIn(0f, 1f)
+        }
+        pagerLockHoldProgress = 1f
+        currentOnPagerLockChanged.value(true)
+        pagerLockHoldProgress = 0f
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(gestureEnabled) {
-                if (!gestureEnabled) return@pointerInput
+            .pointerInput(gestureEnabled, longPressEnabled) {
+                if (!gestureEnabled && !longPressEnabled) return@pointerInput
                 val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
                 val touchSlop = viewConfiguration.touchSlop
+                val lockIndicatorDelayMillis = 350L
+                val lockIndicatorDurationMillis = 850L
                 var previousTapTime = 0L
                 var previousTapPosition = Offset.Zero
                 awaitEachGesture {
@@ -3148,19 +3524,47 @@ private fun DoubleTapConfirmHost(
                         pass = PointerEventPass.Initial
                     )
                     var isTap = true
-                    var upPosition: Offset
+                    var upPosition = down.position
+                    var holdCompleted = false
+                    val downTime = SystemClock.uptimeMillis()
+                    if (longPressEnabled) pagerLockHoldProgress = 0f
                     do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.size > 1) isTap = false
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: return@awaitEachGesture
-                        upPosition = change.position
-                        if ((upPosition - down.position).getDistance() > touchSlop) {
-                            isTap = false
+                        val event = withTimeoutOrNull(16L) {
+                            awaitPointerEvent(PointerEventPass.Initial)
                         }
-                    } while (event.changes.any { it.pressed })
+                        if (event != null) {
+                            if (event.changes.size > 1) {
+                                isTap = false
+                                pagerLockHoldProgress = 0f
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: break
+                            upPosition = change.position
+                            if ((upPosition - down.position).getDistance() > touchSlop) {
+                                isTap = false
+                                pagerLockHoldProgress = 0f
+                            }
+                        }
+                        val heldForMillis = SystemClock.uptimeMillis() - downTime
+                        if (longPressEnabled && isTap && !holdCompleted) {
+                            pagerLockHoldProgress =
+                                ((heldForMillis - lockIndicatorDelayMillis).toFloat() /
+                                    lockIndicatorDurationMillis.toFloat()).coerceIn(0f, 1f)
+                            if (heldForMillis >=
+                                lockIndicatorDelayMillis + lockIndicatorDurationMillis
+                            ) {
+                                holdCompleted = true
+                                currentOnPagerLockChanged.value(!currentPagerLocked.value)
+                                pagerLockHoldProgress = 0f
+                            }
+                        }
+                        if (holdCompleted) {
+                            event?.changes?.forEach { it.consume() }
+                        }
+                    } while (event?.changes?.any { it.pressed } != false)
 
-                    if (isTap) {
+                    if (!holdCompleted) pagerLockHoldProgress = 0f
+                    if (!holdCompleted && isTap && gestureEnabled) {
                         val now = SystemClock.uptimeMillis()
                         val isSecondTap = previousTapTime != 0L &&
                             now - previousTapTime <= doubleTapTimeoutMillis &&
@@ -3172,13 +3576,107 @@ private fun DoubleTapConfirmHost(
                             previousTapTime = now
                             previousTapPosition = upPosition
                         }
-                    } else {
+                    } else if (!holdCompleted) {
                         previousTapTime = 0L
                     }
                 }
             }
     ) {
         content()
+        if (pagerLockHoldProgress > 0f) {
+            val holdIndicatorColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+                Color(0xFF202124)
+            } else Color.White
+            Canvas(Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val holdProgress = pagerLockHoldProgress.coerceIn(0f, 1f)
+                if (holdProgress > 0f) {
+                    val radius = size.minDimension / 3f * (1f - holdProgress)
+                    if (radius > 0f) {
+                        drawCircle(
+                            holdIndicatorColor.copy(alpha = 0.20f),
+                            radius,
+                            center
+                        )
+                        drawCircle(
+                            holdIndicatorColor.copy(alpha = 0.75f),
+                            radius,
+                            center,
+                            style = Stroke(width = 3.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+        if (showPagerLockedOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val outro = pagerLockOutro.value.coerceIn(0f, 1f)
+                        val clipWidth = size.width * (1f - outro)
+                        val clipHeight = size.height * (1f - outro)
+                        val startCenterY = size.height / 2f
+                        val targetCenterY = 56.dp.toPx()
+                        val centerY = startCenterY * (1f - outro) + targetCenterY * outro
+                        val clipLeft = (size.width - clipWidth) / 2f
+                        val clipTop = centerY - clipHeight / 2f
+                        val cornerRadius = minOf(24.dp.toPx(), clipWidth / 2f, clipHeight / 2f)
+                        val roundedClip = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(
+                                        clipLeft,
+                                        clipTop,
+                                        clipLeft + clipWidth,
+                                        clipTop + clipHeight
+                                    ),
+                                    cornerRadius = CornerRadius(cornerRadius, cornerRadius)
+                                )
+                            )
+                        }
+                        clipPath(roundedClip) { this@drawWithContent.drawContent() }
+                    }
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = hypot(
+                        size.width.toDouble(),
+                        size.height.toDouble()
+                    ).toFloat() / 2f * pagerLockReveal.value
+                    if (radius > 0f) {
+                        drawCircle(
+                            Color.Black.copy(alpha = 0.62f * pagerLockReveal.value),
+                            radius,
+                            center
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        "Pager is now Locked.",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.graphicsLayer { alpha = pagerLockReveal.value }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Long press again to unlock. You can change this behavior in settings.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.graphicsLayer { alpha = pagerLockReveal.value }
+                    )
+                }
+            }
+        }
         if (showOverlay) {
             val currentProgress = progress.value
             Box(

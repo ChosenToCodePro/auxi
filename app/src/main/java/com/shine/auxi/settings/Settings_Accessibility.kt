@@ -2,6 +2,7 @@ package com.shine.auxi.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Switch
@@ -14,7 +15,7 @@ fun AccessibilityPage(
 ) {
     val settings by settingsConfig.current.collectAsState()
     SettingsOptionCard(
-        icon = Icons.Outlined.VolumeUp,
+        icon = Icons.Outlined.Audiotrack,
         title = "Sound",
         subtitle = "Play sounds provided by the active theme.",
         shape = groupedSettingsShape(0, 3),

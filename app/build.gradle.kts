@@ -9,17 +9,14 @@ android {
     compileSdk {
         version = release(37)
     }
-
     defaultConfig {
         applicationId = "com.shine.auxi"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
-
+        versionCode = 3
+        versionName = "AUX_RC 0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")

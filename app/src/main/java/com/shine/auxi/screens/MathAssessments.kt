@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.operationInputRange
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.GACHA_SHAPE_POOL
@@ -27,7 +28,8 @@ private fun operationAssessmentConfig(operation: String) = ProbGenConf(
     RandomizeOP = false,
     RandomizeAns = true,
     OverrideOP = OperationList.first { it.Value == operation },
-    AllowTrivial = false
+    AllowTrivial = false,
+    NumberRange = operationInputRange(operation)
 )
 val AdditionAssessmentConfig = operationAssessmentConfig("+")
 val SubtractionAssessmentConfig = operationAssessmentConfig("-")

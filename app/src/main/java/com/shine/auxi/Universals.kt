@@ -39,7 +39,7 @@ import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
-import com.shine.auxi.screens.TargetScreenEVariantFactories
+import com.shine.auxi.screens.TargetScreenE
 import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.BackgroundColor
@@ -103,9 +103,18 @@ object MathEngine {
         } else {
             ActualValue.toString()
         }
-        return TargetLibrary.indexOfFirst {
+        val exactMatch = TargetLibrary.indexOfFirst {
             it.Display == TargetDisplay || it.Value == ActualValue.toString()
         }
+        if (exactMatch >= 0) return exactMatch
+
+        // Float arithmetic can produce a nearby representation such as 0.30000001
+        // while the wheel library stores 0.3. Match by the app's evaluation tolerance.
+        return TargetLibrary.indices.minByOrNull { index ->
+            abs((TargetLibrary[index].Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) - ActualValue)
+        }?.takeIf { index ->
+            abs((TargetLibrary[index].Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) - ActualValue) < 0.01f
+        } ?: -1
     }
     fun CoercePosition(
         XVal: String,
@@ -138,7 +147,7 @@ enum class Anstate {
             target: String,
             compareTarget: Boolean = false
         ): Anstate {
-            val Ans = ans.toFloatOrNull() ?: return INVALID
+            val AnswerValue = ans.toFloatOrNull()
             if (compareTarget) {
                 val Target = target.toFloatOrNull() ?: return INVALID
                 val V1 = x.toFloatOrNull()
@@ -146,7 +155,16 @@ enum class Anstate {
                 if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
                     return TRIVIAL
                 }
-                val Diff = abs(Ans - Target)
+                // Multiplication and division classify from the actual source expression,
+                // so a stale or rounded answer-wheel value cannot hide a near hit.
+                val ComparisonValue = if (op == "*" || op == "×" || op == "/" || op == "÷") {
+                    val sourceX = V1 ?: return INVALID
+                    val sourceY = V2 ?: return INVALID
+                    MathEngine.Calculate(sourceX, op, sourceY) ?: return MATHERR
+                } else {
+                    AnswerValue ?: return INVALID
+                }
+                val Diff = abs(ComparisonValue - Target)
                 return when {
                     Diff < 0.01f -> {
                         VALID
@@ -155,6 +173,7 @@ enum class Anstate {
                     else -> INVALID
                 }
             }
+            val Ans = AnswerValue ?: return INVALID
             val V1 = x.toFloatOrNull() ?: return INVALID
             val V2 = y.toFloatOrNull() ?: return INVALID
             val Actual = MathEngine.Calculate(V1, op, V2) ?: run {
@@ -205,6 +224,18 @@ val NumberList = (0..10).map {
         Value = it.toString()
     )
 }
+val AdditionInputRange: IntRange = 0..50
+val SubtractionInputRange: IntRange = -50..50
+val MultiplicationInputRange: IntRange = 1..10
+val DivisionInputRange: IntRange = 1..10
+
+fun operationInputRange(operation: String): IntRange = when (operation) {
+    "+" -> AdditionInputRange
+    "-" -> SubtractionInputRange
+    "*", "×" -> MultiplicationInputRange
+    "/", "÷" -> DivisionInputRange
+    else -> NumberList.indices
+}
 val OperationList = listOf(
     MathItemSource(
         Display = "+",
@@ -224,21 +255,27 @@ val OperationList = listOf(
     ),
 )
 val AdditionLibrary: List<MathItemSource> by lazy {
-    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x + y).toFloat() } }.toSortedSet()
+    val Results = AdditionInputRange.flatMap { x ->
+        AdditionInputRange.map { y -> (x + y).toFloat() }
+    }.toSortedSet()
     Results.map { Value ->
         val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
         MathItemSource(Display = DisplayText, Value = Value.toString())
     }
 }
 val SubtractionLibrary: List<MathItemSource> by lazy {
-    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x - y).toFloat() } }.toSortedSet()
+    val Results = SubtractionInputRange.flatMap { x ->
+        SubtractionInputRange.map { y -> (x - y).toFloat() }
+    }.toSortedSet()
     Results.map { Value ->
         val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
         MathItemSource(Display = DisplayText, Value = Value.toString())
     }
 }
 val MultiplicationLibrary: List<MathItemSource> by lazy {
-    val Results = (0..10).flatMap { x -> (0..10).map { y -> (x * y).toFloat() } }.toSortedSet()
+    val Results = MultiplicationInputRange.flatMap { x ->
+        MultiplicationInputRange.map { y -> (x * y).toFloat() }
+    }.toSortedSet()
     Results.map { Value ->
         val DisplayText = if (Value % 1f == 0f) Value.toInt().toString() else Value.toString()
         MathItemSource(Display = DisplayText, Value = Value.toString())
@@ -247,8 +284,8 @@ val MultiplicationLibrary: List<MathItemSource> by lazy {
 val DivisionLibrary: List<MathItemSource> by lazy {
     val MErr = MathItemSource(Display = "?", Value = "?", TextColor = JustWrong)
     val Results = mutableSetOf<Float>()
-    for (x in 0..10) {
-        for (y in 1..10) {
+    for (x in DivisionInputRange) {
+        for (y in DivisionInputRange) {
             val RawDiv = x.toFloat() / y.toFloat()
             val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
             Results.add(RoundedDiv)
@@ -376,7 +413,7 @@ fun LoadIndicator(
     val animatedColor = lerp(currentColor, nextColor, easedProgress)
     Box(
         modifier = modifier.size(100.dp),
-        contentAlignment = androidx.compose.ui.Alignment.Center
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
@@ -459,9 +496,18 @@ abstract class PagesProfiles(
     )
 }
 object PageRegistry {
-    // Standard equation assessments are excluded while AssessmentBase is decommissioned.
-    val COMMON_POOL: List<() -> PagesProfiles> =
-        TargetScreenEVariantFactories + listOf({ TargetScreenM() })
+    // Keep each variant explicit here so its odds can be tuned independently.
+    // Repeating an entry increases its relative chance of appearing.
+    val COMMON_POOL: List<() -> PagesProfiles> = listOf(
+        { TargetScreenE(AssessmentType.ADDITION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.SUBTRACTION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.MULTIPLICATION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.ADDITION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.SUBTRACTION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.MULTIPLICATION, DifficultyLevel.EASY) },
+        { TargetScreenE(AssessmentType.DIVISION, DifficultyLevel.DIFFICULT) },
+        { TargetScreenM() }
+    )
     val RARE_POOL: List<() -> PagesProfiles> =
         listOf({ GridPuzzle() }, { BonusPoints() })
     val EPIC_POOL: List<() -> PagesProfiles> =
@@ -477,7 +523,6 @@ enum class AssessmentType {
 enum class DifficultyLevel(val label: String) {
     EASY("Easy"),
     MEDIUM("Medium"),
-    MODERATE("Moderate"),
     DIFFICULT("Difficult")
 }
 data class AssessmentDifficulty(val level: DifficultyLevel)
@@ -524,12 +569,34 @@ data class ProbGenConf(
     val OverrideAns: MathItemSource? = null,
     val OverrideTargetA: MathItemSource? = null,
     val AllowTrivial: Boolean = true,
-    val NumberRange: IntRange = 0..10
+    val NumberRange: IntRange = 0..10,
+    val NumberRangesByOperation: Map<String, IntRange> = emptyMap()
 )
 fun buildAnswerLibraries(
     numbers: List<MathItemSource>,
     allowTrivial: Boolean
 ): List<List<MathItemSource>> = OperationList.map { operation ->
+    val values = numbers.flatMap { x ->
+        numbers.mapNotNull { y ->
+            val xValue = x.Value.toFloatOrNull() ?: return@mapNotNull null
+            val yValue = y.Value.toFloatOrNull() ?: return@mapNotNull null
+            if (!allowTrivial && MathEngine.IsTrivial(xValue, operation.Value, yValue)) {
+                return@mapNotNull null
+            }
+            MathEngine.Calculate(xValue, operation.Value, yValue)
+        }
+    }.toSortedSet()
+    values.map { value ->
+        val display = if (value % 1f == 0f) value.toInt().toString() else value.toString()
+        MathItemSource(Display = display, Value = value.toString())
+    }
+}
+fun buildAnswerLibrariesByOperation(
+    numbersByOperation: Map<String, List<MathItemSource>>,
+    fallbackNumbers: List<MathItemSource>,
+    allowTrivial: Boolean
+): List<List<MathItemSource>> = OperationList.map { operation ->
+    val numbers = numbersByOperation[operation.Value] ?: fallbackNumbers
     val values = numbers.flatMap { x ->
         numbers.mapNotNull { y ->
             val xValue = x.Value.toFloatOrNull() ?: return@mapNotNull null
@@ -559,5 +626,25 @@ fun buildDisplayAnswerLibraries(
         }
         (divisionError + completeLibrary + configuredLibrary)
             .distinctBy { it.Value }
+    }
+}
+fun buildDisplayAnswerLibraries(
+    numbersByOperation: Map<String, List<MathItemSource>>,
+    fallbackNumbers: List<MathItemSource>,
+    configuredLibraries: List<List<MathItemSource>>
+): List<List<MathItemSource>> {
+    val completeLibraries = buildAnswerLibrariesByOperation(
+        numbersByOperation = numbersByOperation,
+        fallbackNumbers = fallbackNumbers,
+        allowTrivial = true
+    )
+    return configuredLibraries.mapIndexed { index, configuredLibrary ->
+        val completeLibrary = completeLibraries.getOrElse(index) { emptyList() }
+        val divisionError = if (OperationList.getOrNull(index)?.Value == "/") {
+            listOf(MathItemSource(Display = "?", Value = "?"))
+        } else {
+            emptyList()
+        }
+        (divisionError + completeLibrary + configuredLibrary).distinctBy { it.Value }
     }
 }

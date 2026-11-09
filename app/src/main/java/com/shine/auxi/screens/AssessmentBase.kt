@@ -331,6 +331,9 @@ fun EquationBlock(
             }
         rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     }
+    val PreviousVariableWheelIndices = remember(XListState, YListState) {
+        intArrayOf(XListState.firstVisibleItemIndex, YListState.firstVisibleItemIndex)
+    }
     LaunchedEffect(TargetOpIndex, HCEnabled, DisplayAnswerLibraries, reduceMotion) {
         if (!HCEnabled || TargetOpIndex !in DisplayAnswerLibraries.indices) return@LaunchedEffect
 
@@ -354,9 +357,17 @@ fun EquationBlock(
         BlockState.Y.Value,
         BlockState.OP.Value,
         VCEnabled,
-        DisplayAnswerLibraries
+        DisplayAnswerLibraries,
+        AnsScrolling,
+        reduceMotion
     ) {
         if (!VCEnabled) return@LaunchedEffect
+        val variableScrollDirection = updateVariableWheelDirection(
+            PreviousVariableWheelIndices,
+            XListState.firstVisibleItemIndex,
+            YListState.firstVisibleItemIndex,
+            BlockState.OP.Value
+        )
         val operationIndex = TargetPosition.HorizontalIndex
         val targetAnswerIndex = TargetPosition.VerticalIndex
         if (operationIndex in DisplayAnswerLibraries.indices &&
@@ -364,14 +375,16 @@ fun EquationBlock(
         ) {
             val listState = AnsListStates[operationIndex]
             val scrollDestination = if (AnsScrolling) {
-                nearestWheelIndex(
+                directionalWheelIndex(
                     targetAnswerIndex,
                     listState.firstVisibleItemIndex,
-                    DisplayAnswerLibraries[operationIndex].size
+                    DisplayAnswerLibraries[operationIndex].size,
+                    variableScrollDirection
                 )
             } else targetAnswerIndex
-            listState.animateScrollToItem(scrollDestination)
             BlockState.Ans = DisplayAnswerLibraries[operationIndex][targetAnswerIndex]
+            if (reduceMotion) listState.scrollToItem(scrollDestination)
+            else listState.animateScrollToItem(scrollDestination)
         }
     }
     LaunchedEffect(AnsPagerState.settledPage, HCEnabled) {
@@ -380,10 +393,11 @@ fun EquationBlock(
             val TargetOp = OperationList[AnsPagerState.settledPage]
             if (BlockState.OP != TargetOp) {
                 BlockState.OP = TargetOp
-                OPListState.animateScrollToItem(
-                    if (OPScrolling) wheelIndex(AnsPagerState.settledPage, OperationList.size)
-                    else AnsPagerState.settledPage
-                )
+                val destination = if (OPScrolling) {
+                    wheelIndex(AnsPagerState.settledPage, OperationList.size)
+                } else AnsPagerState.settledPage
+                if (reduceMotion) OPListState.scrollToItem(destination)
+                else OPListState.animateScrollToItem(destination)
             }
         }
     }
@@ -413,6 +427,7 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
+                ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasXInitialRollCompleted = true },
                 VertScrollEnabled = XScrolling
             )
@@ -426,8 +441,9 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
+                ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = OPScrolling,
-                TextSize = 25.sp
+                TextSize = MathEntityTextSize
             )
             EntityContainer(
                 Items = NumberItems,
@@ -438,6 +454,7 @@ fun EquationBlock(
                 ActiveTheme = Theme,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
+                ResetVersion = BlockState.ResetVersion,
                 OnInitialRollCompleted = { BlockState.HasYInitialRollCompleted = true },
                 VertScrollEnabled = YScrolling
             )
@@ -466,6 +483,7 @@ fun EquationBlock(
                 AnswerState = CurrentState,
                 ActiveTheme = Theme,
                 ValueShift = { BlockState.Ans = it },
+                ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = AnsScrolling,
                 LoopingEnabled = true,
                 PlayInitialRoll = AnsScrolling && !BlockState.HasAnswerRollPlayed,

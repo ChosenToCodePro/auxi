@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,6 +45,10 @@ import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.Anstate
 import com.shine.auxi.AdditionLibrary
+import com.shine.auxi.AdditionInputRange
+import com.shine.auxi.DivisionInputRange
+import com.shine.auxi.MultiplicationInputRange
+import com.shine.auxi.SubtractionInputRange
 import com.shine.auxi.AssessmentDifficulty
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.DifficultyLevel
@@ -92,15 +97,14 @@ private val TargetScreenMTargetAnswerLibraries = listOf(
 private val TargetScreenMTargetAnswers = TargetScreenMTargetAnswerLibraries.flatten()
     .distinctBy { it.Value }
 private val TargetScreenMSourceBlockHeight = 160.dp
-private val TargetScreenMSourceBlockOverlap = 28.dp
-private val TargetScreenMExpressionPagerHeight =
-    TargetScreenMSourceBlockHeight * 2f - TargetScreenMSourceBlockOverlap
+private val TargetScreenMExpressionPagerHeight = TargetScreenMSourceBlockHeight
 private val TargetScreenMAnswerLibraries by lazy {
     OperationList.map { operation ->
         val numberRange = when (operation.Value) {
-            "+", "*" -> 0..10
-            "-" -> -100..100
-            else -> 0..10
+            "+" -> AdditionInputRange
+            "*" -> MultiplicationInputRange
+            "-" -> SubtractionInputRange
+            else -> DivisionInputRange
         }.map { value -> MathItemSource(value.toString(), value.toString()) }
         val operationAnswers = buildAnswerLibraries(numberRange, allowTrivial = true)[
             MathEngine.CoerceHorizontalIndex(operation.Value)
@@ -113,10 +117,10 @@ private val TargetScreenMAnswerLibraries by lazy {
     }
 }
 private val TargetScreenMNumberItemsByOperation = mapOf(
-    "+" to (0..10).map { MathItemSource(it.toString(), it.toString()) },
-    "-" to (-100..100).map { MathItemSource(it.toString(), it.toString()) },
-    "*" to (0..10).map { MathItemSource(it.toString(), it.toString()) },
-    "/" to (0..10).map { MathItemSource(it.toString(), it.toString()) }
+    "+" to AdditionInputRange.map { MathItemSource(it.toString(), it.toString()) },
+    "-" to SubtractionInputRange.map { MathItemSource(it.toString(), it.toString()) },
+    "*" to MultiplicationInputRange.map { MathItemSource(it.toString(), it.toString()) },
+    "/" to DivisionInputRange.map { MathItemSource(it.toString(), it.toString()) }
 )
 private val TargetScreenMConfig = ProbGenConf(
     RandomizeX = true,
@@ -157,11 +161,9 @@ class TargetScreenM(
         private set
     var submittedPhase by mutableIntStateOf(0)
         private set
-    var isLowerExpressionUnlocked by androidx.compose.runtime.mutableStateOf(false)
-        private set
     override var isTargetScreenMComplete by androidx.compose.runtime.mutableStateOf(false)
         private set
-    private val recordedEquations = mutableStateListOf<String>()
+    private val recordedNumberPairs = mutableStateListOf<String>()
     private val answerScrollDirections = mutableStateMapOf<MathBlockState, Int>()
     fun answerScrollDirection(block: MathBlockState): Int =
         answerScrollDirections[block] ?: 0
@@ -170,15 +172,22 @@ class TargetScreenM(
     }
     override fun prepareTargetScreenMAssessment(id: Long): PreparedAssessment {
         val target = TargetScreenMTargetAnswerLibraries.random().random()
-        val blockSeeds = List(3) { blockIndex ->
+        val usedPairs = mutableSetOf<String>()
+        val blockSeeds = List(2) { blockIndex ->
             val operation = if (blockIndex == 0) OperationList.first()
             else OperationList.random()
             val numberItems = TargetScreenMNumberItemsByOperation.getValue(operation.Value)
             var chosenValues: Triple<MathItemSource, MathItemSource, MathItemSource>? = null
-            while (chosenValues == null) {
+            var attempts = 0
+            while (chosenValues == null && attempts < 500) {
+                attempts++
                 val x = numberItems.random()
                 val y = numberItems.random()
                 if (operation.Value == "/" && y.Value == "0") continue
+                val pairKey = listOf(x.Value.toFloat(), y.Value.toFloat())
+                    .sorted()
+                    .joinToString(":")
+                if (pairKey in usedPairs) continue
                 if (MathEngine.IsTrivial(
                         x.Value.toFloat(), operation.Value, y.Value.toFloat()
                     )
@@ -190,8 +199,11 @@ class TargetScreenM(
                     MathEngine.CoerceHorizontalIndex(operation.Value)
                 ].firstOrNull { it.Value.toFloatOrNull() == result } ?: continue
                 chosenValues = Triple(x, y, answer)
+                usedPairs += pairKey
             }
-            val (x, y, answer) = requireNotNull(chosenValues)
+            val (x, y, answer) = checkNotNull(chosenValues) {
+                "Unable to seed a distinct TargetScreenM expression after 500 attempts."
+            }
             ProblemSeed(
                 XItem = x,
                 OPItem = operation,
@@ -221,6 +233,7 @@ class TargetScreenM(
             0 -> {
                 val initialBlock = blocks.getOrNull(0) ?: return false
                 initialBlock.coerceTargetScreenMAnswer()
+                recordNumberPairUponSubmission(initialBlock)
                 val initialPoints = initialBlock.Evaluate(
                     isAutomaticEnabled = true,
                     compareTarget = true
@@ -234,82 +247,47 @@ class TargetScreenM(
                 return true
             }
             1 -> {
-                val topBlock = blocks.getOrNull(1) ?: return false
-                topBlock.coerceTargetScreenMAnswer()
-                if (topBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
-                if (!recordEquationUponSubmission(topBlock)) return false
-                isLowerExpressionUnlocked = true
+                val secondBlock = blocks.getOrNull(1) ?: return false
+                secondBlock.coerceTargetScreenMAnswer()
+                if (isNumberPairRecorded(secondBlock)) return false
+                if (secondBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
+                if (!recordNumberPairUponSubmission(secondBlock)) return false
+                val points = secondBlock.Evaluate(true, compareTarget = true).toPoints()
+                onEarnPoints("${session.id}:target-m:second-stage", points)
+                pointsEarnedThisScreen += points
+                isTargetScreenMComplete = true
                 submittedPhase = 2
                 return true
             }
-            else -> {
-                val topBlock = blocks.getOrNull(1) ?: return false
-                val lowerBlock = blocks.getOrNull(2) ?: return false
-                topBlock.coerceTargetScreenMAnswer()
-                lowerBlock.coerceTargetScreenMAnswer()
-                val topPoints = topBlock.Evaluate(true, compareTarget = true).toPoints()
-                if (topPoints <= 0f) return false
-                if (!lowerBlock.HasUserModified) {
-                    onEarnPoints(
-                        "${session.id}:target-m:alternate-top",
-                        topPoints
-                    )
-                    pointsEarnedThisScreen += topPoints
-                    isTargetScreenMComplete = true
-                    return true
-                }
-                if (lowerBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
-                if (isEquationRecorded(lowerBlock)) return false
-                recordEquationUponSubmission(lowerBlock)
-                val lowerPoints = lowerBlock.Evaluate(true, compareTarget = true).toPoints()
-                onEarnPoints(
-                    "${session.id}:target-m:alternate-top",
-                    topPoints
-                )
-                onEarnPoints(
-                    "${session.id}:target-m:alternate-lower",
-                    lowerPoints
-                )
-                pointsEarnedThisScreen += topPoints + lowerPoints
-                isTargetScreenMComplete = true
-                return true
-            }
+            else -> Unit
         }
         return false
     }
 
-    fun recordEquationUponSubmission(block: MathBlockState): Boolean {
-        val key = equationKey(block) ?: return false
-        if (key in recordedEquations) return false
-        recordedEquations.add(key)
+    fun recordNumberPairUponSubmission(block: MathBlockState): Boolean {
+        val key = numberPairKey(block) ?: return false
+        if (key in recordedNumberPairs) return false
+        recordedNumberPairs.add(key)
         return true
     }
 
-    fun isEquationRecorded(block: MathBlockState): Boolean =
-        equationKey(block)?.let { it in recordedEquations } == true
+    fun isNumberPairRecorded(block: MathBlockState): Boolean =
+        numberPairKey(block)?.let { it in recordedNumberPairs } == true
 
-    private fun equationKey(block: MathBlockState): String? {
-        val op = block.OP.Value
-        var x = block.X.Value
-        var y = block.Y.Value
-        if ((op == "+" || op == "*" || op == "×") && x > y) {
-            val swap = x
-            x = y
-            y = swap
-        }
-        if (x.toFloatOrNull() == null || y.toFloatOrNull() == null) return null
-        return "$x$op$y"
+    private fun numberPairKey(block: MathBlockState): String? {
+        val x = block.X.Value.toFloatOrNull() ?: return null
+        val y = block.Y.Value.toFloatOrNull() ?: return null
+        return if (x <= y) "$x:$y" else "$y:$x"
     }
     override fun canResetTargetScreenM(session: AssessmentSession): Boolean =
         submittedPhase == 0 &&
             session.pageStates.flatten().any { it.HasUserModified }
     override fun resetTargetScreenM(session: AssessmentSession) {
         session.pageStates.flatten().forEach { it.ResetToInitialValues() }
-        recordedEquations.clear()
+        recordedNumberPairs.clear()
         answerScrollDirections.clear()
         submittedPhase = 0
         pointsEarnedThisScreen = 0f
-        isLowerExpressionUnlocked = false
         isTargetScreenMComplete = false
     }
     @Composable
@@ -359,11 +337,11 @@ private fun TargetScreenMContent(
             )
         }
     }
-    val activeAssessmentBlockIndex = profile.submittedPhase.coerceIn(0, 2)
+    val activeAssessmentBlockIndex = profile.submittedPhase.coerceIn(0, 1)
     val activeAssessmentBlock = blocks.getOrNull(activeAssessmentBlockIndex)
     val activeBlockState = activeAssessmentBlock?.let { block ->
-        if (activeAssessmentBlockIndex == 2 &&
-            profile.isEquationRecorded(block) &&
+        if (activeAssessmentBlockIndex == 1 &&
+            profile.isNumberPairRecorded(block) &&
             !profile.isTargetScreenMComplete
         ) {
             Anstate.INVALID
@@ -436,7 +414,7 @@ private fun TargetScreenMContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(TargetScreenMExpressionPagerHeight),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) { page ->
                     TargetScreenMExpressionPage(
                         page = page,
@@ -551,7 +529,8 @@ private fun TargetScreenMTargetBlock(
         block.Y.Value,
         block.OP.Value,
         answerScrollDirection,
-        answerLibraries
+        answerLibraries,
+        reduceMotion
     ) {
         val operationIndex = targetPosition.HorizontalIndex
         val answerIndex = targetPosition.VerticalIndex
@@ -566,8 +545,9 @@ private fun TargetScreenMTargetBlock(
             itemCount = answerLibraries[operationIndex].size,
             direction = answerScrollDirection
         )
-        listState.animateScrollToItem(destination)
         block.Ans = answerLibraries[operationIndex][answerIndex]
+        if (reduceMotion) listState.scrollToItem(destination)
+        else listState.animateScrollToItem(destination)
     }
     ExpressionTargetBlock(
         Theme = MaterialDesign,
@@ -585,7 +565,7 @@ private fun TargetScreenMTargetBlock(
         EntitySize = 120.dp,
         EntityHeight = 130.dp,
         EntityItemHeight = 65.dp,
-        EntityTextSize = 36.sp,
+        EntityTextSize = MathEntityTextSize,
         EquationHeight = 130.dp,
         EquationTextSize = 30.sp
     )
@@ -599,15 +579,11 @@ private fun TargetScreenMExpressionPage(
     answerLibraries: List<List<MathItemSource>>
 ) {
     val firstBlockIndex = if (page == 0) 0 else 1
-    val blockCount = if (page == 0) 1 else 2
+    val blockCount = 1
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (page == 1) {
-            Arrangement.spacedBy(-TargetScreenMSourceBlockOverlap, Alignment.Top)
-        } else {
-            Arrangement.Top
-        }
+        verticalArrangement = Arrangement.Top
     ) {
         repeat(blockCount) { offset ->
             val blockIndex = firstBlockIndex + offset
@@ -619,20 +595,20 @@ private fun TargetScreenMExpressionPage(
                 TargetScreenMSourceExpression(
                     profile = profile,
                     block = block,
-                    isDuplicateInvalid = blockIndex == 2 &&
-                        profile.isEquationRecorded(block) &&
+                    isDuplicateInvalid = blockIndex == 1 &&
+                        profile.isNumberPairRecorded(block) &&
                         !profile.isTargetScreenMComplete,
                     answerLibraries = answerLibraries,
                     blockHeight = TargetScreenMSourceBlockHeight,
                     backgroundHeight = 120.dp,
                     wheelHeight = 140.dp,
                     wheelItemHeight = 70.dp,
-                    numberTextSize = 34.sp,
-                    operationTextSize = 30.sp
+                    numberTextSize = MathEntityTextSize,
+                    operationTextSize = MathEntityTextSize
                 )
-                if (blockIndex == 2 && !profile.isLowerExpressionUnlocked) {
-                    TargetScreenMDisabledOverlay()
-                } else if (blockIndex == 1 && profile.submittedPhase >= 2) {
+                if ((blockIndex == 0 && profile.submittedPhase >= 1) ||
+                    (blockIndex == 1 && profile.submittedPhase >= 2)
+                ) {
                     TargetScreenMDisabledOverlay()
                 }
             }
@@ -644,7 +620,7 @@ private fun TargetScreenMExpressionPage(
 private fun TargetScreenMDisabledOverlay() {
     Box(
         modifier = Modifier
-            .width(360.dp)
+            .width(330.dp)
             .height(120.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(Color.Black.copy(alpha = 0.42f))
@@ -704,7 +680,8 @@ private fun TargetScreenMSourceExpression(
         val direction = updateVariableWheelDirection(
             previousVariableWheelIndices,
             xState.firstVisibleItemIndex,
-            yState.firstVisibleItemIndex
+            yState.firstVisibleItemIndex,
+            block.OP.Value
         )
         profile.updateAnswerScrollDirection(block, direction)
     }
@@ -739,7 +716,12 @@ private fun TargetScreenMSourceExpression(
         NumberTextSize = numberTextSize,
         OperationTextSize = operationTextSize,
         AnimateTargetChanges = true,
-        TouchInput = !LocalAssessmentReviewMode.current
+        TouchInput = !LocalAssessmentReviewMode.current,
+        BlockWidth = 330.dp,
+        BackgroundWidth = 330.dp,
+        NumberEntityWidth = 115.dp,
+        OperationEntityWidth = 90.dp,
+        HorizontalSpacing = 0.dp
     )
 }
 @Composable
@@ -764,7 +746,9 @@ private fun TargetScreenMPageIndicator(
         }
     } else {
         Row(
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier
+                .offset(y = (-8).dp)
+                .padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

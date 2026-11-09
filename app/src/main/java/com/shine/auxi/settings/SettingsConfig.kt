@@ -20,14 +20,17 @@ data class SettingsValues(
     val darkMode: DarkModeSetting = DarkModeSetting.SYSTEM,
     val materialYou: Boolean = true,
     val useSystemFont: Boolean = false,
-    val HorizontalPagerEnabled: Boolean = false,
+    val HorizontalPagerEnabled: Boolean = true,
     val DisablePagerBackGesture: Boolean = false,
     val HomeButtonRefreshEnabled: Boolean = true,
+    val pullToRefreshEnabled: Boolean = true,
     val auxiTheme: String = "MaterialDesign",
     val reduceMotion: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
-    val submissionInteractionMode: SubmissionInteractionMode = SubmissionInteractionMode.DOUBLE_TAP,
+    val submissionInteractionMode: SubmissionInteractionMode = SubmissionInteractionMode.BOTH,
+    val longPressPagerLockEnabled: Boolean = true,
+    val autoUnlockPagerOnSubmit: Boolean = true,
     val demoModeEnabled: Boolean = false,
     val onboardingEveryRestart: Boolean = false,
     val hasCompletedOnboarding: Boolean = false
@@ -53,10 +56,13 @@ private val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
 private val HORIZONTAL_PAGER_ENABLED = booleanPreferencesKey("horizontal_pager_enabled")
 private val DISABLE_PAGER_BACK_GESTURE = booleanPreferencesKey("disable_pager_back_gesture")
 private val HOME_BUTTON_REFRESH_ENABLED = booleanPreferencesKey("home_button_refresh_enabled")
+private val PULL_TO_REFRESH_ENABLED = booleanPreferencesKey("pull_to_refresh_enabled")
 private val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
 private val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
 private val DOUBLE_TAP_TO_CONFIRM_ENABLED = booleanPreferencesKey("double_tap_to_confirm_enabled")
 private val SUBMISSION_INTERACTION_MODE = stringPreferencesKey("submission_interaction_mode")
+private val LONG_PRESS_PAGER_LOCK_ENABLED = booleanPreferencesKey("long_press_pager_lock_enabled")
+private val AUTO_UNLOCK_PAGER_ON_SUBMIT = booleanPreferencesKey("auto_unlock_pager_on_submit")
 private val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
 private val ONBOARDING_EVERY_RESTART = booleanPreferencesKey("onboarding_every_restart")
 private val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
@@ -82,11 +88,17 @@ class SettingsConfig(
     @Volatile
     private var homeButtonRefreshWasUpdated = false
     @Volatile
+    private var pullToRefreshWasUpdated = false
+    @Volatile
     private var soundWasUpdated = false
     @Volatile
     private var vibrationWasUpdated = false
     @Volatile
     private var submissionInteractionModeWasUpdated = false
+    @Volatile
+    private var longPressPagerLockWasUpdated = false
+    @Volatile
+    private var autoUnlockPagerOnSubmitWasUpdated = false
     @Volatile
     private var demoModeWasUpdated = false
     @Volatile
@@ -113,13 +125,16 @@ class SettingsConfig(
                     else savedSettings[USE_SYSTEM_FONT] ?: false,
                     HorizontalPagerEnabled = if (horizontalPagerWasUpdated) {
                         current.HorizontalPagerEnabled
-                    } else savedSettings[HORIZONTAL_PAGER_ENABLED] ?: false,
+                    } else savedSettings[HORIZONTAL_PAGER_ENABLED] ?: true,
                     DisablePagerBackGesture = if (disablePagerBackGestureWasUpdated) {
                         current.DisablePagerBackGesture
                     } else savedSettings[DISABLE_PAGER_BACK_GESTURE] ?: false,
                     HomeButtonRefreshEnabled = if (homeButtonRefreshWasUpdated) {
                         current.HomeButtonRefreshEnabled
                     } else savedSettings[HOME_BUTTON_REFRESH_ENABLED] ?: true,
+                    pullToRefreshEnabled = if (pullToRefreshWasUpdated) {
+                        current.pullToRefreshEnabled
+                    } else savedSettings[PULL_TO_REFRESH_ENABLED] ?: true,
                     reduceMotion = if (reduceMotionWasUpdated) current.reduceMotion
                     else savedSettings[REDUCE_MOTION] ?: false,
                     soundEnabled = if (soundWasUpdated) current.soundEnabled
@@ -133,12 +148,20 @@ class SettingsConfig(
                             runCatching {
                                 SubmissionInteractionMode.valueOf(SavedMode)
                             }.getOrNull()
-                        } ?: if (savedSettings[DOUBLE_TAP_TO_CONFIRM_ENABLED] ?: true) {
-                            SubmissionInteractionMode.DOUBLE_TAP
-                        } else {
-                            SubmissionInteractionMode.SUBMIT_BUTTON
-                        }
+                        } ?: savedSettings[DOUBLE_TAP_TO_CONFIRM_ENABLED]?.let { LegacyDoubleTapEnabled ->
+                            if (LegacyDoubleTapEnabled) {
+                                SubmissionInteractionMode.DOUBLE_TAP
+                            } else {
+                                SubmissionInteractionMode.SUBMIT_BUTTON
+                            }
+                        } ?: SubmissionInteractionMode.BOTH
                     },
+                    longPressPagerLockEnabled = if (longPressPagerLockWasUpdated) {
+                        current.longPressPagerLockEnabled
+                    } else savedSettings[LONG_PRESS_PAGER_LOCK_ENABLED] ?: true,
+                    autoUnlockPagerOnSubmit = if (autoUnlockPagerOnSubmitWasUpdated) {
+                        current.autoUnlockPagerOnSubmit
+                    } else savedSettings[AUTO_UNLOCK_PAGER_ON_SUBMIT] ?: true,
                     demoModeEnabled = if (demoModeWasUpdated) current.demoModeEnabled
                     else savedSettings[DEMO_MODE_ENABLED] ?: false,
                     onboardingEveryRestart = savedSettings[ONBOARDING_EVERY_RESTART] ?: false,
@@ -174,6 +197,9 @@ class SettingsConfig(
         if (updated.HomeButtonRefreshEnabled != _current.value.HomeButtonRefreshEnabled) {
             homeButtonRefreshWasUpdated = true
         }
+        if (updated.pullToRefreshEnabled != _current.value.pullToRefreshEnabled) {
+            pullToRefreshWasUpdated = true
+        }
         if (updated.reduceMotion != _current.value.reduceMotion) {
             reduceMotionWasUpdated = true
         }
@@ -185,6 +211,12 @@ class SettingsConfig(
         }
         if (updated.submissionInteractionMode != _current.value.submissionInteractionMode) {
             submissionInteractionModeWasUpdated = true
+        }
+        if (updated.longPressPagerLockEnabled != _current.value.longPressPagerLockEnabled) {
+            longPressPagerLockWasUpdated = true
+        }
+        if (updated.autoUnlockPagerOnSubmit != _current.value.autoUnlockPagerOnSubmit) {
+            autoUnlockPagerOnSubmitWasUpdated = true
         }
         if (updated.demoModeEnabled != _current.value.demoModeEnabled) {
             demoModeWasUpdated = true
@@ -201,11 +233,14 @@ class SettingsConfig(
                     preferences[HORIZONTAL_PAGER_ENABLED] = updated.HorizontalPagerEnabled
                     preferences[DISABLE_PAGER_BACK_GESTURE] = updated.DisablePagerBackGesture
                     preferences[HOME_BUTTON_REFRESH_ENABLED] = updated.HomeButtonRefreshEnabled
+                    preferences[PULL_TO_REFRESH_ENABLED] = updated.pullToRefreshEnabled
                     preferences[REDUCE_MOTION] = updated.reduceMotion
                     preferences[SOUND_ENABLED] = updated.soundEnabled
                     preferences[VIBRATION_ENABLED] = updated.vibrationEnabled
                     preferences[SUBMISSION_INTERACTION_MODE] =
                         updated.submissionInteractionMode.name
+                    preferences[LONG_PRESS_PAGER_LOCK_ENABLED] = updated.longPressPagerLockEnabled
+                    preferences[AUTO_UNLOCK_PAGER_ON_SUBMIT] = updated.autoUnlockPagerOnSubmit
                     preferences[DEMO_MODE_ENABLED] = updated.demoModeEnabled
                     preferences[ONBOARDING_EVERY_RESTART] = updated.onboardingEveryRestart
                     preferences.remove(HAS_COMPLETED_ONBOARDING)
