@@ -1,0 +1,1058 @@
+package com.shine.auxi
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.GachaManager
+import com.shine.auxi.remote.AuthManager
+import com.shine.auxi.screens.LocalAssessmentReviewMode
+import com.shine.auxi.screens.OverflowingPaletteResettable
+import com.shine.auxi.screens.MathBlockState
+import com.shine.auxi.screens.TargetScreenMSubmission
+import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.settings.LocalSoundEnabled
+import com.shine.auxi.settings.LocalVibrationEnabled
+import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.DifficultyLevel
+import com.shine.auxi.settings.MainSettingsUI
+import com.shine.auxi.settings.SettingsConfig
+import com.shine.auxi.settings.SubmissionInteractionMode
+import com.shine.auxi.DevPlayGroundState
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.toPoints
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+
+private fun List<Anstate>.completionOutcomeTitle(): String {
+    val summaryState = when {
+        isEmpty() || any { it == Anstate.INVALID || it == Anstate.MATHERR } ->
+            Anstate.INVALID
+        any { it == Anstate.PERCH } -> Anstate.PERCH
+        any { it == Anstate.TRIVIAL } -> Anstate.TRIVIAL
+        else -> Anstate.VALID
+    }
+    return when (summaryState) {
+        Anstate.VALID -> "Target Completed!"
+        Anstate.INVALID, Anstate.MATHERR -> "Not Quite, Good Try Anyway"
+        Anstate.TRIVIAL -> "It Gets the Job Done... I guess."
+        Anstate.PERCH -> "Almost there, but not Really."
+    }
+}
+private fun MathBlockState.coerceAnswerToExpression(
+    answerLibraries: List<List<MathItemSource>>
+) {
+    val operationIndex = MathEngine.CoerceHorizontalIndex(OP.Value)
+    val library = answerLibraries.getOrNull(operationIndex) ?: return
+    val x = X.Value.toFloatOrNull() ?: return
+    val y = Y.Value.toFloatOrNull() ?: return
+    val result = MathEngine.Calculate(x, OP.Value, y)
+    if (result == null && (OP.Value == "/" || OP.Value == "÷") && y == 0f) {
+        Ans = library.firstOrNull { it.Display == "?" || it.Value == "?" }
+            ?: MathItemSource("?", "?")
+        return
+    }
+    val actual = result ?: return
+    Ans = library.firstOrNull { item ->
+        item.Value.toFloatOrNull()?.let { abs(it - actual) < 0.01f } == true
+    } ?: run {
+        val display = if (actual % 1f == 0f) actual.toInt().toString() else actual.toString()
+        MathItemSource(Display = display, Value = actual.toString())
+    }
+}
+
+private enum class OnboardingFlowPage {
+    WELCOME,
+    ACCOUNT_SETUP,
+    TUTORIAL
+}
+
+@Composable
+fun MainAppScreen(
+    settingsConfig: SettingsConfig
+) {
+    val settings by settingsConfig.current.collectAsState()
+    val settingsLoaded by settingsConfig.isLoaded.collectAsState()
+    val reduceMotion = settings.reduceMotion
+    val scope = rememberCoroutineScope()
+    val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
+    val submittedPagerIds = remember { mutableStateMapOf<Long, Boolean>() }
+    val completionReveals = remember { mutableStateMapOf<Long, SubmissionReveal>() }
+    var currentPagerPage by remember { mutableIntStateOf(0) }
+    var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
+    var isPagerLocked by remember { mutableStateOf(false) }
+    var showLongPressPagerTutorial by remember { mutableStateOf(false) }
+    var awaitingLongPressPagerTutorial by remember { mutableStateOf(false) }
+    var longPressTutorialPageAtDismiss by remember { mutableIntStateOf(0) }
+    var tutorialLockRequest by remember { mutableIntStateOf(0) }
+    var isShufflingComplete by remember { mutableStateOf(false) }
+    var pointsUsed by remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
+    val tutorialPreferences = remember(context) {
+        context.getSharedPreferences("auxiliary_tutorials", android.content.Context.MODE_PRIVATE)
+    }
+    var hasSeenLongPressPagerTutorial by remember(context) {
+        mutableStateOf(tutorialPreferences.getBoolean("long_press_pager_tutorial_seen", false))
+    }
+    val gachaManager = remember { GachaManager(context, scope) }
+    val DevPlayGround = remember { DevPlayGroundState() }
+    var developerOptionsRevealed by remember { mutableStateOf(false) }
+    val isDemoMode = settings.demoModeEnabled
+    val doubleTapSubmissionEnabled =
+        settings.submissionInteractionMode != SubmissionInteractionMode.SUBMIT_BUTTON
+    val submitButtonShown =
+        settings.submissionInteractionMode != SubmissionInteractionMode.DOUBLE_TAP
+    var showSettings by remember { mutableStateOf(false) }
+    var horizontalPagerAtSettingsOpen by remember {
+        mutableStateOf(settings.HorizontalPagerEnabled)
+    }
+    var showPagerDirectionTutorial by remember { mutableStateOf(false) }
+    fun queueLongPressPagerTutorial() {
+        if (settings.longPressPagerLockEnabled && !hasSeenLongPressPagerTutorial) {
+            longPressTutorialPageAtDismiss = currentPagerPage
+            awaitingLongPressPagerTutorial = true
+        }
+    }
+    LaunchedEffect(settings.longPressPagerLockEnabled) {
+        if (!settings.longPressPagerLockEnabled) isPagerLocked = false
+    }
+    LaunchedEffect(acceptedSubmissionVersion) {
+        if (acceptedSubmissionVersion > 0 && settings.autoUnlockPagerOnSubmit) {
+            isPagerLocked = false
+        }
+    }
+    LaunchedEffect(settingsLoaded) {
+        if (!settingsLoaded) return@LaunchedEffect
+        val versionPreferences = context.getSharedPreferences(
+            "auxiliary_app_version",
+            android.content.Context.MODE_PRIVATE
+        )
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val currentVersionCode = packageInfo.longVersionCode.toInt()
+        val previousVersionCode = versionPreferences.getInt("last_seen_version_code", 0)
+        val hasVersionBumped = currentVersionCode > previousVersionCode &&
+            (previousVersionCode > 0 || packageInfo.lastUpdateTime > packageInfo.firstInstallTime)
+        if (hasVersionBumped && settings.hasCompletedOnboarding) {
+            showPagerDirectionTutorial = true
+        }
+        versionPreferences.edit {
+            putInt("last_seen_version_code", currentVersionCode)
+        }
+    }
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val lifecycle = lifecycleOwner?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                developerOptionsRevealed = false
+                showSettings = false
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    var showOnboarding by remember { mutableStateOf(false) }
+    var showPostOnboardingTutorial by remember { mutableStateOf(false) }
+    var onboardingFlowPage by remember { mutableStateOf(OnboardingFlowPage.WELCOME) }
+    var tutorialRefreshActive by remember { mutableStateOf(false) }
+    var tutorialRefreshRequested by remember { mutableStateOf(false) }
+    val onboardingOutroProgress = remember { Animatable(0f) }
+    var isProfileCardOpen by remember { mutableStateOf(false) }
+    var isDoubleTapConfirmOverlayVisible by remember { mutableStateOf(false) }
+    val reviewedPageIds = remember { mutableStateMapOf<Long, Boolean>() }
+    var settingsIsHome by remember { mutableStateOf(true) }
+    val settingsBackProgress = remember {
+        Animatable(0f)
+    }
+    PredictiveBackHandler(
+        enabled = showSettings && settingsIsHome
+    ) { progress ->
+        try {
+            progress.collect { event ->
+                settingsBackProgress.snapTo(event.progress)
+            }
+            settingsBackProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(300, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+            showSettings = false
+            showPagerDirectionTutorial =
+                settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
+            settingsBackProgress.snapTo(0f)
+        } catch (e: CancellationException) {
+            settingsBackProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(300, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+            throw e
+        }
+    }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var isCommitted by remember { mutableStateOf(false) }
+    suspend fun runLoadingSequence(action: suspend () -> Unit): Boolean {
+        isRefreshing = true
+        isCommitted = false
+        isShufflingComplete = false
+        pointsUsed = 0f
+        try {
+            delay(1000L.milliseconds)
+            action()
+            isCommitted = true
+            return true
+        } catch (e: CancellationException) {
+            isRefreshing = false
+            isCommitted = false
+            isShufflingComplete = false
+            throw e
+        } catch (_: Exception) {
+            isRefreshing = false
+            isCommitted = false
+            isShufflingComplete = false
+            return false
+        }
+    }
+    suspend fun handleAccountSignIn() {
+        runLoadingSequence {
+            assessmentSessions.clear()
+            gachaManager.resetProgress()
+            try {
+                val loaded = gachaManager.loadAccountProgress()
+                if (loaded) {
+                    gachaManager.retryPendingAssessmentRewards()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+            gachaManager.initialize()
+        }
+    }
+    suspend fun refreshActiveDeck() {
+        if (isDemoMode) {
+            DevPlayGround.refreshDeck()
+        } else {
+            val pointsBefore = gachaManager.totalPoints
+            gachaManager.executePull()
+            pointsUsed = (pointsBefore - gachaManager.totalPoints).coerceAtLeast(0f)
+        }
+    }
+    LaunchedEffect(settingsLoaded) {
+        if (!settingsLoaded) return@LaunchedEffect
+        if (isDemoMode) {
+            DevPlayGround.initializeDeck()
+            isRefreshing = false
+            isCommitted = true
+            isShufflingComplete = true
+        } else {
+            runLoadingSequence {
+                try {
+                    AuthManager.AwaitSession()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+                if (AuthManager.IsSignedIn()) {
+                    try {
+                        val loaded = gachaManager.loadAccountProgress()
+                        if (loaded) {
+                            gachaManager.retryPendingAssessmentRewards()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                gachaManager.initialize()
+            }
+        }
+    }
+    LaunchedEffect(settingsLoaded) {
+        if (settingsLoaded && (isDemoMode && settings.onboardingEveryRestart ||
+                    !settings.hasCompletedOnboarding)
+        ) {
+            onboardingFlowPage = OnboardingFlowPage.WELCOME
+            showOnboarding = true
+        }
+    }
+    LaunchedEffect(showOnboarding) {
+        if (showOnboarding) {
+            onboardingFlowPage = OnboardingFlowPage.WELCOME
+            tutorialRefreshRequested = false
+            tutorialRefreshActive = false
+        }
+    }
+    fun finishOnboarding() {
+        scope.launch {
+            settingsConfig.update { it.copy(hasCompletedOnboarding = true) }
+            onboardingOutroProgress.snapTo(0f)
+            onboardingOutroProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(700, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+            showOnboarding = false
+            showPostOnboardingTutorial = true
+            onboardingOutroProgress.snapTo(0f)
+        }
+    }
+    BackHandler(enabled = showOnboarding && onboardingFlowPage != OnboardingFlowPage.TUTORIAL) {
+        when (onboardingFlowPage) {
+            OnboardingFlowPage.ACCOUNT_SETUP -> {
+                onboardingFlowPage = OnboardingFlowPage.WELCOME
+            }
+            OnboardingFlowPage.WELCOME -> finishOnboarding()
+            OnboardingFlowPage.TUTORIAL -> Unit
+        }
+    }
+    LaunchedEffect(isDemoMode) {
+        if (isDemoMode && DevPlayGround.deck.isEmpty()) {
+            DevPlayGround.initializeDeck()
+        }
+    }
+    val deck = if (isDemoMode) DevPlayGround.deck else gachaManager.activeDeck
+    val resetAvailability = remember { mutableStateMapOf<Int, Boolean>() }
+    LaunchedEffect(deck) {
+        val ActivePageIds = deck.mapTo(mutableSetOf()) { it.id }
+        val ActiveAssessmentIds = deck.mapNotNullTo(mutableSetOf<Long>()) {
+            it.assessment?.id
+        }
+        submittedPagerIds.keys
+            .filterNot { it in ActivePageIds }
+            .forEach { PageId -> submittedPagerIds.remove(PageId) }
+        completionReveals.keys.filterNot { it in ActivePageIds }
+            .forEach { PageId -> completionReveals.remove(PageId) }
+        reviewedPageIds.keys.filterNot { it in ActivePageIds }
+            .forEach { PageId -> reviewedPageIds.remove(PageId) }
+        assessmentSessions.keys
+            .filterNot { it in ActiveAssessmentIds }
+            .forEach { AssessmentId -> assessmentSessions.remove(AssessmentId) }
+    }
+    fun isPageSubmitted(PageIndex: Int): Boolean {
+        val Entry = deck.getOrNull(PageIndex) ?: return false
+        val Assessment = Entry.assessment ?: return false
+        return submittedPagerIds[Entry.id] == true ||
+                assessmentSessions[Assessment.id]?.scoreAwarded == true
+    }
+    fun canSubmitPage(PageIndex: Int): Boolean =
+        deck.getOrNull(PageIndex)?.let { Entry ->
+            Entry.assessment != null &&
+                !isPageSubmitted(PageIndex) &&
+                ((Entry.profile as? TargetScreenMSubmission)
+                    ?.canSubmitTargetScreenM() ?: true)
+        } == true
+
+    fun canResetPage(PageIndex: Int): Boolean {
+        val Profile = deck.getOrNull(PageIndex)?.profile ?: return false
+        if (Profile is OverflowingPaletteResettable) {
+            return Profile.canResetOverflowingPalette()
+        }
+        if (isPageSubmitted(PageIndex)) return false
+        val Assessment = deck.getOrNull(PageIndex)?.assessment ?: return false
+        val Session = assessmentSessions[Assessment.id] ?: return false
+        if (Profile is TargetScreenMSubmission) {
+            return Profile.canResetTargetScreenM(Session)
+        }
+        return Session.pageStates.flatten().any { it.HasUserModified }
+    }
+
+    LaunchedEffect(deck) {
+        deck.forEach { Entry ->
+            Entry.assessment?.let { Assessment ->
+                assessmentSessions.getOrPut(Assessment.id) {
+                    AssessmentSession(Assessment)
+                }
+            }
+        }
+        snapshotFlow {
+            deck.indices.associateWith { PageIndex -> canResetPage(PageIndex) }
+        }.collect { Availability ->
+            resetAvailability.clear()
+            resetAvailability.putAll(Availability)
+        }
+    }
+
+    fun resetPage(PageIndex: Int) {
+        val Profile = deck.getOrNull(PageIndex)?.profile ?: return
+        if (Profile is OverflowingPaletteResettable) {
+            if (Profile.canResetOverflowingPalette()) {
+                Profile.resetOverflowingPalette()
+            }
+            return
+        }
+        if (!canResetPage(PageIndex)) return
+        val Assessment = deck.getOrNull(PageIndex)?.assessment ?: return
+        val Session = assessmentSessions[Assessment.id] ?: return
+        if (Profile is TargetScreenMSubmission) {
+            Profile.resetTargetScreenM(Session)
+            return
+        }
+        Session.pageStates
+            .flatten()
+            .forEach { MathBlock -> MathBlock.ResetToInitialValues() }
+    }
+
+    fun submitPage(PageIndex: Int): Boolean {
+        if (!canSubmitPage(PageIndex)) return false
+        val Entry = deck.getOrNull(PageIndex) ?: return false
+        val Assessment = Entry.assessment ?: return false
+        val Session = assessmentSessions.getOrPut(Assessment.id) {
+            AssessmentSession(Assessment)
+        }
+        if (Session.scoreAwarded) {
+            submittedPagerIds[Entry.id] = true
+            return false
+        }
+        val Profile = Entry.profile
+        if (Profile is TargetScreenMSubmission) {
+            val pointEvents = mutableListOf<Pair<String, Float>>()
+            val WasAccepted = Profile.submitTargetScreenM(Session) { EventId, EarnedPoints ->
+                pointEvents += EventId to EarnedPoints
+            }
+            if (WasAccepted) {
+                acceptedSubmissionVersion++
+                if (Profile.isTargetScreenMComplete) {
+                    val TargetBlocks = Session.pageStates.firstOrNull().orEmpty()
+                    val ResultBlocks = TargetBlocks.take(2)
+                    val ResultStates = ResultBlocks.map { Block ->
+                        Block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+                    }
+                    val Reveal = SubmissionReveal(
+                        key = "${Entry.id}:$acceptedSubmissionVersion",
+                        pageId = Entry.id,
+                        difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.MEDIUM),
+                        points = Profile.pointsEarnedThisScreen,
+                        outcomeTitle = ResultStates.completionOutcomeTitle(),
+                        pointEvents = pointEvents
+                    )
+                    completionReveals[Entry.id] = Reveal
+                    scope.launch {
+                        delay(2000L.milliseconds)
+                        if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
+                            Reveal.isShown = true
+                            if (!isDemoMode) {
+                                Reveal.pointEvents.forEach { (EventId, EarnedPoints) ->
+                                    gachaManager.addPoints(EventId, EarnedPoints)
+                                }
+                            }
+                        }
+                    }
+                } else if (!isDemoMode) {
+                    pointEvents.forEach { (EventId, EarnedPoints) ->
+                        gachaManager.addPoints(EventId, EarnedPoints)
+                    }
+                }
+            }
+            if (Profile.isTargetScreenMComplete) {
+                submittedPagerIds[Entry.id] = true
+                Session.scoreAwarded = true
+                Session.isCompleted = true
+            }
+            return WasAccepted
+        }
+        val IsTargetAssessment = Assessment.type == AssessmentType.RANDOM
+        val ScoreStates = if (IsTargetAssessment) {
+            listOfNotNull(Session.pageStates.firstOrNull()?.firstOrNull())
+        } else {
+            Session.pageStates.flatten()
+        }
+        // Submission may happen before the answer-wheel animation catches up.
+        // Coerce the model synchronously so scoring always uses the current expression.
+        ScoreStates.forEach { it.coerceAnswerToExpression(Assessment.answerLibraries) }
+        val EvaluatedStates = ScoreStates.map { MathBlock ->
+            MathBlock.Evaluate(
+                isAutomaticEnabled = true,
+                compareTarget = IsTargetAssessment
+            )
+        }
+        val Score = EvaluatedStates.sumOf { it.toPoints().toDouble() }.toFloat()
+        acceptedSubmissionVersion++
+        val Reveal = SubmissionReveal(
+            key = "${Entry.id}:$acceptedSubmissionVersion",
+            pageId = Entry.id,
+            difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.EASY),
+            points = Score,
+            outcomeTitle = EvaluatedStates.completionOutcomeTitle(),
+            pointEvents = listOf(Session.id to Score)
+        )
+        completionReveals[Entry.id] = Reveal
+        scope.launch {
+            delay(2000L.milliseconds)
+            if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
+                Reveal.isShown = true
+                if (!isDemoMode) {
+                    Reveal.pointEvents.forEach { (EventId, EarnedPoints) ->
+                        gachaManager.addPoints(EventId, EarnedPoints)
+                    }
+                }
+            }
+        }
+        submittedPagerIds[Entry.id] = true
+        Session.scoreAwarded = true
+        Session.isCompleted = true
+        return true
+    }
+    DoubleTapConfirmHost(
+        enabled = !showSettings && !isProfileCardOpen && !isRefreshing,
+        gestureEnabled = doubleTapSubmissionEnabled &&
+                !showSettings && !isProfileCardOpen && !isRefreshing &&
+                !showOnboarding && !showPostOnboardingTutorial &&
+                !showPagerDirectionTutorial && !showLongPressPagerTutorial &&
+                completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
+                reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true,
+        submissionVersion = acceptedSubmissionVersion,
+        reduceMotion = reduceMotion,
+        longPressEnabled = settings.longPressPagerLockEnabled &&
+                !showSettings && !isProfileCardOpen && !isRefreshing &&
+                !showOnboarding && !showPostOnboardingTutorial &&
+                !showPagerDirectionTutorial && !showLongPressPagerTutorial &&
+                (isPagerLocked || (
+                    completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
+                        reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true
+                    )),
+        isPagerLocked = isPagerLocked,
+        tutorialLockRequest = tutorialLockRequest,
+        onPagerLockChanged = { isPagerLocked = it },
+        onOverlayVisibilityChanged = { isDoubleTapConfirmOverlayVisible = it },
+        onDoubleTap = { submitPage(currentPagerPage) }
+    ) {
+        CompositionLocalProvider(
+            LocalReduceMotion provides reduceMotion,
+            LocalSoundEnabled provides settings.soundEnabled,
+            LocalVibrationEnabled provides settings.vibrationEnabled
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ExpandingVerticalPager(
+                    ShowPostOnboardingTutorial = showPostOnboardingTutorial,
+                    ShowPagerDirectionTutorial = showPagerDirectionTutorial,
+                    onPostOnboardingTutorialFinished = {
+                        showPostOnboardingTutorial = false
+                        queueLongPressPagerTutorial()
+                    },
+                    onPagerDirectionTutorialFinished = {
+                        showPagerDirectionTutorial = false
+                        queueLongPressPagerTutorial()
+                    },
+                    ShowLongPressPagerTutorial = showLongPressPagerTutorial,
+                    PagerLocked = isPagerLocked,
+                    onLongPressPagerTutorialDismissed = {
+                        showLongPressPagerTutorial = false
+                        awaitingLongPressPagerTutorial = false
+                        hasSeenLongPressPagerTutorial = true
+                        tutorialPreferences.edit {
+                            putBoolean("long_press_pager_tutorial_seen", true)
+                        }
+                    },
+                    onLongPressPagerTutorialLock = {
+                        showLongPressPagerTutorial = false
+                        awaitingLongPressPagerTutorial = false
+                        hasSeenLongPressPagerTutorial = true
+                        tutorialPreferences.edit {
+                            putBoolean("long_press_pager_tutorial_seen", true)
+                        }
+                        tutorialLockRequest++
+                    },
+                    deck = deck,
+                    pageCount = deck.size,
+                    DemoModeEnabled = isDemoMode,
+                    HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
+                    PullToRefreshEnabled = settings.pullToRefreshEnabled,
+                    HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
+                    ShowLoadingOverlay = !tutorialRefreshActive,
+                    PagerGestureExclusionEnabled = settings.DisablePagerBackGesture &&
+                            !showSettings && !isProfileCardOpen && !isRefreshing &&
+                            !isDoubleTapConfirmOverlayVisible,
+                    totalPoints = gachaManager.totalPoints,
+                    lifetimePoints = gachaManager.lifetimePoints,
+                    isRefreshing = isRefreshing,
+                    onRefreshingChange = { isRefreshing = it },
+                    isCommitted = isCommitted,
+                    onCommittedChange = { isCommitted = it },
+                    isShufflingComplete = isShufflingComplete,
+                    onShufflingCompleteChange = { isShufflingComplete = it },
+                    pointsUsed = pointsUsed,
+                    ShowSubmitButton = submitButtonShown,
+                    onSubmitCurrentPage = { PageIndex -> submitPage(PageIndex) },
+                    isSubmitEnabled = ::canSubmitPage,
+                    isResetEnabled = { PageIndex ->
+                        resetAvailability[PageIndex] ?: canResetPage(PageIndex)
+                    },
+                    onCurrentPageChanged = { pageIndex ->
+                        currentPagerPage = pageIndex
+                        if (awaitingLongPressPagerTutorial &&
+                            pageIndex != longPressTutorialPageAtDismiss
+                        ) {
+                            awaitingLongPressPagerTutorial = false
+                            if (settings.longPressPagerLockEnabled && !hasSeenLongPressPagerTutorial) {
+                                showLongPressPagerTutorial = true
+                            }
+                        }
+                    },
+                    onRefreshAnimationComplete = {},
+                    onAccountSignIn = { scope.launch { handleAccountSignIn() } },
+                    onSignOut = {
+                        scope.launch {
+                            runLoadingSequence {
+                                assessmentSessions.clear()
+                                gachaManager.resetProgress()
+                                gachaManager.initialize()
+                            }
+                        }
+                    },
+                    onRefresh = {
+                        if (!isRefreshing) {
+                            scope.launch {
+                                runLoadingSequence { refreshActiveDeck() }
+                            }
+                        }
+                    },
+                    onResetCurrentPage = ::resetPage,
+                    onSettingsClick = {
+                        scope.launch {
+                            settingsBackProgress.snapTo(1f)
+                            horizontalPagerAtSettingsOpen = settings.HorizontalPagerEnabled
+                            showSettings = true
+                            settingsBackProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = motionDuration(700, reduceMotion),
+                                    easing = motionEasing(reduceMotion)
+                                )
+                            )
+                        }
+                    },
+                    onProfileCardVisibilityChanged = { isProfileCardOpen = it },
+                    pageOverlayContent = { pageIndex ->
+                        val entry = deck.getOrNull(pageIndex)
+                        if (entry != null) {
+                            completionReveals[entry.id]?.let { Reveal ->
+                                SubmissionCompletionOverlay(
+                                    reveal = Reveal,
+                                    horizontalPagerEnabled = settings.HorizontalPagerEnabled,
+                                    onReview = {
+                                        if (!Reveal.isReviewing) {
+                                            Reveal.isReviewing = true
+                                            reviewedPageIds[Reveal.pageId] = true
+                                            scope.launch {
+                                                Reveal.closeProgress.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = tween(
+                                                        durationMillis = motionDuration(650, reduceMotion),
+                                                        easing = motionEasing(reduceMotion)
+                                                    )
+                                                )
+                                                completionReveals.remove(Reveal.pageId)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                ) { pageIndex ->
+                    val entry = deck.getOrNull(pageIndex)
+                    if (entry != null) {
+                        val assessment = entry.assessment
+                        if (assessment != null) {
+                            val session = assessmentSessions.getOrPut(assessment.id) {
+                                AssessmentSession(assessment)
+                            }
+                            key(entry.id) {
+                                CompositionLocalProvider(
+                                    LocalAssessmentReviewMode provides
+                                        (reviewedPageIds[entry.id] == true)
+                                ) {
+                                    entry.profile.Content(
+                                        Prepared = assessment,
+                                        Session = session,
+                                        onEarnPoints = { eventId: String, earnedPoints: Float ->
+                                                if (!isDemoMode) {
+                                                    gachaManager.addPoints(eventId, earnedPoints)
+                                                }
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            key(entry.id) {
+                                CompositionLocalProvider(
+                                    LocalAssessmentReviewMode provides
+                                        (reviewedPageIds[entry.id] == true)
+                                ) {
+                                    entry.profile.Content(
+                                        Prepared = null,
+                                        Session = null,
+                                        onEarnPoints = { eventId: String, earnedPoints: Float ->
+                                                if (!isDemoMode) {
+                                                    gachaManager.addPoints(eventId, earnedPoints)
+                                                }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showSettings) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                    )
+                }
+                if (showSettings) {
+                    MainSettingsUI(
+                        settingsConfig = settingsConfig,
+                        developerOptionsRevealed = developerOptionsRevealed,
+                        onRevealDeveloperOptions = { developerOptionsRevealed = true },
+                        isDemoMode = isDemoMode,
+                        onDemoModeChange = { Enabled ->
+                            if (Enabled != isDemoMode) {
+                                if (Enabled) DevPlayGround.refreshDeck()
+                                scope.launch {
+                                    settingsBackProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = motionDuration(700, reduceMotion),
+                                            easing = motionEasing(reduceMotion)
+                                        )
+                                    )
+                                    settingsConfig.update { it.copy(demoModeEnabled = Enabled) }
+                                    showSettings = false
+                                    showPagerDirectionTutorial =
+                                        settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
+                                    settingsBackProgress.snapTo(0f)
+                                }
+                            }
+                        },
+                        onOpenOnboarding = {
+                            scope.launch {
+                                settingsBackProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(700, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                )
+                                showSettings = false
+                                showPagerDirectionTutorial = false
+                                settingsBackProgress.snapTo(0f)
+                                showOnboarding = true
+                            }
+                        },
+                        onClose = {
+                            scope.launch {
+                                settingsBackProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(700, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                )
+                                showSettings = false
+                                showPagerDirectionTutorial =
+                                    settings.HorizontalPagerEnabled != horizontalPagerAtSettingsOpen
+                                settingsBackProgress.snapTo(0f)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                val expansion = 1f - settingsBackProgress.value
+                                val expandedRect = centeredExpansionRect(
+                                    canvasSize = size,
+                                    progress = expansion,
+                                    initialSizePx = 10.dp.toPx()
+                                )
+                                val revealPath = Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = expandedRect,
+                                            cornerRadius = CornerRadius(
+                                                x = 24.dp.toPx(),
+                                                y = 24.dp.toPx()
+                                            )
+                                        )
+                                    )
+                                }
+                                clipPath(revealPath) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            },
+                        onHomeChanged = { isHome ->
+                            settingsIsHome = isHome
+                        }
+                    )
+                }
+                if (showOnboarding) {
+                    val onboardingBackdropColor = MaterialTheme.colorScheme.background
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                val exitProgress = onboardingOutroProgress.value
+                                if (exitProgress <= 0f) {
+                                    drawRect(onboardingBackdropColor)
+                                } else {
+                                    val backdropRect = centeredExpansionRect(
+                                        canvasSize = size,
+                                        progress = 1f - exitProgress,
+                                        initialSizePx = 10.dp.toPx()
+                                    )
+                                    drawRoundRect(
+                                        color = onboardingBackdropColor,
+                                        topLeft = Offset(backdropRect.left, backdropRect.top),
+                                        size = Size(backdropRect.width, backdropRect.height),
+                                        cornerRadius = CornerRadius(24.dp.toPx())
+                                    )
+                                }
+                            }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                    )
+                    AnimatedContent(
+                        targetState = onboardingFlowPage,
+                        transitionSpec = {
+                            if (targetState.ordinal > initialState.ordinal) {
+                                slideInHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(420, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { it } + fadeIn(
+                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                ) togetherWith slideOutHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(360, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { -it / 4 } + fadeOut(
+                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                )
+                            } else {
+                                slideInHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(420, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { -it / 4 } + fadeIn(
+                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                ) togetherWith slideOutHorizontally(
+                                    animationSpec = tween(
+                                        motionDuration(360, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    )
+                                ) { it } + fadeOut(
+                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                )
+                            }
+                        },
+                        label = "OnboardingStepTransition"
+                    ) { flowPage ->
+                        when (flowPage) {
+                            OnboardingFlowPage.ACCOUNT_SETUP -> {
+                            OnboardingAccountSetup(
+                                reduceMotion = reduceMotion,
+                                onAccountSignedIn = ::handleAccountSignIn,
+                                onComplete = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
+                                onSkip = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithContent {
+                                        val expansion = 1f - onboardingOutroProgress.value
+                                        val expandedRect = centeredExpansionRect(
+                                            canvasSize = size,
+                                            progress = expansion,
+                                            initialSizePx = 10.dp.toPx()
+                                        )
+                                        val revealPath = Path().apply {
+                                            addRoundRect(
+                                                RoundRect(
+                                                    rect = expandedRect,
+                                                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                                )
+                                            )
+                                        }
+                                        clipPath(revealPath) { this@drawWithContent.drawContent() }
+                                    }
+                            )
+                            }
+                            OnboardingFlowPage.WELCOME -> {
+                            OnboardingWelcome(
+                                reduceMotion = reduceMotion,
+                                onGetStarted = {
+                                    onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                },
+                                onSkip = ::finishOnboarding,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithContent {
+                                val expansion = 1f - onboardingOutroProgress.value
+                                val expandedRect = centeredExpansionRect(
+                                    canvasSize = size,
+                                    progress = expansion,
+                                    initialSizePx = 10.dp.toPx()
+                                )
+                                val revealPath = Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = expandedRect,
+                                            cornerRadius = CornerRadius(
+                                                x = 24.dp.toPx(),
+                                                y = 24.dp.toPx()
+                                            )
+                                        )
+                                    )
+                                }
+                                clipPath(revealPath) {
+                                    this@drawWithContent.drawContent()
+                                }
+                                    }
+                            )
+                            }
+                            OnboardingFlowPage.TUTORIAL -> {
+                                OnboardingTutorial(
+                                    reduceMotion = reduceMotion,
+                                    onBackAtFirstPage = {
+                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                    },
+                                    onFinishWithRefresh = {
+                                        if (tutorialRefreshRequested) {
+                                            false
+                                        } else {
+                                            tutorialRefreshRequested = true
+                                            snapshotFlow { isRefreshing }.first { !it }
+                                            tutorialRefreshActive = true
+                                            val RefreshSucceeded = runLoadingSequence {
+                                                refreshActiveDeck()
+                                            }
+                                            if (!RefreshSucceeded) {
+                                                tutorialRefreshActive = false
+                                                tutorialRefreshRequested = false
+                                            }
+                                            RefreshSucceeded
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            val expandedRect = centeredExpansionRect(
+                                                canvasSize = size,
+                                                progress = 1f - onboardingOutroProgress.value,
+                                                initialSizePx = 10.dp.toPx()
+                                            )
+                                            val revealPath = Path().apply {
+                                                addRoundRect(
+                                                    RoundRect(
+                                                        rect = expandedRect,
+                                                        cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                                    )
+                                                )
+                                            }
+                                            clipPath(revealPath) { this@drawWithContent.drawContent() }
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (tutorialRefreshActive) {
+                    LoadingOverlay(
+                        isVisible = isRefreshing,
+                        isShufflingComplete = isShufflingComplete,
+                        pointsUsed = pointsUsed,
+                        onRevealStarted = {
+                            settingsConfig.update { it.copy(hasCompletedOnboarding = true) }
+                            showOnboarding = false
+                            showPostOnboardingTutorial = true
+                        },
+                        onRevealComplete = {
+                            isCommitted = false
+                            isRefreshing = false
+                            isShufflingComplete = false
+                            tutorialRefreshActive = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
