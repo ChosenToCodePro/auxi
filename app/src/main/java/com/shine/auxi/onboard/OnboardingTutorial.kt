@@ -4,8 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,10 +13,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,13 +24,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,21 +51,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.onboard.OnboardingColorStatusRow
+import com.shine.auxi.onboard.OnboardingExpressionBlock
+import com.shine.auxi.onboard.OnboardingMorphButton
+import com.shine.auxi.onboard.OnboardingOrbEasing
+import com.shine.auxi.onboard.OnboardingTutorialHeader
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.wheelIndex
-import com.shine.auxi.skins.BlockBackground
-import com.shine.auxi.skins.LavaBackground
-import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -130,7 +130,7 @@ fun OnboardingTutorial(
     val WheelOrbOffsetPx = with(LocalDensity.current) {
         8.dp.toPx()
     }
-    var IntroWheelTapCount by remember { mutableIntStateOf(0) }
+    var IntroWheelGuideTriggered by remember { mutableStateOf(false) }
     var IntroWheelBounds by remember { mutableStateOf<Rect?>(null) }
     val IntroNumbers = remember {
         (1..10).map { Value -> MathItemSource(Value.toString(), Value.toString()) }
@@ -150,9 +150,8 @@ fun OnboardingTutorial(
     }
     val IntroWheelState = rememberLazyListState()
     fun OnIntroWheelTap() {
-        IntroWheelTapCount++
-        if (IntroWheelTapCount >= 3) {
-            IntroWheelTapCount = 0
+        if (!IntroWheelGuideTriggered) {
+            IntroWheelGuideTriggered = true
             OrbGuideJob?.cancel()
             OrbGuideJob = TutorialScope.launch {
                 OrbGuideProgress.snapTo(0f)
@@ -371,9 +370,9 @@ fun OnboardingTutorial(
             4 -> OnboardingColorStatuses[HighlightedColorStatus].state
             else -> Anstate.INVALID
         }
-        LavaBackground(
-            modifier = Modifier.fillMaxSize(),
-            state = TutorialBackgroundState
+        LocalAuxiSkin.current.DrawBackground(
+            state = VisualState(Role = BlockRole.APPBG, ActiveIndex = 0, NumberState = TutorialBackgroundState),
+            modifier = Modifier.fillMaxSize()
         )
         AnimatedContent(
             targetState = page,
@@ -499,7 +498,7 @@ fun OnboardingTutorial(
                                     Items = IntroNumbers,
                                     TargetItem = IntroNumber,
                                     Role = BlockRole.NUMBER,
-                                    ActiveTheme = MaterialDesign,
+                                    ActiveTheme = LocalAuxiSkin.current,
                                     Width = 132.dp,
                                     Height = 190.dp,
                                     ItemHeight = 88.dp,
@@ -515,10 +514,10 @@ fun OnboardingTutorial(
                             }
                         }
                         1 -> Box(contentAlignment = Alignment.Center) {
-                            BlockBackground(
-                                State = BalanceState,
-                                Width = 340.dp,
-                                Height = 176.dp
+                            LocalAuxiSkin.current.DrawEquationFrame(
+                                state = VisualState(Role = BlockRole.SECONDARYBACK, ActiveIndex = 0, NumberState = BalanceState),
+                                width = 340.dp,
+                                height = 176.dp
                             )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -528,7 +527,7 @@ fun OnboardingTutorial(
                                     Items = BalanceItems,
                                     TargetItem = BalanceLeft,
                                     Role = BlockRole.NUMBER,
-                                    ActiveTheme = MaterialDesign,
+                                    ActiveTheme = LocalAuxiSkin.current,
                                     Width = 120.dp,
                                     Height = 150.dp,
                                     ItemHeight = 82.dp,
@@ -549,7 +548,7 @@ fun OnboardingTutorial(
                                     Items = BalanceItems,
                                     TargetItem = BalanceTarget,
                                     Role = BlockRole.NUMBER,
-                                    ActiveTheme = MaterialDesign,
+                                    ActiveTheme = LocalAuxiSkin.current,
                                     Width = 120.dp,
                                     Height = 150.dp,
                                     ItemHeight = 82.dp,
@@ -565,7 +564,7 @@ fun OnboardingTutorial(
                         }
                         2 -> OnboardingExpressionBlock(
                             BlockState = VariablePracticeState,
-                            Theme = MaterialDesign,
+                            Theme = LocalAuxiSkin.current,
                             HCEnabled = true,
                             VCEnabled = true,
                             IsAutoEvalEnabled = true,
@@ -580,7 +579,7 @@ fun OnboardingTutorial(
                         )
                         3 -> OnboardingExpressionBlock(
                             BlockState = FixedOperationState,
-                            Theme = MaterialDesign,
+                            Theme = LocalAuxiSkin.current,
                             HCEnabled = true,
                             VCEnabled = true,
                             IsAutoEvalEnabled = true,

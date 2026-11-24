@@ -11,17 +11,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
-import com.shine.auxi.AssessmentDifficulty
-import com.shine.auxi.operationInputRange
+import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
-import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.GACHA_SHAPE_POOL
+import com.shine.auxi.GradeLevel
 import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.ScreenRarity
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.operationInputRange
+
 private fun operationAssessmentConfig(operation: String) = ProbGenConf(
     RandomizeX = true,
     RandomizeY = true,
@@ -44,7 +45,15 @@ abstract class OperationAssessmentProfile(
     displayShape = displayShape,
     assessmentType = type,
     assessmentConfig = config,
-    difficulty = AssessmentDifficulty(DifficultyLevel.EASY)
+    grade = AssessmentGrade(
+        when (type) {
+            AssessmentType.ADDITION -> GradeLevel.FIRST
+            AssessmentType.SUBTRACTION -> GradeLevel.SIXTH
+            AssessmentType.MULTIPLICATION -> GradeLevel.THIRD
+            AssessmentType.DIVISION -> GradeLevel.FIFTH
+            AssessmentType.RANDOM -> GradeLevel.FIRST
+        }
+    )
 ) {
     @Composable
     final override fun Content(
@@ -61,7 +70,7 @@ abstract class OperationAssessmentProfile(
         MathAssessment(
             Prepared = assessment,
             Session = session,
-            Difficulty = requireNotNull(difficulty),
+            Grade = requireNotNull(grade),
             OnAssessmentCompleted = { score, _ ->
                 if (!session.isCompleted && !session.scoreAwarded) {
                     session.isCompleted = true
@@ -101,8 +110,8 @@ data class DivisionAssessment(
     displayShape = displayShape
 )
 @Composable
-fun DifficultyPill(
-    difficulty: AssessmentDifficulty,
+fun GradePill(
+    grade: AssessmentGrade,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -116,7 +125,7 @@ fun DifficultyPill(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = difficulty.level.label,
+                text = grade.level.label,
                 style = MaterialTheme.typography.labelMedium
             )
         }

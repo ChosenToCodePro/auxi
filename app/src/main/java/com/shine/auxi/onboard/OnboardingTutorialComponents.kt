@@ -1,7 +1,7 @@
-package com.shine.auxi
+package com.shine.auxi.onboard
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -28,8 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,17 +46,32 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.Anstate
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.BlockRole
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.OnboardingColorStatus
+import com.shine.auxi.OnboardingMotionEasing
+import com.shine.auxi.OperationList
+import com.shine.auxi.ProbGenConf
+import com.shine.auxi.VisualState
+import com.shine.auxi.buildAnswerLibraries
+import com.shine.auxi.buildDisplayAnswerLibraries
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.ExpressionTargetBlock
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.directionalWheelIndex
+import com.shine.auxi.screens.rememberWheelRotationTicks
 import com.shine.auxi.screens.updateVariableWheelDirection
 import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
-import com.shine.auxi.skins.BlockBackground
-import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -117,8 +130,19 @@ internal fun OnboardingColorStatusRow(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .background(status.color, CircleShape)
-            )
+                    .background(status.color, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val points = status.state.toPoints()
+                Text(
+                    text = if (points % 1f == 0f) points.toInt().toString() else points.toString(),
+                    color = if (status.state == Anstate.TRIVIAL) Color.White else Color.Black,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    textAlign = TextAlign.Center
+                )
+            }
             if (borderAlpha > 0f) {
                 Canvas(Modifier.size(64.dp)) {
                     val strokeWidth = 1.5.dp.toPx() + 5.5.dp.toPx() * thicknessProgress
@@ -165,8 +189,9 @@ internal fun OnboardingExpressionBlock(
     YTouchInput: Boolean,
     OPTouchInput: Boolean,
     Config: ProbGenConf,
-    Theme: AuxiTheme = MaterialDesign
+    Theme: AuxiTheme? = null
 ) {
+    val activeTheme = Theme ?: LocalAuxiSkin.current
     val EffectiveNumberItems = remember(Config.NumberRange) {
         Config.NumberRange.map { Value ->
             MathItemSource(Display = Value.toString(), Value = Value.toString())
@@ -180,7 +205,7 @@ internal fun OnboardingExpressionBlock(
     }
     OnboardingExpressionBlockContent(
         BlockState = BlockState,
-        Theme = Theme,
+        Theme = activeTheme,
         HCEnabled = HCEnabled,
         VCEnabled = VCEnabled,
         IsAutoEvalEnabled = IsAutoEvalEnabled,
@@ -402,6 +427,11 @@ private fun OnboardingExpressionBlockContent(
                 TargetOpIndex = TargetOpIndex,
                 AnsListStates = AnsListStates,
                 AnsPagerState = AnsPagerState,
+                OperationRotationTicks = rememberWheelRotationTicks(
+                    State = OPListState,
+                    ItemCount = OperationList.size,
+                    IsLooping = OPScrolling && OperationList.size > 1
+                ),
                 TargetNumberItems = TargetItems,
                 TargetListState = TargetListState,
                 CurrentState = CurrentState
@@ -445,7 +475,15 @@ private fun OnboardingExpressionSourceBlock(
         modifier = Modifier.requiredSize(width = 330.dp, height = 160.dp),
         contentAlignment = Alignment.Center
     ) {
-        BlockBackground(State = CurrentState, Width = 330.dp, Height = 120.dp)
+        Theme.DrawEquationFrame(
+            state = VisualState(
+                Role = BlockRole.SECONDARYBACK,
+                ActiveIndex = 0,
+                NumberState = CurrentState
+            ),
+            width = 330.dp,
+            height = 120.dp
+        )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -543,7 +581,7 @@ internal fun OnboardingTutorialHeader(
     }
 }
 @Composable
-internal fun OnboardingMorphButton(
+internal fun LegacyOnboardingMorphButton(
     label: String,
     enabled: Boolean,
     reduceMotion: Boolean,
@@ -595,6 +633,40 @@ internal fun OnboardingMorphButton(
             interactionSource = interaction,
             contentPadding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 else ButtonDefaults.ContentPadding
+        ) { Text(label) }
+    }
+}
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun OnboardingMorphButton(
+    label: String,
+    enabled: Boolean,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    outlined: Boolean = false
+) {
+    val buttonHeight = if (compact) 42.dp else 60.dp
+    val buttonModifier = modifier.heightIn(min = buttonHeight)
+    val buttonShapes = ButtonDefaults.shapesFor(buttonHeight)
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shapes = buttonShapes,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        ) { Text(label) }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shapes = buttonShapes,
+            contentPadding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                else ButtonDefaults.contentPaddingFor(buttonHeight)
         ) { Text(label) }
     }
 }

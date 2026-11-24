@@ -5,6 +5,8 @@ import android.content.Context.CONNECTIVITY_SERVICE
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -17,6 +19,15 @@ fun hasValidatedInternet(context: Context): Boolean {
     val manager = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
     val network = manager.activeNetwork ?: return false
     return manager.getNetworkCapabilities(network)?.hasValidatedInternet() == true
+}
+
+object NetworkStatus {
+    private val onlineState = MutableStateFlow(false)
+    val online: StateFlow<Boolean> = onlineState
+    fun refresh(context: Context) { onlineState.value = hasValidatedInternet(context) }
+    fun update(capabilities: NetworkCapabilities?) {
+        onlineState.value = capabilities?.hasValidatedInternet() == true
+    }
 }
 
 suspend fun awaitValidatedInternet(context: Context) {

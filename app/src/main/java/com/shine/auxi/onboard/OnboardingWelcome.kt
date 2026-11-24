@@ -1,4 +1,4 @@
-package com.shine.auxi
+package com.shine.auxi.onboard
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -26,10 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -41,13 +40,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.OnboardingMotionEasing
+import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.groupedSettingsShape
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -304,7 +307,7 @@ fun OnboardingWelcome(
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
                             .offset(y = GetStartedNeighborOffset),
-                        shape = groupedSettingsShape(0, 2),
+                        shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(0, 2)),
                         interactionSource = GetStartedInteraction
                     ) {
                         Text("Get Started")
@@ -315,7 +318,7 @@ fun OnboardingWelcome(
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
                             .offset(y = SkipNeighborOffset),
-                        shape = groupedSettingsShape(1, 2),
+                        shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(1, 2)),
                         interactionSource = SkipInteraction
                     ) {
                         Text("Skip, I know what I’m doing.")
@@ -326,7 +329,7 @@ fun OnboardingWelcome(
 }
 
 @SuppressLint("UseOfNonLambdaOffsetOverload")
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShrinkingColorAperture(
+private fun DrawScope.drawShrinkingColorAperture(
     color: Color,
     scale: Float,
     progress: Float
@@ -340,7 +343,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShrinkingColorA
         color = color,
         topLeft = Offset(left, top),
         size = Size(width, height),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadius, cornerRadius)
+        cornerRadius = CornerRadius(cornerRadius, cornerRadius)
     )
 }
 

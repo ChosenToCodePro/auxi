@@ -1,5 +1,4 @@
-package com.shine.auxi
-
+package com.shine.auxi.onboard
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -24,11 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,15 +43,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
@@ -58,8 +63,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
-
 @Composable
 fun OnboardingAccountSetup(
     reduceMotion: Boolean,
@@ -84,7 +87,7 @@ fun OnboardingAccountSetup(
         }
     }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var nickname by remember { mutableStateOf("") }
     var isCreatingAccount by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -211,13 +214,9 @@ fun OnboardingAccountSetup(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
+            OutlinedSecureTextField(
+                state = passwordState,
                 label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -258,7 +257,7 @@ fun OnboardingAccountSetup(
                         busy = true
                         status = "Signing in…"
                         try {
-                            AuthManager.SignIn(email, password)
+                            AuthManager.SignIn(email, passwordState.text.toString())
                             finishAccountSetup(nicknameToSync = "")
                         } catch (error: CancellationException) {
                             throw error
@@ -277,7 +276,7 @@ fun OnboardingAccountSetup(
                         }
                     }
                 },
-                enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                enabled = !busy && email.isNotBlank() && passwordState.text.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 shape = SignInShape,
                 outlined = false,
@@ -308,7 +307,7 @@ fun OnboardingAccountSetup(
                             busy = true
                             status = "Creating account…"
                             try {
-                                AuthManager.SignUp(email, password)
+                                AuthManager.SignUp(email, passwordState.text.toString())
                                 if (!AuthManager.IsSignedIn()) {
                                     status = "Account created. Check your email to confirm it, then sign in."
                                     isCreatingAccount = false
@@ -326,7 +325,7 @@ fun OnboardingAccountSetup(
                     }
                 },
                 enabled = !busy && (
-                    !isCreatingAccount || (email.isNotBlank() && password.isNotBlank())
+                    !isCreatingAccount || (email.isNotBlank() && passwordState.text.isNotBlank())
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 shape = SignUpShape,
@@ -367,14 +366,14 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 @Composable
-private fun OnboardingAccountMorphButton(
+private fun LegacyOnboardingAccountMorphButton(
     onClick: () -> Unit,
     enabled: Boolean,
     modifier: Modifier,
-    shape: androidx.compose.ui.graphics.Shape,
+    shape: Shape,
     outlined: Boolean,
     reduceMotion: Boolean,
-    pressedNeighborOffsetY: androidx.compose.ui.unit.Dp,
+    pressedNeighborOffsetY: Dp,
     onPressedChange: (Boolean) -> Unit,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -408,6 +407,51 @@ private fun OnboardingAccountMorphButton(
             modifier = AnimatedModifier,
             shape = shape,
             interactionSource = Interaction,
+            content = content
+        )
+    }
+}
+@Composable
+private fun OnboardingAccountMorphButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier,
+    shape: Shape,
+    outlined: Boolean,
+    reduceMotion: Boolean,
+    pressedNeighborOffsetY: Dp,
+    onPressedChange: (Boolean) -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val neighborOffset by animateDpAsState(
+        targetValue = pressedNeighborOffsetY,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, reduceMotion),
+            easing = motionEasing(reduceMotion)
+        ),
+        label = "OnboardingAccountButtonNeighborPush"
+    )
+    LaunchedEffect(isPressed) { onPressedChange(isPressed) }
+    val buttonShapes = ButtonDefaults.shapes(shape = shape)
+    val buttonModifier = modifier.graphicsLayer { translationY = neighborOffset.toPx() }
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shapes = buttonShapes,
+            interactionSource = interaction,
+            content = content
+        )
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = buttonModifier,
+            shapes = buttonShapes,
+            interactionSource = interaction,
             content = content
         )
     }

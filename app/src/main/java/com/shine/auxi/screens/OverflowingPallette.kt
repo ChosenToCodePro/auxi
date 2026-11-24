@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -39,23 +38,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
+import com.shine.auxi.BlockRole
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
-import com.shine.auxi.skins.LavaBackground
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.coroutineScope
@@ -377,9 +378,13 @@ fun GridPuzzleScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(BackgroundColor)) {
         if (ShowLavaLamp) {
-            LavaBackground(
-                modifier = Modifier.fillMaxSize(),
-                CustomColor = targetColor.toComposeColor()
+            LocalAuxiSkin.current.DrawBackground(
+                state = VisualState(
+                    Role = BlockRole.APPBG,
+                    ActiveIndex = 0,
+                    Tint = targetColor.toComposeColor()
+                ),
+                modifier = Modifier.fillMaxSize()
             )
         }
         Column(

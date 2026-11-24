@@ -12,7 +12,6 @@ import com.shine.auxi.remote.LocalGachaSlotResult
 import com.shine.auxi.remote.PendingAssessmentReward
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
-import com.shine.auxi.screens.TargetScreenMPreparation
 import com.shine.auxi.settings.ScoreStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,15 +116,14 @@ class GachaManager(
             }
         }
     }
-    fun retryPendingAssessmentRewards() {
+    suspend fun retryPendingAssessmentRewards() {
         val userId = AuthManager.UserId() ?: return
-        scope.launch {
-            val pendingRewards = try {
-                ScoreStorage.observePendingAssessmentRewards(context).first()
-            } catch (_: Exception) {
-                return@launch
-            }
-            for ((eventId, amount, userId1) in pendingRewards) {
+        val pendingRewards = try {
+            ScoreStorage.observePendingAssessmentRewards(context).first()
+        } catch (_: Exception) {
+            return
+        }
+        for ((eventId, amount, userId1) in pendingRewards) {
                 if (userId1 != userId) continue
                 try {
                     val progress = Send.awardAssessmentReward(
@@ -133,7 +131,7 @@ class GachaManager(
                         amount = amount
                     )
                     if (AuthManager.UserId() != userId) {
-                        return@launch
+                        return
                     }
                     totalPoints = progress.currentPoints.toFloat()
                     lifetimePoints = progress.lifetimePoints.toFloat()
@@ -151,7 +149,6 @@ class GachaManager(
                     )
                 } catch (_: Exception) {
                 }
-            }
         }
     }
     private fun persistScore() {
@@ -190,8 +187,8 @@ class GachaManager(
         val type = profile.assessmentType
         val config = profile.assessmentConfig
         val prepared = when {
-            profile is TargetScreenMPreparation ->
-                profile.prepareTargetScreenMAssessment(assessmentId)
+            profile is CustomAssessmentPreparation ->
+                profile.prepareAssessment(assessmentId)
             type != null && config != null ->
             AssessmentPreparer.Prepare(
                 id = assessmentId,

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,14 +18,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Interpolatable.Companion.lerp
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
@@ -34,19 +32,21 @@ import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.pill
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
-import com.google.android.material.loadingindicator.LoadingIndicator
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
+import com.shine.auxi.screens.TargetExponent
+import com.shine.auxi.screens.TargetPercent
+import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.TargetScreenE
 import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.TextColor
 import com.shine.auxi.ui.theme.JustWrong
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
 /* MATHEMATICAL CONFIGURATIONS */
 data class AnswerPosition(
     val HorizontalIndex: Int,
@@ -91,9 +91,7 @@ object MathEngine {
         if (HorizIdx == -1) return -1
         val V1 = XVal.toFloatOrNull() ?: return -1
         val V2 = YVal.toFloatOrNull() ?: return -1
-
         val TargetLibrary = AnswerLibraries.getOrNull(HorizIdx) ?: return -1
-
         if ((OpVal == "/" || OpVal == "÷") && V2 == 0f) {
             return TargetLibrary.indexOfFirst { it.Display == "?" || it.Value == "?" }
         }
@@ -107,9 +105,6 @@ object MathEngine {
             it.Display == TargetDisplay || it.Value == ActualValue.toString()
         }
         if (exactMatch >= 0) return exactMatch
-
-        // Float arithmetic can produce a nearby representation such as 0.30000001
-        // while the wheel library stores 0.3. Match by the app's evaluation tolerance.
         return TargetLibrary.indices.minByOrNull { index ->
             abs((TargetLibrary[index].Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) - ActualValue)
         }?.takeIf { index ->
@@ -204,14 +199,18 @@ enum class BlockRole{
     SCORE,
     PRIMARYFOREGROUND,
     SECONDARYBACK,
-    APPBG
+    APPBG,
+    OPSHBG,
+    TOGGLES
 }
 data class VisualState(
     val Role: BlockRole,
     val ActiveIndex: Int,
     val NumberState: Anstate = Anstate.INVALID,
     val Spinning: Boolean = false,
-    val Value: String? = null
+    val Value: String? = null,
+    val Tint: Color? = null,
+    val RotationTicks: Int? = null
 )
 data class MathItemSource(
     val Display : String,
@@ -311,6 +310,33 @@ val OperationLibraries: List<List<MathItemSource>> = listOf(
     MultiplicationLibrary,
     DivisionLibrary
 )
+/** Unique averages reachable from non-empty subsets of the 1–10 toggle pool. */
+val AverageToggleNumberItems: List<MathItemSource> = (1..10).map { value ->
+    MathItemSource(Display = value.toString(), Value = value.toString())
+}
+val AverageToggleSumItems: List<MathItemSource> = (0..55).map { value ->
+    MathItemSource(Display = value.toString(), Value = value.toString())
+}
+val AverageToggleCountItems: List<MathItemSource> = (0..10).map { value ->
+    MathItemSource(Display = value.toString(), Value = value.toString())
+}
+val AverageToggleAnswerLibrary: List<MathItemSource> = run {
+    val values = (1 until (1 shl AverageToggleNumberItems.size)).map { mask ->
+        val selected = AverageToggleNumberItems.mapIndexedNotNull { index, item ->
+            if (mask and (1 shl index) != 0) item.Value.toInt() else null
+        }
+        selected.sum().toFloat() / selected.size
+    }.distinctBy(::formatAverageToggleAverage).sorted()
+    (listOf(0f) + values).distinctBy(::formatAverageToggleAverage).map { average ->
+        val formatted = formatAverageToggleAverage(average)
+        MathItemSource(Display = formatted, Value = formatted)
+    }
+}
+fun formatAverageToggleAverage(value: Float): String =
+    value.toAverageToggleDisplay()
+private fun Float.toAverageToggleDisplay(): String =
+    java.math.BigDecimal.valueOf(toDouble()).setScale(2, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros().toPlainString()
 val SmoothColorEasing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
 val Interpolation = CubicBezierEasing(0.30f, 0.65f, 0f, 1f)
 val OnboardingMotionEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
@@ -486,7 +512,7 @@ abstract class PagesProfiles(
         GACHA_SHAPE_POOL.random(),
     val assessmentType: AssessmentType? = null,
     val assessmentConfig: ProbGenConf? = null,
-    val difficulty: AssessmentDifficulty? = null
+    val grade: AssessmentGrade? = null
 ) {
     @Composable
     abstract fun Content(
@@ -499,13 +525,16 @@ object PageRegistry {
     // Keep each variant explicit here so its odds can be tuned independently.
     // Repeating an entry increases its relative chance of appearing.
     val COMMON_POOL: List<() -> PagesProfiles> = listOf(
-        { TargetScreenE(AssessmentType.ADDITION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.SUBTRACTION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.MULTIPLICATION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.ADDITION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.SUBTRACTION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.MULTIPLICATION, DifficultyLevel.EASY) },
-        { TargetScreenE(AssessmentType.DIVISION, DifficultyLevel.DIFFICULT) },
+        { TargetScreenE(AssessmentType.ADDITION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.SUBTRACTION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.MULTIPLICATION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.ADDITION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.SUBTRACTION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.MULTIPLICATION, GradeLevel.SIXTH) },
+        { TargetScreenE(AssessmentType.DIVISION, GradeLevel.SIXTH) },
+        { TargetPercent() },
+        { TargetExponent() },
+        { AverageTogglePuzzle() },
         { TargetScreenM() }
     )
     val RARE_POOL: List<() -> PagesProfiles> =
@@ -520,12 +549,13 @@ enum class AssessmentType {
     DIVISION,
     RANDOM
 }
-enum class DifficultyLevel(val label: String) {
-    EASY("Easy"),
-    MEDIUM("Medium"),
-    DIFFICULT("Difficult")
+enum class GradeLevel(val label: String) {
+    FIRST("1st Grade"),
+    THIRD("3rd Grade"),
+    FIFTH("5th Grade"),
+    SIXTH("6th Grade"),
 }
-data class AssessmentDifficulty(val level: DifficultyLevel)
+data class AssessmentGrade(val level: GradeLevel)
 enum class ScreenRarity { COMMON, RARE, EPIC }                                  
 val ScreenRarity.color: Color                                                   
     get() = when (this) {
@@ -570,7 +600,19 @@ data class ProbGenConf(
     val OverrideTargetA: MathItemSource? = null,
     val AllowTrivial: Boolean = true,
     val NumberRange: IntRange = 0..10,
-    val NumberRangesByOperation: Map<String, IntRange> = emptyMap()
+    val NumberRangesByOperation: Map<String, IntRange> = emptyMap(),
+    val XNumberItems: List<MathItemSource>? = null,
+    val YNumberItems: List<MathItemSource>? = null,
+    val AnswerItemsByOperation: Map<String, List<MathItemSource>> = emptyMap(),
+    val TargetPairs: List<GeneratedTargetPair>? = null,
+    val EvaluateAsTargetPercent: Boolean = false,
+    val MaxGeneratedSourcePercent: Int? = null,
+    val InteractiveSourcePercentCap: Int? = null,
+    val InteractiveCoercionDelayMillis: Long = 1_000L
+)
+data class GeneratedTargetPair(
+    val TargetPercent: MathItemSource,
+    val TargetNumber: MathItemSource
 )
 fun buildAnswerLibraries(
     numbers: List<MathItemSource>,

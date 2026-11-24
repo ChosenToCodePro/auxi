@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi
 
 import androidx.activity.compose.BackHandler
@@ -18,12 +20,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -45,9 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.settings.LocalReduceMotion
-import com.shine.auxi.DemoModeChip
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.vertarc.ProfileAccountCard
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 @Composable
 fun TopBar(
@@ -56,6 +67,8 @@ fun TopBar(
     currentPoints: Float = 0f,
     lifetimePoints: Float = 0f,
     demoModeEnabled: Boolean = false,
+    online: Boolean = false,
+    isSyncing: Boolean = false,
     pagerLocked: Boolean = false,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
@@ -71,11 +84,20 @@ fun TopBar(
     val profileCoroutineScope = rememberCoroutineScope()
     val accountNicknameSyncJob = remember { mutableStateOf<Job?>(null) }
     val profileProgress = remember { Animatable(0f) }
+    val syncPillReveal = remember { Animatable(0f) }
     var isProfileExpanded by remember { mutableStateOf(false) }
     var isProfileCardVisible by remember { mutableStateOf(false) }
     var openSettingsAfterClose by remember { mutableStateOf(false) }
     var profileIconCenter by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(online, isSyncing) {
+        val transitionMillis = motionDuration(300, reduceMotion)
+        val transition = tween<Float>(transitionMillis)
+        syncPillReveal.animateTo(0f, transition)
+        syncPillReveal.animateTo(1f, transition)
+        delay((10_000L - transitionMillis * 2L).coerceAtLeast(0L))
+        syncPillReveal.animateTo(0f, transition)
+    }
 
     LaunchedEffect(isProfileCardVisible) {
         onProfileCardVisibilityChanged(isProfileCardVisible)
@@ -130,13 +152,53 @@ fun TopBar(
             EntityContainer(
                 Items = ScoreLibrary,
                 State = scoreListState,
-                Width = 40.dp,
+                Width = 56.dp,
                 VertScrollEnabled = false,
                 TouchInput = false,
                 ValueShift = {},
                 TextSize = 20.sp,
                 Role = BlockRole.SCORE
             )
+            if (syncPillReveal.value > 0f) {
+                Surface(
+                    color = when {
+                        isSyncing -> Color(0xFF4A90E2)
+                        online -> Color(0xFF2E9D50)
+                        else -> Color(0xFFC83D3D)
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .graphicsLayer { alpha = 0.5f }
+                        .drawWithContent {
+                            val revealWidth = size.width * syncPillReveal.value
+                            val revealHeight = size.height * syncPillReveal.value
+                            val pillBounds = androidx.compose.ui.geometry.Rect(
+                                left = (size.width - revealWidth) / 2f,
+                                top = (size.height - revealHeight) / 2f,
+                                right = (size.width + revealWidth) / 2f,
+                                bottom = (size.height + revealHeight) / 2f
+                            )
+                            val revealPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        rect = pillBounds,
+                                        cornerRadius = CornerRadius(size.height / 2f)
+                                    )
+                                )
+                            }
+                            clipPath(revealPath) { this@drawWithContent.drawContent() }
+                        }
+                ) {
+                    Text(
+                        text = if (isSyncing) "Syncing" else if (online) "Online" else "Offline",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -166,6 +228,7 @@ fun TopBar(
             }
             IconButton(
                 onClick = { isProfileExpanded = true },
+                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.onGloballyPositioned { coordinates ->
                     val position = coordinates.positionInRoot()
                     profileIconCenter = Offset(
@@ -214,7 +277,8 @@ fun TopBar(
                     onSignedIn = onAccountSignIn,
                     onSignedOut = onSignedOut,
                     scope = profileCoroutineScope,
-                    nicknameSyncJob = accountNicknameSyncJob
+                    nicknameSyncJob = accountNicknameSyncJob,
+                    online = online
                 )
             }
         }

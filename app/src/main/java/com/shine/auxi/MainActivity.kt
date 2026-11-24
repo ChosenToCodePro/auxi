@@ -1,6 +1,8 @@
 package com.shine.auxi
 import android.content.res.Configuration
-import android.os.Build
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -8,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,14 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
-import com.shine.auxi.screens.ColorType
-import com.shine.auxi.screens.GridPuzzleScreen
-import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.remote.NetworkStatus
+import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.DarkModeSetting
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SettingsOrdination
+import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.SkinRegistry
 import com.shine.auxi.ui.theme.AuxiTheme
+import com.shine.auxi.vertarc.MainAppScreen
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +45,23 @@ class MainActivity : ComponentActivity() {
         )
         window.isNavigationBarContrastEnforced = true
         setContent {
+            DisposableEffect(Unit) {
+                val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                NetworkStatus.refresh(this@MainActivity)
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        NetworkStatus.refresh(this@MainActivity)
+                    }
+                    override fun onLost(network: Network) {
+                        NetworkStatus.refresh(this@MainActivity)
+                    }
+                    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                        NetworkStatus.update(capabilities)
+                    }
+                }
+                connectivity.registerDefaultNetworkCallback(callback)
+                onDispose { runCatching { connectivity.unregisterNetworkCallback(callback) } }
+            }
             val scope = rememberCoroutineScope()
             val context = LocalContext.current
             val settingsConfig = remember { SettingsConfig(context, scope) }
@@ -49,6 +73,7 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(ordination) { ordination.start() }
             val settings by ordination.activeSettings.collectAsState()
+            val activeSkin = remember(settings.auxiTheme) { SkinRegistry.resolve(settings.auxiTheme) }
             val useDarkTheme = when (settings.darkMode) {
                 DarkModeSetting.SYSTEM -> isSystemInDarkTheme()
                 DarkModeSetting.LIGHT -> false
@@ -59,7 +84,9 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = settings.materialYou,
                 useSystemFont = settings.useSystemFont
             ) {
-                MainAppScreen(settingsConfig)
+                CompositionLocalProvider(LocalAuxiSkin provides activeSkin) {
+                    MainAppScreen(settingsConfig)
+                }
             }
         }
     }

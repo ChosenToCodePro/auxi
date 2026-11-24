@@ -11,9 +11,9 @@ object Send {
         table: String,
         data: T
     ) {
-        Connect.client
+        SyncStatus.run { Connect.client
             .from(table)
-            .insert(data)
+            .insert(data) }
     }
     suspend inline fun <reified T : @Serializable Any> updateById(
         table: String,
@@ -21,13 +21,13 @@ object Send {
         idValue: String,
         data: T
     ) {
-        Connect.client
+        SyncStatus.run { Connect.client
             .from(table)
             .update(data) {
                 filter {
                     eq(idColumn, idValue)
                 }
-            }
+            } }
     }
     suspend fun awardAssessmentReward(
         eventId: String,
@@ -40,7 +40,7 @@ object Send {
             "Reward amount must be finite and non-negative."
         }
 
-        return Connect.client
+        return SyncStatus.run { Connect.client
             .postgrest
             .rpc(
                 "award_assessment_reward",
@@ -49,7 +49,7 @@ object Send {
                     put("p_amount", amount.toDouble())
                 }
             )
-            .decodeAs<AssessmentRewardResponse>()
+            .decodeAs<AssessmentRewardResponse>() }
     }
     suspend fun commitLocalGachaRefresh(
         results: List<LocalGachaSlotResult>
@@ -57,7 +57,7 @@ object Send {
         require(results.size == 10) {
             "A refresh must contain exactly 10 slot results."
         }
-        return Connect.client
+        return SyncStatus.run { Connect.client
             .postgrest
             .rpc(
                 "commit_local_gacha_refresh",
@@ -68,15 +68,15 @@ object Send {
                     )
                 }
             )
-            .decodeAs<GachaRefreshResponse>()
+            .decodeAs<GachaRefreshResponse>() }
     }
     suspend fun updateAccountNickname(nickname: String): AccountNicknameResponse {
-        return Connect.client
+        return SyncStatus.run { Connect.client
             .postgrest
             .rpc(
                 "set_account_nickname",
                 buildJsonObject { put("p_nickname", nickname) }
             )
-            .decodeAs<AccountNicknameResponse>()
+            .decodeAs<AccountNicknameResponse>() }
     }
 }

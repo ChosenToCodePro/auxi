@@ -4,8 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,9 +27,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shine.auxi.skins.MaterialWheel
+import com.shine.auxi.BlockRole
+import com.shine.auxi.VisualState
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.Tertiary
 import com.shine.auxi.ui.theme.TextColor
 
 @Composable
@@ -130,11 +131,9 @@ private fun AuxiliaryNumberWheel(
     textSize: androidx.compose.ui.unit.TextUnit
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        MaterialWheel(
-            modifier = Modifier.fillMaxSize(),
-            Ticks = 0,
-            Rad = 8,
-            Color = Tertiary
+        LocalAuxiSkin.current.DrawBackground(
+            state = VisualState(Role = BlockRole.NUMBER, ActiveIndex = 0),
+            modifier = Modifier.fillMaxSize()
         )
         Text(
             text = "9",

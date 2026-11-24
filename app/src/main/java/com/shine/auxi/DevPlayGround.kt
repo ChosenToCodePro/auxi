@@ -15,12 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.algorithms.AssessmentPreparer
+import com.shine.auxi.algorithms.CustomAssessmentPreparation
 import com.shine.auxi.algorithms.DeckEntry
 import com.shine.auxi.screens.BonusPoints
+import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.GridPuzzle
 import com.shine.auxi.screens.TargetScreenEVariantFactories
 import com.shine.auxi.screens.TargetScreenM
-import com.shine.auxi.screens.TargetScreenMPreparation
 import com.shine.auxi.settings.SettingsOptionCard
 import com.shine.auxi.settings.groupedSettingsShape
 
@@ -43,6 +44,7 @@ private fun createDevPlayGroundDeck(Revision: Int): List<DeckEntry> {
     val Profiles: List<PagesProfiles> = TargetScreenEVariantFactories.map { Factory ->
         Factory()
     } + listOf(
+        AverageTogglePuzzle(),
         TargetScreenM(),
         GridPuzzle(),
         BonusPoints()
@@ -51,8 +53,8 @@ private fun createDevPlayGroundDeck(Revision: Int): List<DeckEntry> {
         val EntryId = -(Revision.toLong() * 100L + Index + 1L)
         val AssessmentId = -(Revision.toLong() * 1000L + Index + 1L)
         val Assessment = when {
-            Profile is TargetScreenMPreparation ->
-                Profile.prepareTargetScreenMAssessment(AssessmentId)
+            Profile is CustomAssessmentPreparation ->
+                Profile.prepareAssessment(AssessmentId)
             Profile.assessmentType != null && Profile.assessmentConfig != null ->
                 AssessmentPreparer.Prepare(
                     id = AssessmentId,

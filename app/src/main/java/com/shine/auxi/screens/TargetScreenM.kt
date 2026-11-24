@@ -2,40 +2,40 @@ package com.shine.auxi.screens
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -43,40 +43,44 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
-import com.shine.auxi.Anstate
-import com.shine.auxi.AdditionLibrary
 import com.shine.auxi.AdditionInputRange
-import com.shine.auxi.DivisionInputRange
-import com.shine.auxi.MultiplicationInputRange
-import com.shine.auxi.SubtractionInputRange
-import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.AdditionLibrary
+import com.shine.auxi.Anstate
+import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
-import com.shine.auxi.DifficultyLevel
+import com.shine.auxi.BlockRole
+import com.shine.auxi.DivisionInputRange
 import com.shine.auxi.GACHA_SHAPE_POOL
+import com.shine.auxi.GradeLevel
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
+import com.shine.auxi.MultiplicationInputRange
 import com.shine.auxi.MultiplicationLibrary
 import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.SubtractionInputRange
+import com.shine.auxi.VisualState
+import com.shine.auxi.algorithms.AssessmentSession
+import com.shine.auxi.algorithms.CustomAssessmentPreparation
+import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.algorithms.ProblemSeed
 import com.shine.auxi.buildAnswerLibraries
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
-import com.shine.auxi.algorithms.AssessmentSession
-import com.shine.auxi.algorithms.PreparedAssessment
-import com.shine.auxi.algorithms.ProblemSeed
-import com.shine.auxi.skins.MaterialDesign
-import com.shine.auxi.skins.LavaBackground
+import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
-import com.shine.auxi.settings.LocalReduceMotion
-import com.shine.auxi.screens.directionalWheelIndex
 import kotlin.math.abs
+
 val LocalOuterPagerIsHorizontal = staticCompositionLocalOf { false }
-interface TargetScreenMPreparation {
+interface TargetScreenMPreparation : CustomAssessmentPreparation {
     fun prepareTargetScreenMAssessment(id: Long): PreparedAssessment
+    override fun prepareAssessment(id: Long): PreparedAssessment =
+        prepareTargetScreenMAssessment(id)
 }
 
 interface TargetScreenMSubmission {
@@ -155,7 +159,7 @@ class TargetScreenM(
     displayShape = displayShape,
     assessmentType = AssessmentType.RANDOM,
     assessmentConfig = TargetScreenMConfig,
-    difficulty = AssessmentDifficulty(DifficultyLevel.MEDIUM)
+    grade = AssessmentGrade(GradeLevel.SIXTH)
 ), TargetScreenMPreparation, TargetScreenMSubmission {
     override var pointsEarnedThisScreen by androidx.compose.runtime.mutableFloatStateOf(0f)
         private set
@@ -358,9 +362,9 @@ private fun TargetScreenMContent(
             .background(BackgroundColor)
     ) {
         if (showLavaLamp) {
-            LavaBackground(
-                modifier = Modifier.fillMaxSize(),
-                state = activeBlockState
+            LocalAuxiSkin.current.DrawBackground(
+                state = VisualState(Role = BlockRole.APPBG, ActiveIndex = 0, NumberState = activeBlockState),
+                modifier = Modifier.fillMaxSize()
             )
         }
         Column(
@@ -375,7 +379,7 @@ private fun TargetScreenMContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                DifficultyPill(AssessmentDifficulty(DifficultyLevel.MEDIUM))
+                GradePill(AssessmentGrade(GradeLevel.SIXTH))
                 Text(
                     text = "Target Number:",
                     style = MaterialTheme.typography.displaySmall,
@@ -550,7 +554,7 @@ private fun TargetScreenMTargetBlock(
         else listState.animateScrollToItem(destination)
     }
     ExpressionTargetBlock(
-        Theme = MaterialDesign,
+        Theme = LocalAuxiSkin.current,
         AnsScrolling = true,
         BlockState = block,
         AnswerLibraries = answerLibraries,
@@ -558,7 +562,15 @@ private fun TargetScreenMTargetBlock(
         TargetOpIndex = targetOperationIndex,
         AnsListStates = answerStates,
         AnsPagerState = answerPager,
+        OperationRotationTicks = rememberValueRotationTicks(block.OP.Value, OperationList),
         TargetNumberItems = TargetScreenMTargetAnswers,
+        TargetHintOperations = remember(block.TargetValue.Value) {
+            findTargetHintOperations(
+                targetValue = block.TargetValue.Value,
+                operations = OperationList,
+                numberItemsByOperation = TargetScreenMNumberItemsByOperation
+            )
+        },
         TargetListState = targetState,
         CurrentState = block.Evaluate(true, compareTarget = true),
         BlockHeight = 150.dp,
@@ -699,7 +711,7 @@ private fun TargetScreenMSourceExpression(
     val validation = if (isDuplicateInvalid) Anstate.INVALID
     else block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
     ExpressionSourceBlock(
-        Theme = MaterialDesign,
+        Theme = LocalAuxiSkin.current,
         CurrentState = validation,
         XScrolling = true,
         YScrolling = true,

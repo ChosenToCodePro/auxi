@@ -1,5 +1,4 @@
-package com.shine.auxi
-
+package com.shine.auxi.vertarc
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -10,14 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,8 +27,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -44,32 +39,48 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
+import com.shine.auxi.Anstate
+import com.shine.auxi.AssessmentGrade
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.DevPlayGroundState
+import com.shine.auxi.ExpandingVerticalPager
+import com.shine.auxi.GradeLevel
+import com.shine.auxi.LoadingOverlay
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.OnboardingTutorial
+import com.shine.auxi.SubmissionCompletionOverlay
+import com.shine.auxi.SubmissionReveal
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.GachaManager
+import com.shine.auxi.algorithms.exponentiationItem
+import com.shine.auxi.centeredExpansionRect
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
+import com.shine.auxi.onboard.OnboardingAccountSetup
+import com.shine.auxi.onboard.OnboardingWelcome
 import com.shine.auxi.remote.AuthManager
+import com.shine.auxi.remote.NetworkStatus
+import com.shine.auxi.remote.SyncStatus
 import com.shine.auxi.screens.LocalAssessmentReviewMode
-import com.shine.auxi.screens.OverflowingPaletteResettable
+import com.shine.auxi.screens.AverageTogglePuzzleResettable
+import com.shine.auxi.screens.AverageTogglePuzzleAssessment
 import com.shine.auxi.screens.MathBlockState
+import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.TargetScreenMSubmission
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
-import com.shine.auxi.AssessmentDifficulty
-import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SubmissionInteractionMode
-import com.shine.auxi.DevPlayGroundState
-import com.shine.auxi.AssessmentType
 import com.shine.auxi.toPoints
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -94,6 +105,10 @@ private fun List<Anstate>.completionOutcomeTitle(): String {
 private fun MathBlockState.coerceAnswerToExpression(
     answerLibraries: List<List<MathItemSource>>
 ) {
+    if (OP.Value == "^") {
+        Ans = exponentiationItem(X.Value, Y.Value) ?: return
+        return
+    }
     val operationIndex = MathEngine.CoerceHorizontalIndex(OP.Value)
     val library = answerLibraries.getOrNull(operationIndex) ?: return
     val x = X.Value.toFloatOrNull() ?: return
@@ -109,7 +124,10 @@ private fun MathBlockState.coerceAnswerToExpression(
         item.Value.toFloatOrNull()?.let { abs(it - actual) < 0.01f } == true
     } ?: run {
         val display = if (actual % 1f == 0f) actual.toInt().toString() else actual.toString()
-        MathItemSource(Display = display, Value = actual.toString())
+        MathItemSource(
+            Display = display,
+            Value = actual.toString()
+        )
     }
 }
 
@@ -125,6 +143,8 @@ fun MainAppScreen(
 ) {
     val settings by settingsConfig.current.collectAsState()
     val settingsLoaded by settingsConfig.isLoaded.collectAsState()
+    val isOnline by NetworkStatus.online.collectAsState()
+    val isSyncing by SyncStatus.isSyncing.collectAsState()
     val reduceMotion = settings.reduceMotion
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
@@ -226,7 +246,10 @@ fun MainAppScreen(
             settingsBackProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = motionDuration(300, reduceMotion),
+                    durationMillis = motionDuration(
+                        300,
+                        reduceMotion
+                    ),
                     easing = motionEasing(reduceMotion)
                 )
             )
@@ -238,7 +261,10 @@ fun MainAppScreen(
             settingsBackProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
-                    durationMillis = motionDuration(300, reduceMotion),
+                    durationMillis = motionDuration(
+                        300,
+                        reduceMotion
+                    ),
                     easing = motionEasing(reduceMotion)
                 )
             )
@@ -346,7 +372,10 @@ fun MainAppScreen(
             onboardingOutroProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = motionDuration(700, reduceMotion),
+                    durationMillis = motionDuration(
+                        700,
+                        reduceMotion
+                    ),
                     easing = motionEasing(reduceMotion)
                 )
             )
@@ -373,7 +402,7 @@ fun MainAppScreen(
     val resetAvailability = remember { mutableStateMapOf<Int, Boolean>() }
     LaunchedEffect(deck) {
         val ActivePageIds = deck.mapTo(mutableSetOf()) { it.id }
-        val ActiveAssessmentIds = deck.mapNotNullTo(mutableSetOf<Long>()) {
+        val ActiveAssessmentIds = deck.mapNotNullTo(mutableSetOf()) {
             it.assessment?.id
         }
         submittedPagerIds.keys
@@ -412,6 +441,9 @@ fun MainAppScreen(
         if (Profile is TargetScreenMSubmission) {
             return Profile.canResetTargetScreenM(Session)
         }
+        if (Profile is AverageTogglePuzzleResettable) {
+            return Profile.canResetAverageToggle(Session)
+        }
         return Session.pageStates.flatten().any { it.HasUserModified }
     }
 
@@ -444,6 +476,10 @@ fun MainAppScreen(
         val Session = assessmentSessions[Assessment.id] ?: return
         if (Profile is TargetScreenMSubmission) {
             Profile.resetTargetScreenM(Session)
+            return
+        }
+        if (Profile is AverageTogglePuzzleResettable) {
+            Profile.resetAverageToggle(Session)
             return
         }
         Session.pageStates
@@ -479,7 +515,10 @@ fun MainAppScreen(
                     val Reveal = SubmissionReveal(
                         key = "${Entry.id}:$acceptedSubmissionVersion",
                         pageId = Entry.id,
-                        difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.MEDIUM),
+                        grade = Profile.grade
+                            ?: AssessmentGrade(
+                                GradeLevel.SIXTH
+                            ),
                         points = Profile.pointsEarnedThisScreen,
                         outcomeTitle = ResultStates.completionOutcomeTitle(),
                         pointEvents = pointEvents
@@ -519,17 +558,19 @@ fun MainAppScreen(
         // Coerce the model synchronously so scoring always uses the current expression.
         ScoreStates.forEach { it.coerceAnswerToExpression(Assessment.answerLibraries) }
         val EvaluatedStates = ScoreStates.map { MathBlock ->
-            MathBlock.Evaluate(
-                isAutomaticEnabled = true,
-                compareTarget = IsTargetAssessment
-            )
+            (Profile as? AverageTogglePuzzleAssessment)?.evaluateAverageToggle(MathBlock)
+                ?: MathBlock.Evaluate(
+                    isAutomaticEnabled = true,
+                    compareTarget = IsTargetAssessment
+                )
         }
         val Score = EvaluatedStates.sumOf { it.toPoints().toDouble() }.toFloat()
         acceptedSubmissionVersion++
         val Reveal = SubmissionReveal(
             key = "${Entry.id}:$acceptedSubmissionVersion",
             pageId = Entry.id,
-            difficulty = Profile.difficulty ?: AssessmentDifficulty(DifficultyLevel.EASY),
+            grade = Profile.grade
+                ?: AssessmentGrade(GradeLevel.FIRST),
             points = Score,
             outcomeTitle = EvaluatedStates.completionOutcomeTitle(),
             pointEvents = listOf(Session.id to Score)
@@ -566,9 +607,9 @@ fun MainAppScreen(
                 !showOnboarding && !showPostOnboardingTutorial &&
                 !showPagerDirectionTutorial && !showLongPressPagerTutorial &&
                 (isPagerLocked || (
-                    completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
-                        reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true
-                    )),
+                        completionReveals[deck.getOrNull(currentPagerPage)?.id] == null &&
+                                reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true
+                        )),
         isPagerLocked = isPagerLocked,
         tutorialLockRequest = tutorialLockRequest,
         onPagerLockChanged = { isPagerLocked = it },
@@ -614,6 +655,8 @@ fun MainAppScreen(
                     deck = deck,
                     pageCount = deck.size,
                     DemoModeEnabled = isDemoMode,
+                    Online = isOnline,
+                    IsSyncing = isSyncing,
                     HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
                     PullToRefreshEnabled = settings.pullToRefreshEnabled,
                     HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
@@ -674,8 +717,13 @@ fun MainAppScreen(
                             settingsBackProgress.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = motionDuration(700, reduceMotion),
-                                    easing = motionEasing(reduceMotion)
+                                    durationMillis = motionDuration(
+                                        700,
+                                        reduceMotion
+                                    ),
+                                    easing = motionEasing(
+                                        reduceMotion
+                                    )
                                 )
                             )
                         }
@@ -696,8 +744,13 @@ fun MainAppScreen(
                                                 Reveal.closeProgress.animateTo(
                                                     targetValue = 0f,
                                                     animationSpec = tween(
-                                                        durationMillis = motionDuration(650, reduceMotion),
-                                                        easing = motionEasing(reduceMotion)
+                                                        durationMillis = motionDuration(
+                                                            650,
+                                                            reduceMotion
+                                                        ),
+                                                        easing = motionEasing(
+                                                            reduceMotion
+                                                        )
                                                     )
                                                 )
                                                 completionReveals.remove(Reveal.pageId)
@@ -719,15 +772,15 @@ fun MainAppScreen(
                             key(entry.id) {
                                 CompositionLocalProvider(
                                     LocalAssessmentReviewMode provides
-                                        (reviewedPageIds[entry.id] == true)
+                                            (reviewedPageIds[entry.id] == true)
                                 ) {
                                     entry.profile.Content(
                                         Prepared = assessment,
                                         Session = session,
                                         onEarnPoints = { eventId: String, earnedPoints: Float ->
-                                                if (!isDemoMode) {
-                                                    gachaManager.addPoints(eventId, earnedPoints)
-                                                }
+                                            if (!isDemoMode) {
+                                                gachaManager.addPoints(eventId, earnedPoints)
+                                            }
                                         }
                                     )
                                 }
@@ -736,15 +789,15 @@ fun MainAppScreen(
                             key(entry.id) {
                                 CompositionLocalProvider(
                                     LocalAssessmentReviewMode provides
-                                        (reviewedPageIds[entry.id] == true)
+                                            (reviewedPageIds[entry.id] == true)
                                 ) {
                                     entry.profile.Content(
                                         Prepared = null,
                                         Session = null,
                                         onEarnPoints = { eventId: String, earnedPoints: Float ->
-                                                if (!isDemoMode) {
-                                                    gachaManager.addPoints(eventId, earnedPoints)
-                                                }
+                                            if (!isDemoMode) {
+                                                gachaManager.addPoints(eventId, earnedPoints)
+                                            }
                                         }
                                     )
                                 }
@@ -780,8 +833,13 @@ fun MainAppScreen(
                                     settingsBackProgress.animateTo(
                                         targetValue = 1f,
                                         animationSpec = tween(
-                                            durationMillis = motionDuration(700, reduceMotion),
-                                            easing = motionEasing(reduceMotion)
+                                            durationMillis = motionDuration(
+                                                700,
+                                                reduceMotion
+                                            ),
+                                            easing = motionEasing(
+                                                reduceMotion
+                                            )
                                         )
                                     )
                                     settingsConfig.update { it.copy(demoModeEnabled = Enabled) }
@@ -797,8 +855,13 @@ fun MainAppScreen(
                                 settingsBackProgress.animateTo(
                                     targetValue = 1f,
                                     animationSpec = tween(
-                                        durationMillis = motionDuration(700, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        durationMillis = motionDuration(
+                                            700,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 )
                                 showSettings = false
@@ -812,8 +875,13 @@ fun MainAppScreen(
                                 settingsBackProgress.animateTo(
                                     targetValue = 1f,
                                     animationSpec = tween(
-                                        durationMillis = motionDuration(700, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        durationMillis = motionDuration(
+                                            700,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 )
                                 showSettings = false
@@ -826,11 +894,12 @@ fun MainAppScreen(
                             .fillMaxSize()
                             .drawWithContent {
                                 val expansion = 1f - settingsBackProgress.value
-                                val expandedRect = centeredExpansionRect(
-                                    canvasSize = size,
-                                    progress = expansion,
-                                    initialSizePx = 10.dp.toPx()
-                                )
+                                val expandedRect =
+                                    centeredExpansionRect(
+                                        canvasSize = size,
+                                        progress = expansion,
+                                        initialSizePx = 10.dp.toPx()
+                                    )
                                 val revealPath = Path().apply {
                                     addRoundRect(
                                         RoundRect(
@@ -861,11 +930,12 @@ fun MainAppScreen(
                                 if (exitProgress <= 0f) {
                                     drawRect(onboardingBackdropColor)
                                 } else {
-                                    val backdropRect = centeredExpansionRect(
-                                        canvasSize = size,
-                                        progress = 1f - exitProgress,
-                                        initialSizePx = 10.dp.toPx()
-                                    )
+                                    val backdropRect =
+                                        centeredExpansionRect(
+                                            canvasSize = size,
+                                            progress = 1f - exitProgress,
+                                            initialSizePx = 10.dp.toPx()
+                                        )
                                     drawRoundRect(
                                         color = onboardingBackdropColor,
                                         topLeft = Offset(backdropRect.left, backdropRect.top),
@@ -894,34 +964,86 @@ fun MainAppScreen(
                             if (targetState.ordinal > initialState.ordinal) {
                                 slideInHorizontally(
                                     animationSpec = tween(
-                                        motionDuration(420, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        motionDuration(
+                                            420,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 ) { it } + fadeIn(
-                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                    tween(
+                                        motionDuration(
+                                            280,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
+                                    )
                                 ) togetherWith slideOutHorizontally(
                                     animationSpec = tween(
-                                        motionDuration(360, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        motionDuration(
+                                            360,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 ) { -it / 4 } + fadeOut(
-                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                    tween(
+                                        motionDuration(
+                                            180,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
+                                    )
                                 )
                             } else {
                                 slideInHorizontally(
                                     animationSpec = tween(
-                                        motionDuration(420, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        motionDuration(
+                                            420,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 ) { -it / 4 } + fadeIn(
-                                    tween(motionDuration(280, reduceMotion), easing = motionEasing(reduceMotion))
+                                    tween(
+                                        motionDuration(
+                                            280,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
+                                    )
                                 ) togetherWith slideOutHorizontally(
                                     animationSpec = tween(
-                                        motionDuration(360, reduceMotion),
-                                        easing = motionEasing(reduceMotion)
+                                        motionDuration(
+                                            360,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
                                     )
                                 ) { it } + fadeOut(
-                                    tween(motionDuration(180, reduceMotion), easing = motionEasing(reduceMotion))
+                                    tween(
+                                        motionDuration(
+                                            180,
+                                            reduceMotion
+                                        ),
+                                        easing = motionEasing(
+                                            reduceMotion
+                                        )
+                                    )
                                 )
                             }
                         },
@@ -929,65 +1051,74 @@ fun MainAppScreen(
                     ) { flowPage ->
                         when (flowPage) {
                             OnboardingFlowPage.ACCOUNT_SETUP -> {
-                            OnboardingAccountSetup(
-                                reduceMotion = reduceMotion,
-                                onAccountSignedIn = ::handleAccountSignIn,
-                                onComplete = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
-                                onSkip = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .drawWithContent {
-                                        val expansion = 1f - onboardingOutroProgress.value
-                                        val expandedRect = centeredExpansionRect(
-                                            canvasSize = size,
-                                            progress = expansion,
-                                            initialSizePx = 10.dp.toPx()
-                                        )
-                                        val revealPath = Path().apply {
-                                            addRoundRect(
-                                                RoundRect(
-                                                    rect = expandedRect,
-                                                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                OnboardingAccountSetup(
+                                    reduceMotion = reduceMotion,
+                                    onAccountSignedIn = ::handleAccountSignIn,
+                                    onComplete = {
+                                        onboardingFlowPage = OnboardingFlowPage.TUTORIAL
+                                    },
+                                    onSkip = { onboardingFlowPage = OnboardingFlowPage.TUTORIAL },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            val expansion = 1f - onboardingOutroProgress.value
+                                            val expandedRect =
+                                                centeredExpansionRect(
+                                                    canvasSize = size,
+                                                    progress = expansion,
+                                                    initialSizePx = 10.dp.toPx()
                                                 )
-                                            )
+                                            val revealPath = Path().apply {
+                                                addRoundRect(
+                                                    RoundRect(
+                                                        rect = expandedRect,
+                                                        cornerRadius = CornerRadius(
+                                                            24.dp.toPx(),
+                                                            24.dp.toPx()
+                                                        )
+                                                    )
+                                                )
+                                            }
+                                            clipPath(revealPath) { this@drawWithContent.drawContent() }
                                         }
-                                        clipPath(revealPath) { this@drawWithContent.drawContent() }
-                                    }
-                            )
-                            }
-                            OnboardingFlowPage.WELCOME -> {
-                            OnboardingWelcome(
-                                reduceMotion = reduceMotion,
-                                onGetStarted = {
-                                    onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
-                                },
-                                onSkip = ::finishOnboarding,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .drawWithContent {
-                                val expansion = 1f - onboardingOutroProgress.value
-                                val expandedRect = centeredExpansionRect(
-                                    canvasSize = size,
-                                    progress = expansion,
-                                    initialSizePx = 10.dp.toPx()
                                 )
-                                val revealPath = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            rect = expandedRect,
-                                            cornerRadius = CornerRadius(
-                                                x = 24.dp.toPx(),
-                                                y = 24.dp.toPx()
-                                            )
-                                        )
-                                    )
-                                }
-                                clipPath(revealPath) {
-                                    this@drawWithContent.drawContent()
-                                }
-                                    }
-                            )
                             }
+
+                            OnboardingFlowPage.WELCOME -> {
+                                OnboardingWelcome(
+                                    reduceMotion = reduceMotion,
+                                    onGetStarted = {
+                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                    },
+                                    onSkip = ::finishOnboarding,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            val expansion = 1f - onboardingOutroProgress.value
+                                            val expandedRect =
+                                                centeredExpansionRect(
+                                                    canvasSize = size,
+                                                    progress = expansion,
+                                                    initialSizePx = 10.dp.toPx()
+                                                )
+                                            val revealPath = Path().apply {
+                                                addRoundRect(
+                                                    RoundRect(
+                                                        rect = expandedRect,
+                                                        cornerRadius = CornerRadius(
+                                                            x = 24.dp.toPx(),
+                                                            y = 24.dp.toPx()
+                                                        )
+                                                    )
+                                                )
+                                            }
+                                            clipPath(revealPath) {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                        }
+                                )
+                            }
+
                             OnboardingFlowPage.TUTORIAL -> {
                                 OnboardingTutorial(
                                     reduceMotion = reduceMotion,
@@ -1014,16 +1145,20 @@ fun MainAppScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .drawWithContent {
-                                            val expandedRect = centeredExpansionRect(
-                                                canvasSize = size,
-                                                progress = 1f - onboardingOutroProgress.value,
-                                                initialSizePx = 10.dp.toPx()
-                                            )
+                                            val expandedRect =
+                                                centeredExpansionRect(
+                                                    canvasSize = size,
+                                                    progress = 1f - onboardingOutroProgress.value,
+                                                    initialSizePx = 10.dp.toPx()
+                                                )
                                             val revealPath = Path().apply {
                                                 addRoundRect(
                                                     RoundRect(
                                                         rect = expandedRect,
-                                                        cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                                                        cornerRadius = CornerRadius(
+                                                            24.dp.toPx(),
+                                                            24.dp.toPx()
+                                                        )
                                                     )
                                                 )
                                             }

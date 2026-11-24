@@ -1,19 +1,73 @@
 package com.shine.auxi.screens
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
-import com.shine.auxi.AssessmentDifficulty
-import com.shine.auxi.AssessmentType
 import com.shine.auxi.AdditionInputRange
+import com.shine.auxi.AssessmentGrade
+import com.shine.auxi.AssessmentType
 import com.shine.auxi.DivisionInputRange
-import com.shine.auxi.MultiplicationInputRange
-import com.shine.auxi.SubtractionInputRange
-import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.GACHA_SHAPE_POOL
+import com.shine.auxi.GeneratedTargetPair
+import com.shine.auxi.GradeLevel
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.MultiplicationInputRange
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.SubtractionInputRange
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val TargetPercentXItems = (1..50).map { value ->
+    MathItemSource(Display = value.toString(), Value = value.toString())
+}
+private val TargetPercentYItems = (1..50).map { value ->
+    MathItemSource(Display = value.toString(), Value = value.toString())
+}
+private val TargetPercentAnswerLibrary = (0..300).map { percent ->
+    val decimalResult = percent / 100f
+    MathItemSource(
+        Display = "${percent}%",
+        Value = "%.2f".format(Locale.ROOT, decimalResult)
+    )
+}
+private val TargetPercentTargetPairs = (1..50).flatMap { denominator ->
+    (1..denominator).map { numerator ->
+        val percent = (numerator.toFloat() / denominator * 100f).roundToInt()
+        GeneratedTargetPair(
+            TargetPercent = MathItemSource(
+                Display = "${percent}%",
+                Value = "%.2f".format(Locale.ROOT, percent / 100f)
+            ),
+            TargetNumber = MathItemSource(
+                Display = denominator.toString(),
+                Value = denominator.toString()
+            )
+        )
+    }
+}.distinctBy { "${it.TargetPercent.Value}:${it.TargetNumber.Value}" }
+private val TargetPercentConfiguration = ProbGenConf(
+    RandomizeX = true,
+    RandomizeY = true,
+    RandomizeOP = false,
+    RandomizeAns = true,
+    RandomizeTargetA = false,
+    TargetAType = AssessmentType.DIVISION,
+    OverrideOP = MathItemSource(Display = "÷", Value = "/"),
+    AllowTrivial = false,
+    NumberRange = 1..50,
+    XNumberItems = TargetPercentXItems,
+    YNumberItems = TargetPercentYItems,
+    AnswerItemsByOperation = mapOf("/" to TargetPercentAnswerLibrary),
+    TargetPairs = TargetPercentTargetPairs,
+    EvaluateAsTargetPercent = true,
+    MaxGeneratedSourcePercent = 100,
+    InteractiveSourcePercentCap = 300,
+    InteractiveCoercionDelayMillis = 1_000L
+)
 private val TargetScreenEVariantConfigurations = listOf(
     AssessmentType.ADDITION,
     AssessmentType.SUBTRACTION,
@@ -44,14 +98,20 @@ internal fun targetScreenEVariantConfig(
 
 data class TargetScreenE(
     val targetAnswerOperation: AssessmentType,
-    val targetDifficulty: DifficultyLevel,
-    override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random()
+    val targetGrade: GradeLevel,
+    override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random(),
+    val targetTitle: String = "Target Number:",
+    val targetSubtitle: ((MathBlockState) -> String)? = null,
+    val targetDescription: ((MathBlockState) -> String)? = null,
+    val targetConfig: ProbGenConf? = null,
+    val operatorInputEnabled: Boolean = true,
+    val targetAnswerTextSize: TextUnit = MathEntityTextSize
 ) : PagesProfiles(
     rarity = ScreenRarity.COMMON,
     displayShape = displayShape,
     assessmentType = AssessmentType.RANDOM,
-    assessmentConfig = targetScreenEVariantConfig(targetAnswerOperation),
-    difficulty = AssessmentDifficulty(targetDifficulty)
+    assessmentConfig = targetConfig ?: targetScreenEVariantConfig(targetAnswerOperation),
+    grade = AssessmentGrade(targetGrade)
 ) {
     @Composable
     override fun Content(
@@ -68,39 +128,59 @@ data class TargetScreenE(
         val blockState = session.pageStates.firstOrNull()?.firstOrNull()
             ?: error("Target assessment has no generated problem state.")
         ExpressionBlock(
-            DifficultyContent = { DifficultyPill(AssessmentDifficulty(targetDifficulty)) },
+            GradeContent = { GradePill(AssessmentGrade(targetGrade)) },
             BlockState = blockState,
             NumberItems = assessment.numberItems,
             NumberItemsByOperation = assessment.numberItemsByOperation,
             AnswerLibraries = assessment.answerLibraries,
-            Config = requireNotNull(assessmentConfig)
+            Config = requireNotNull(assessmentConfig),
+            Title = targetTitle,
+            Subtitle = targetSubtitle,
+            OPScrolling = operatorInputEnabled,
+            TargetDescription = targetDescription,
+            TargetAnswerTextSize = targetAnswerTextSize
         )
     }
 }
+
+fun TargetPercent(): TargetScreenE = TargetScreenE(
+    targetAnswerOperation = AssessmentType.DIVISION,
+    targetGrade = GradeLevel.FIFTH,
+    targetTitle = "Target Percent",
+    targetSubtitle = { "Total decimal answer is multiplied to 100%" },
+    targetDescription = { block ->
+        "${block.TargetValue.Display} of ${block.TargetSecondaryValue?.Display ?: ""}"
+    },
+    targetConfig = TargetPercentConfiguration,
+    operatorInputEnabled = false,
+    targetAnswerTextSize = 36.sp
+)
 
 val TargetScreenEVariantFactories: List<() -> PagesProfiles> = listOf(
     {
         TargetScreenE(
             targetAnswerOperation = AssessmentType.ADDITION,
-            targetDifficulty = DifficultyLevel.EASY
+            targetGrade = GradeLevel.SIXTH
         )
     },
     {
         TargetScreenE(
             targetAnswerOperation = AssessmentType.SUBTRACTION,
-            targetDifficulty = DifficultyLevel.EASY
+            targetGrade = GradeLevel.SIXTH
         )
     },
     {
         TargetScreenE(
             targetAnswerOperation = AssessmentType.MULTIPLICATION,
-            targetDifficulty = DifficultyLevel.EASY
+            targetGrade = GradeLevel.SIXTH
         )
     },
     {
         TargetScreenE(
             targetAnswerOperation = AssessmentType.DIVISION,
-            targetDifficulty = DifficultyLevel.DIFFICULT
+            targetGrade = GradeLevel.SIXTH
         )
-    }
+    },
+    { TargetPercent() },
+    { TargetExponent() }
 )

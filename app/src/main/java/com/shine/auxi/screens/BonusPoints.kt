@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -6,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,7 +74,8 @@ data class BonusPoints(
                     onClick = {
                         if (claim()) onEarnPoints(eventId, points.toFloat())
                     },
-                    enabled = !isClaimed
+                    enabled = !isClaimed,
+                    shapes = ButtonDefaults.shapes()
                 ) {
                     Text(if (isClaimed) "Claimed" else "Claim $points Points")
                 }

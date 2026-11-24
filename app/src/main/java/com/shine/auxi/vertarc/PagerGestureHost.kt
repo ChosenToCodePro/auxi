@@ -1,5 +1,4 @@
-package com.shine.auxi
-
+package com.shine.auxi.vertarc
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,11 +39,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.R
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
-
 @Composable
 internal fun DoubleTapConfirmHost(
     enabled: Boolean,
@@ -117,10 +116,9 @@ internal fun DoubleTapConfirmHost(
         if (submissionVersion > 0) trigger++
     }
     LaunchedEffect(isPagerLocked, pagerUnlockOverlayRequest, reduceMotion) {
-        val showLockMessage = isPagerLocked
         val showUnlockMessage = !isPagerLocked &&
             pagerUnlockOverlayRequest > handledPagerUnlockOverlayRequest
-        if (!showLockMessage && !showUnlockMessage) {
+        if (!isPagerLocked && !showUnlockMessage) {
             showPagerLockedOverlay = false
             pagerLockReveal.snapTo(0f)
             pagerLockOutro.snapTo(0f)
@@ -131,12 +129,12 @@ internal fun DoubleTapConfirmHost(
         if (showUnlockMessage) {
             handledPagerUnlockOverlayRequest = pagerUnlockOverlayRequest
         }
-        pagerLockOverlayTitle = if (showLockMessage) {
+        pagerLockOverlayTitle = if (isPagerLocked) {
             "Pager is now Locked."
         } else {
             "Pager is now Unlocked."
         }
-        pagerLockOverlaySubtitle = if (showLockMessage) {
+        pagerLockOverlaySubtitle = if (isPagerLocked) {
             "Long press again to unlock. You can change this behavior in settings."
         } else {
             "Long press again to lock. You can change this behavior in settings."

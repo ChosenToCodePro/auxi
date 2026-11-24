@@ -1,5 +1,4 @@
 package com.shine.auxi.screens
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,12 +21,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,14 +56,13 @@ import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.R
 import com.shine.auxi.VisualState
-import com.shine.auxi.motionDuration
-import com.shine.auxi.motionEasing
-import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.algorithms.ProblemGenerator
+import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
 import com.shine.auxi.skins.AuxiTheme
-import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.SkinEvent
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
@@ -82,7 +82,9 @@ class MathBlockState(
         val TargetLib = OperationLibraries[OpIdx]
         TargetLib.firstOrNull { it.Display == "0" } ?: TargetLib[0]
     },
-    iTargetA: MathItemSource = iAns
+    iTargetA: MathItemSource = iAns,
+    iTargetB: MathItemSource? = null,
+    val evaluateAsTargetPercent: Boolean = false
 ) {
     private val OriginalX = iX
     private val OriginalY = iY
@@ -94,6 +96,7 @@ class MathBlockState(
     var OP by mutableStateOf(iOP)
     var Ans by mutableStateOf(iAns)
     var TargetValue by mutableStateOf(iTargetA)
+    var TargetSecondaryValue by mutableStateOf(iTargetB)
     var HasAnswerRollPlayed = false
     var HasXInitialRollCompleted = false
     var HasYInitialRollCompleted = false
@@ -118,7 +121,10 @@ class MathBlockState(
         isAutomaticEnabled: Boolean,
         compareTarget: Boolean = false
     ): Anstate {
-        return if (isAutomaticEnabled) {
+        if (!isAutomaticEnabled) return Anstate.INVALID
+        return if (evaluateAsTargetPercent) {
+            EvaluateTargetPercent()
+        } else {
             Anstate.Evaluate(
                 x = X.Value,
                 op = OP.Value,
@@ -127,8 +133,25 @@ class MathBlockState(
                 target = TargetValue.Value,
                 compareTarget = compareTarget
             )
-        } else {
-            Anstate.INVALID
+        }
+    }
+
+    private fun EvaluateTargetPercent(): Anstate {
+        val targetPercent = (TargetValue.Value.toFloatOrNull() ?: return Anstate.INVALID) * 100f
+        val sourceAnswer = MathEngine.Calculate(X.Value.toFloatOrNull() ?: return Anstate.INVALID,
+            OP.Value,
+            Y.Value.toFloatOrNull() ?: return Anstate.INVALID
+        ) ?: return Anstate.INVALID
+        val inputPercent = sourceAnswer * 100f
+        val targetNumber = TargetSecondaryValue?.Value?.toFloatOrNull() ?: return Anstate.INVALID
+        val inputNumber = Y.Value.toFloatOrNull() ?: return Anstate.INVALID
+        val percentDifference = kotlin.math.abs(inputPercent - targetPercent)
+        return when {
+            percentDifference < 0.001f && kotlin.math.abs(inputNumber - targetNumber) < 0.001f ->
+                Anstate.VALID
+            percentDifference < 0.001f -> Anstate.TRIVIAL
+            percentDifference <= 2f -> Anstate.PERCH
+            else -> Anstate.INVALID
         }
     }
 
@@ -152,7 +175,9 @@ class MathBlockState(
                 iY = seed.YItem,
                 iOP = seed.OPItem,
                 iAns = seed.AnsItem,
-                iTargetA = seed.TargetAItem
+                iTargetA = seed.TargetAItem,
+                iTargetB = seed.TargetSecondaryItem,
+                evaluateAsTargetPercent = seed.EvaluateAsTargetPercent
             )
         }
     }
@@ -164,6 +189,54 @@ private const val WHEEL_MIDDLE_CYCLE = WHEEL_CYCLES / 2
 internal fun wheelIndex(itemIndex: Int, itemCount: Int): Int =
     if (itemCount <= 0) 0
     else WHEEL_MIDDLE_CYCLE * itemCount + itemIndex.coerceIn(0, itemCount - 1)
+@Composable
+internal fun rememberWheelRotationTicks(
+    State: LazyListState,
+    ItemCount: Int,
+    IsLooping: Boolean
+): Int {
+    val rotationTicks = remember(State) { mutableIntStateOf(0) }
+    LaunchedEffect(State, ItemCount, IsLooping) {
+        var previousIndex = State.firstVisibleItemIndex
+        snapshotFlow { State.firstVisibleItemIndex }.collect { currentIndex ->
+            val movement = currentIndex - previousIndex
+            val edge = ItemCount * 2
+            val centerStart = ItemCount * (WHEEL_MIDDLE_CYCLE - 2)
+            val centerEnd = ItemCount * (WHEEL_MIDDLE_CYCLE + 2)
+            val wasLoopRecentered = IsLooping && (
+                (previousIndex < edge && currentIndex in centerStart..centerEnd) ||
+                    (previousIndex > ItemCount * (WHEEL_CYCLES - 3) &&
+                        currentIndex in centerStart..centerEnd)
+                )
+            if (movement != 0 && !wasLoopRecentered) {
+                rotationTicks.intValue += movement
+            }
+            // The far jump from an edge back to the middle is not wheel motion.
+            previousIndex = currentIndex
+        }
+    }
+    return rotationTicks.intValue
+}
+@Composable
+internal fun rememberValueRotationTicks(value: String, Items: List<MathItemSource>): Int {
+    val previousIndex = remember(Items) {
+        mutableIntStateOf(Items.indexOfFirst { it.Value == value })
+    }
+    val rotationTicks = remember(Items) { mutableIntStateOf(0) }
+    val currentIndex = Items.indexOfFirst { it.Value == value }
+    SideEffect {
+        val oldIndex = previousIndex.intValue
+        if (currentIndex >= 0 && oldIndex >= 0 && currentIndex != oldIndex) {
+            var movement = currentIndex - oldIndex
+            val midpoint = Items.size / 2
+            if (movement > midpoint) movement -= Items.size
+            if (movement < -midpoint) movement += Items.size
+            rotationTicks.intValue += movement
+        }
+        previousIndex.intValue = currentIndex
+    }
+    return rotationTicks.intValue
+}
 private fun wheelItemIndex(virtualIndex: Int, itemCount: Int): Int =
     if (itemCount <= 0) 0 else ((virtualIndex % itemCount) + itemCount) % itemCount
 internal fun nearestWheelIndex(itemIndex: Int, currentIndex: Int, itemCount: Int):
@@ -230,7 +303,7 @@ fun EntityContainer(
     Role: BlockRole = BlockRole.NUMBER,
     CurrentValue: String? = null,
     AnswerState: Anstate = Anstate.INVALID,
-    ActiveTheme: AuxiTheme = MaterialDesign,
+    ActiveTheme: AuxiTheme? = null,
     Width: Dp = if (
         Role == BlockRole.OPERATION ||
         Role == BlockRole.OPLOCKED
@@ -258,6 +331,7 @@ fun EntityContainer(
     TargetChangeDirection: Int = 0,
     ContentOffsetY: Float = 0f
 ) {
+    val resolvedTheme = ActiveTheme ?: LocalAuxiSkin.current
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
             state = PagerState,
@@ -274,7 +348,7 @@ fun EntityContainer(
                 Role = Role,
                 CurrentValue = CurrentValue,
                 AnswerState = AnswerState,
-                ActiveTheme = ActiveTheme,
+                ActiveTheme = resolvedTheme,
                 Width = Width,
                 Height = Height,
                 ItemHeight = ItemHeight,
@@ -303,7 +377,7 @@ fun EntityContainer(
             Role = Role,
             CurrentValue = CurrentValue,
             AnswerState = AnswerState,
-            ActiveTheme = ActiveTheme,
+            ActiveTheme = resolvedTheme,
             Width = Width,
             Height = Height,
             ItemHeight = ItemHeight,
@@ -356,13 +430,13 @@ private fun SingleNumberColumn(
 ) {
     val OnPagerWheelGestureActive = LocalPagerWheelGestureActive.current
     val reduceMotion = LocalReduceMotion.current
-    val WheelValueFeedback = ActiveTheme.rememberWheelValueFeedback()
     val IsSoundEnabled = LocalSoundEnabled.current
     val IsVibrationEnabled = LocalVibrationEnabled.current
     val IsLooping = LoopingEnabled && Items.size > 1
     val IsPageSettled = LocalPageSettled.current
     val VirtualItemCount = if (IsLooping) Items.size * WHEEL_CYCLES else Items.size
     val VerticalWheelPadding = ((Height - ItemHeight) / 2).coerceAtLeast(0.dp)
+    val RotationTickCount = rememberWheelRotationTicks(State, Items.size, IsLooping)
     val ActiveIndex by remember(IsLooping, Items.size) {
         derivedStateOf {
             if (Items.isEmpty()) 0 else if (IsLooping) {
@@ -370,12 +444,21 @@ private fun SingleNumberColumn(
             } else State.firstVisibleItemIndex.coerceIn(0, Items.lastIndex)
         }
     }
-    val VisualState = remember(Role, ActiveIndex, AnswerState, CurrentValue) {
+    val WheelValueFeedback = ActiveTheme.rememberWheelValueFeedback(
         VisualState(
             Role = Role,
             ActiveIndex = ActiveIndex,
             NumberState = AnswerState,
-            Value = Items.getOrNull(ActiveIndex)?.Value ?: CurrentValue
+            Value = CurrentValue
+        )
+    )
+    val VisualState = remember(Role, ActiveIndex, AnswerState, CurrentValue, RotationTickCount) {
+        VisualState(
+            Role = Role,
+            ActiveIndex = ActiveIndex,
+            NumberState = AnswerState,
+            Value = Items.getOrNull(ActiveIndex)?.Value ?: CurrentValue,
+            RotationTicks = RotationTickCount
         )
     }
     var PreviousValue by remember { mutableStateOf<String?>(null) }
@@ -413,8 +496,18 @@ private fun SingleNumberColumn(
             return@LaunchedEffect
         }
         if (RollToInitialValue && !IsRoleLocked && VertScrollEnabled) {
-            if (InitialRollDelayMillis > 0L && !reduceMotion) {
-                delay(InitialRollDelayMillis.milliseconds)
+            val skinDelay = ActiveTheme.delayMillis(
+                state = VisualState(
+                    Role = Role,
+                    ActiveIndex = ActiveIndex,
+                    NumberState = AnswerState,
+                    Value = CurrentValue
+                ),
+                event = SkinEvent.INITIAL_WHEEL_ROLL,
+                suggestedMillis = InitialRollDelayMillis
+            )
+            if (skinDelay > 0L && !reduceMotion) {
+                delay(skinDelay.milliseconds)
             }
             OnInitialRollStarted()
             IsRolling = true
@@ -477,16 +570,22 @@ private fun SingleNumberColumn(
             else State.animateScrollToItem(targetIndex)
         }
     }
-    LaunchedEffect(State, IsLooping, ActiveIndex) {
+    LaunchedEffect(State, IsLooping, Items.size) {
         if (!IsLooping || Items.isEmpty()) return@LaunchedEffect
         val edge = Items.size * 2
         val lastVirtualIndex = VirtualItemCount - 1
-        if (State.firstVisibleItemIndex < edge || State.firstVisibleItemIndex > lastVirtualIndex - edge) {
-            State.scrollToItem(wheelIndex(
-                ActiveIndex,
-                Items.size),
+        snapshotFlow {
+            Triple(
+                State.isScrollInProgress,
+                State.firstVisibleItemIndex,
                 State.firstVisibleItemScrollOffset
             )
+        }.collect { (isScrolling, currentIndex, currentOffset) ->
+            if (!isScrolling && (currentIndex < edge || currentIndex > lastVirtualIndex - edge)) {
+                // Recenter only after scrolling settles, preserving the live logical item and offset.
+                val logicalIndex = wheelItemIndex(currentIndex, Items.size)
+                State.scrollToItem(wheelIndex(logicalIndex, Items.size), currentOffset)
+            }
         }
     }
     LaunchedEffect(

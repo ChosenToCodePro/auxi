@@ -1,11 +1,14 @@
 package com.shine.auxi.screens
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -17,17 +20,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.Anstate
+import com.shine.auxi.AnswerPosition
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathEngine
@@ -40,17 +56,18 @@ import com.shine.auxi.VisualState
 import com.shine.auxi.buildAnswerLibraries
 import com.shine.auxi.buildAnswerLibrariesByOperation
 import com.shine.auxi.buildDisplayAnswerLibraries
+import com.shine.auxi.centeredExpansionRect
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
-import com.shine.auxi.skins.BlockBackground
-import com.shine.auxi.skins.MaterialDesign
-import com.shine.auxi.skins.MaterialWheel
-import com.shine.auxi.skins.operationWheelShape
-import com.shine.auxi.ui.theme.Secondary
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 val LocalAssessmentReviewMode = staticCompositionLocalOf { false }
 @Composable
@@ -64,7 +81,9 @@ fun ExpressionTargetBlock(
     AnsListStates: List<LazyListState>,
     AnsPagerState: PagerState,
     TargetNumberItems: List<MathItemSource> = NumberList,
+    TargetHintOperations: List<String> = emptyList(),
     TargetListState: LazyListState = rememberLazyListState(),
+    OperationRotationTicks: Int = 0,
     CurrentState: Anstate = Anstate.INVALID,
     AnimateAnswerChanges: Boolean = false,
     AnswerChangeDirection: Int = 0,
@@ -73,66 +92,134 @@ fun ExpressionTargetBlock(
     EntityHeight: Dp = 130.dp,
     EntityItemHeight: Dp = 65.dp,
     EntityTextSize: TextUnit = MathEntityTextSize,
+    TargetAnswerTextSize: TextUnit = EntityTextSize,
     EquationHeight: Dp = 130.dp,
     EquationTextSize: TextUnit = 30.sp
 ) {
+    val targetBlockCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val leftEntityCenter = remember { mutableStateOf<Offset?>(null) }
+    val rightEntityCenter = remember { mutableStateOf<Offset?>(null) }
+    val showTargetOperationHint = remember { mutableStateOf(false) }
+    val targetHintOperation = remember { mutableStateOf<String?>(null) }
+    val targetHintRotationTicks = remember { mutableStateOf(0) }
+    val targetHintRevealProgress = remember { Animatable(0f) }
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(TargetAnswer.Value) {
+        showTargetOperationHint.value = false
+        delay(15_000L)
+        while (true) {
+            showTargetOperationHint.value = true
+            delay(5_000L)
+            showTargetOperationHint.value = false
+            delay(5_000L)
+        }
+    }
+    LaunchedEffect(showTargetOperationHint.value, TargetHintOperations, reduceMotion) {
+        val shouldShow = showTargetOperationHint.value && TargetHintOperations.isNotEmpty()
+        if (shouldShow && targetHintOperation.value == null) {
+            targetHintOperation.value = TargetHintOperations.first()
+        }
+        targetHintRevealProgress.animateTo(
+            targetValue = if (shouldShow) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = motionDuration(450, reduceMotion),
+                easing = motionEasing(reduceMotion)
+            )
+        )
+        if (!shouldShow) {
+            targetHintOperation.value = null
+            return@LaunchedEffect
+        }
+    }
+    LaunchedEffect(showTargetOperationHint.value, TargetHintOperations, reduceMotion) {
+        if (!showTargetOperationHint.value || TargetHintOperations.isEmpty()) {
+            return@LaunchedEffect
+        }
+        var operationIndex = 0
+        while (true) {
+            targetHintOperation.value = TargetHintOperations[operationIndex % TargetHintOperations.size]
+            targetHintRotationTicks.value += 3 // one 45-degree step
+            operationIndex++
+            delay(if (reduceMotion) 1_000L else 600L)
+        }
+    }
     Box(
         modifier = Modifier
-            .requiredSize(width = 350.dp, height = BlockHeight),
+            .requiredSize(width = 350.dp, height = BlockHeight)
+            .onGloballyPositioned { targetBlockCoordinates.value = it },
         contentAlignment = Alignment.Center
     ) {
+        // Independent centered shape layers sit behind the target entity row.
+        OperationShapeOverlay(
+            Theme = Theme,
+            Operation = BlockState.OP.Value,
+            RotationTicks = OperationRotationTicks,
+            Center = leftEntityCenter.value,
+            Size = EntitySize,
+            ParentWidth = 350.dp,
+            ParentHeight = BlockHeight,
+            RevealProgress = 1f
+        )
+        targetHintOperation.value?.let { operation ->
+            OperationShapeOverlay(
+                Theme = Theme,
+                Operation = operation,
+                RotationTicks = targetHintRotationTicks.value,
+                Center = rightEntityCenter.value,
+                Size = EntitySize,
+                ParentWidth = 350.dp,
+                ParentHeight = BlockHeight,
+                RevealProgress = targetHintRevealProgress.value
+            )
+        }
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            EntityContainer(
-                PagedItems = AnswerLibraries,
-                TargetItem = TargetAnswer,
-                PagedStates = AnsListStates,
-                PagerState = AnsPagerState,
-                InitialRollPage = TargetOpIndex.coerceAtLeast(0),
-                IsHorizontalPaged = true,
-                Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
-                InitialRollDelayMillis = 660L,
-                AnswerState = CurrentState,
-                ActiveTheme = Theme,
-                Width = EntitySize,
-                Height = EntityHeight,
-                ItemHeight = EntityItemHeight,
-                TextSize = EntityTextSize,
-                BackgroundSlot = { wheelState ->
-                    Box(
-                        modifier = Modifier.size(EntitySize),
-                        contentAlignment = Alignment.Center
-                    ) {
+            Box(
+                modifier = Modifier
+                    .size(EntitySize, EntityHeight)
+                    .onGloballyPositioned {
+                        leftEntityCenter.value = targetBlockCoordinates.value?.localPositionOf(
+                            sourceCoordinates = it,
+                            relativeToSource = Offset(it.size.width / 2f, it.size.height / 2f)
+                        )
+                    }
+            ) {
+                EntityContainer(
+                    PagedItems = AnswerLibraries,
+                    TargetItem = TargetAnswer,
+                    PagedStates = AnsListStates,
+                    PagerState = AnsPagerState,
+                    InitialRollPage = TargetOpIndex.coerceAtLeast(0),
+                    IsHorizontalPaged = true,
+                    Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
+                    InitialRollDelayMillis = 660L,
+                    AnswerState = CurrentState,
+                    ActiveTheme = Theme,
+                    Width = EntitySize,
+                    Height = EntityHeight,
+                    ItemHeight = EntityItemHeight,
+                    TextSize = TargetAnswerTextSize,
+                    BackgroundSlot = { wheelState ->
                         Theme.DrawBackground(
                             state = wheelState.copy(Role = BlockRole.ANSWER),
                             modifier = Modifier.size(EntitySize)
                         )
-                        val (polygon, rotation) = remember(BlockState.OP.Value) {
-                            operationWheelShape(BlockState.OP.Value)
-                        }
-                        MaterialWheel(
-                            modifier = Modifier.size(EntitySize),
-                            Rad = 6,
-                            Color = Secondary,
-                            Polygon = polygon,
-                            PolygonRotationDegrees = rotation
-                        )
-                    }
-                },
-                ValueShift = { BlockState.Ans = it },
-                ResetVersion = BlockState.ResetVersion,
-                VertScrollEnabled = AnsScrolling,
-                LoopingEnabled = true,
-                PlayInitialRoll = AnsScrolling && !BlockState.HasAnswerRollPlayed,
-                OnInitialRollStarted = { BlockState.HasAnswerRollPlayed = true },
-                TouchInput = false,
-                PagerGesturePassthrough = true,
-                AnimateTargetChanges = AnimateAnswerChanges,
-                TargetChangeDirection = AnswerChangeDirection
-            )
+                    },
+                    ValueShift = { BlockState.Ans = it },
+                    ResetVersion = BlockState.ResetVersion,
+                    VertScrollEnabled = AnsScrolling,
+                    LoopingEnabled = true,
+                    PlayInitialRoll = AnsScrolling && !BlockState.HasAnswerRollPlayed,
+                    OnInitialRollStarted = { BlockState.HasAnswerRollPlayed = true },
+                    TouchInput = false,
+                    PagerGesturePassthrough = true,
+                    AnimateTargetChanges = AnimateAnswerChanges,
+                    TargetChangeDirection = AnswerChangeDirection
+                )
+            }
             Box(
                 modifier = Modifier.height(EquationHeight),
                 contentAlignment = Alignment.Center
@@ -146,26 +233,136 @@ fun ExpressionTargetBlock(
                     color = TextColor
                 )
             }
-            EntityContainer(
-                Items = TargetNumberItems,
-                TargetItem = BlockState.TargetValue,
-                Role = BlockRole.NUMBER,
-                InitialRollDelayMillis = 700L,
-                ActiveTheme = Theme,
-                State = TargetListState,
-                ValueShift = { BlockState.TargetValue = it },
-                ResetVersion = BlockState.ResetVersion,
-                VertScrollEnabled = true,
-                Width = EntitySize,
-                Height = EntityHeight,
-                ItemHeight = EntityItemHeight,
-                TextSize = EntityTextSize,
-                TouchInput = false,
-                PagerGesturePassthrough = true
-            )
+            Box(
+                modifier = Modifier
+                    .size(EntitySize, EntityHeight)
+                    .onGloballyPositioned {
+                        rightEntityCenter.value = targetBlockCoordinates.value?.localPositionOf(
+                            sourceCoordinates = it,
+                            relativeToSource = Offset(it.size.width / 2f, it.size.height / 2f)
+                        )
+                    }
+            ) {
+                EntityContainer(
+                    Items = TargetNumberItems,
+                    TargetItem = BlockState.TargetValue,
+                    Role = BlockRole.NUMBER,
+                    InitialRollDelayMillis = 700L,
+                    ActiveTheme = Theme,
+                    State = TargetListState,
+                    ValueShift = { BlockState.TargetValue = it },
+                    ResetVersion = BlockState.ResetVersion,
+                    VertScrollEnabled = true,
+                    Width = EntitySize,
+                    Height = EntityHeight,
+                    ItemHeight = EntityItemHeight,
+                    TextSize = EntityTextSize,
+                    TouchInput = false,
+                    PagerGesturePassthrough = true
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun BoxScope.OperationShapeOverlay(
+    Theme: AuxiTheme,
+    Operation: String,
+    RotationTicks: Int,
+    Center: Offset?,
+    Size: Dp,
+    ParentWidth: Dp,
+    ParentHeight: Dp,
+    RevealProgress: Float
+) {
+    if (Center == null) return
+    val shapeSize = Size * 1.4f
+    val clipContainerSize = Size * 2f
+    val clipContainerSizePx = with(LocalDensity.current) { clipContainerSize.toPx() }
+    val (parentWidthPx, parentHeightPx) = with(LocalDensity.current) {
+        ParentWidth.toPx() to ParentHeight.toPx()
+    }
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                // requiredSize lets the independent box exceed the target block's
+                // height. Compose centers an oversized child in its constrained
+                // slot, so compensate for that internal centering here.
+                val constrainedWidth = minOf(clipContainerSizePx, parentWidthPx)
+                val constrainedHeight = minOf(clipContainerSizePx, parentHeightPx)
+                IntOffset(
+                    x = (Center.x - clipContainerSizePx / 2f +
+                        (clipContainerSizePx - constrainedWidth) / 2f).roundToInt(),
+                    y = (Center.y - clipContainerSizePx / 2f +
+                        (clipContainerSizePx - constrainedHeight) / 2f).roundToInt()
+                )
+            }
+            .requiredSize(clipContainerSize)
+            .drawWithContent {
+                val progress = RevealProgress.coerceIn(0f, 1f)
+                if (progress > 0f) {
+                    val clipRect = centeredExpansionRect(
+                        canvasSize = size,
+                        progress = progress,
+                        initialSizePx = 0f
+                    )
+                    val clipShape = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                rect = clipRect,
+                                cornerRadius = CornerRadius(12.dp.toPx())
+                            )
+                        )
+                    }
+                    clipPath(clipShape) { this@drawWithContent.drawContent() }
+                }
+            }
+    ) {
+        Theme.DrawOperationShapeBackground(
+            operationValue = Operation,
+            rotationTicks = RotationTicks,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(shapeSize)
+        )
+    }
+}
+
+internal fun findTargetHintOperations(
+    targetValue: String,
+    targetNumberValue: String? = null,
+    operations: List<MathItemSource> = OperationList,
+    numberItems: List<MathItemSource> = NumberList,
+    numberItemsByOperation: Map<String, List<MathItemSource>> = emptyMap(),
+    xNumberItems: List<MathItemSource>? = null,
+    yNumberItems: List<MathItemSource>? = null
+): List<String> {
+    val target = targetValue.toFloatOrNull() ?: return emptyList()
+    return operations.filter { operation ->
+        val operationNumbers = numberItemsByOperation[operation.Value]
+            ?.takeIf { it.isNotEmpty() }
+            ?: numberItems
+        val xChoices = xNumberItems ?: operationNumbers
+        val yChoices = yNumberItems ?: operationNumbers
+        xChoices.any xLoop@{ xItem ->
+            val x = xItem.Value.toFloatOrNull() ?: return@xLoop false
+            yChoices.any yLoop@{ yItem ->
+                if (targetNumberValue != null && yItem.Value != targetNumberValue) {
+                    return@yLoop false
+                }
+                val y = yItem.Value.toFloatOrNull() ?: return@yLoop false
+                if ((operation.Value == "/" || operation.Value == "÷") && y == 0f) {
+                    return@yLoop false
+                }
+                val result = MathEngine.Calculate(x, operation.Value, y) ?: return@yLoop false
+                abs(result - target) < 0.0001f
+            }
+        }
+    }.map { it.Value }
+}
+
 @Composable
 fun ExpressionSourceBlock(
     Theme: AuxiTheme,
@@ -175,6 +372,8 @@ fun ExpressionSourceBlock(
     OPScrolling: Boolean,
     BlockState: MathBlockState,
     NumberItems: List<MathItemSource>,
+    XNumberItems: List<MathItemSource> = NumberItems,
+    YNumberItems: List<MathItemSource> = NumberItems,
     XListState: LazyListState,
     YListState: LazyListState,
     OPListState: LazyListState,
@@ -197,10 +396,10 @@ fun ExpressionSourceBlock(
             .requiredSize(width = BlockWidth, height = BlockHeight),
         contentAlignment = Alignment.Center
     ) {
-        BlockBackground(
-            State = CurrentState,
-            Width = BackgroundWidth,
-            Height = BackgroundHeight
+        Theme.DrawEquationFrame(
+            state = VisualState(Role = BlockRole.SECONDARYBACK, ActiveIndex = 0, NumberState = CurrentState),
+            width = BackgroundWidth,
+            height = BackgroundHeight
         )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
@@ -208,7 +407,7 @@ fun ExpressionSourceBlock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             EntityContainer(
-                Items = NumberItems,
+                Items = XNumberItems,
                 TargetItem = BlockState.X,
                 Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 400L,
@@ -241,10 +440,10 @@ fun ExpressionSourceBlock(
                 ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = OPScrolling,
                 TextSize = OperationTextSize,
-                TouchInput = TouchInput
+                TouchInput = TouchInput && OPScrolling
             )
             EntityContainer(
-                Items = NumberItems,
+                Items = YNumberItems,
                 TargetItem = BlockState.Y,
                 Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 530L,
@@ -267,9 +466,9 @@ fun ExpressionSourceBlock(
 }
 @Composable
 fun ExpressionBlock(
-    DifficultyContent: @Composable () -> Unit,
+    GradeContent: @Composable () -> Unit,
     BlockState: MathBlockState? = null,
-    Theme: AuxiTheme = MaterialDesign,
+    Theme: AuxiTheme? = null,
     HCEnabled: Boolean = true,
     VCEnabled: Boolean = true,
     IsAutoEvalEnabled: Boolean = true,
@@ -281,8 +480,13 @@ fun ExpressionBlock(
     NumberItemsByOperation: Map<String, List<MathItemSource>> = emptyMap(),
     AnswerLibraries: List<List<MathItemSource>> = OperationLibraries,
     Config: ProbGenConf = targetScreenEVariantConfig(AssessmentType.ADDITION),
-    TargetAScrolling: Boolean = true
+    TargetAScrolling: Boolean = true,
+    Title: String = "Target Number:",
+    Subtitle: ((MathBlockState) -> String)? = null,
+    TargetDescription: ((MathBlockState) -> String)? = null,
+    TargetAnswerTextSize: TextUnit = MathEntityTextSize
 ) {
+    val activeTheme = Theme ?: LocalAuxiSkin.current
     val EffectiveNumberItemsByOperation = remember(
         NumberItemsByOperation,
         Config.NumberRangesByOperation
@@ -301,9 +505,15 @@ fun ExpressionBlock(
     val EffectiveNumberItems = remember(
         NumberItems,
         Config.NumberRange,
-        EffectiveNumberItemsByOperation
+        EffectiveNumberItemsByOperation,
+        Config.XNumberItems,
+        Config.YNumberItems
     ) {
         when {
+            Config.XNumberItems != null || Config.YNumberItems != null ->
+                (listOfNotNull(Config.XNumberItems, Config.YNumberItems).flatten() +
+                    EffectiveNumberItemsByOperation.values.flatten())
+                    .distinctBy { it.Value }
             EffectiveNumberItemsByOperation.isNotEmpty() ->
                 EffectiveNumberItemsByOperation.values.flatten().distinctBy { it.Value }
             NumberItems === NumberList -> {
@@ -318,9 +528,15 @@ fun ExpressionBlock(
         AnswerLibraries,
         EffectiveNumberItems,
         EffectiveNumberItemsByOperation,
-        Config.AllowTrivial
+        Config.AllowTrivial,
+        Config.AnswerItemsByOperation
     ) {
-        if (AnswerLibraries === OperationLibraries) {
+        val hasCompleteCustomLibraries = OperationList.all {
+            it.Value in Config.AnswerItemsByOperation
+        }
+        val generatedLibraries = if (hasCompleteCustomLibraries && AnswerLibraries === OperationLibraries) {
+            OperationList.map { operation -> Config.AnswerItemsByOperation.getValue(operation.Value) }
+        } else if (AnswerLibraries === OperationLibraries) {
             if (EffectiveNumberItemsByOperation.isNotEmpty()) {
                 buildAnswerLibrariesByOperation(
                     EffectiveNumberItemsByOperation,
@@ -329,20 +545,34 @@ fun ExpressionBlock(
                 )
             } else buildAnswerLibraries(EffectiveNumberItems, Config.AllowTrivial)
         } else AnswerLibraries
+        generatedLibraries.mapIndexed { index, library ->
+            val operation = OperationList.getOrNull(index)?.Value
+            operation?.let { Config.AnswerItemsByOperation[it] } ?: library
+        }
     }
     val DisplayAnswerLibraries = remember(
         AnswerLibraries,
         EffectiveAnswerLibraries,
         EffectiveNumberItems,
-        EffectiveNumberItemsByOperation
+        EffectiveNumberItemsByOperation,
+        Config.AnswerItemsByOperation
     ) {
-        if (EffectiveNumberItemsByOperation.isNotEmpty()) {
+        val hasCompleteCustomLibraries = OperationList.all {
+            it.Value in Config.AnswerItemsByOperation
+        }
+        val generatedLibraries = if (hasCompleteCustomLibraries) {
+            EffectiveAnswerLibraries
+        } else if (EffectiveNumberItemsByOperation.isNotEmpty()) {
             buildDisplayAnswerLibraries(
                 EffectiveNumberItemsByOperation,
                 EffectiveNumberItems,
                 EffectiveAnswerLibraries
             )
         } else buildDisplayAnswerLibraries(EffectiveNumberItems, EffectiveAnswerLibraries)
+        generatedLibraries.mapIndexed { index, library ->
+            val operation = OperationList.getOrNull(index)?.Value
+            operation?.let { Config.AnswerItemsByOperation[it] } ?: library
+        }
     }
     val GeneratedState = remember(
         BlockState,
@@ -360,7 +590,7 @@ fun ExpressionBlock(
     }
     ExpressionBlockContent(
         BlockState = GeneratedState,
-        Theme = Theme,
+        Theme = activeTheme,
         HCEnabled = HCEnabled,
         VCEnabled = VCEnabled,
         IsAutoEvalEnabled = IsAutoEvalEnabled,
@@ -369,11 +599,19 @@ fun ExpressionBlock(
         OPScrolling = OPScrolling,
         AnsScrolling = AnsScrolling,
         NumberItems = EffectiveNumberItems,
+        XNumberItems = Config.XNumberItems,
+        YNumberItems = Config.YNumberItems,
         NumberItemsByOperation = EffectiveNumberItemsByOperation,
         AnswerLibraries = DisplayAnswerLibraries,
         TargetAType = Config.TargetAType,
-        TargetAScrolling = TargetAScrolling,
-        DifficultyContent = DifficultyContent
+        GradeContent = GradeContent,
+        Title = Title,
+        Subtitle = Subtitle,
+        TargetDescription = TargetDescription,
+        TargetAnswerTextSize = TargetAnswerTextSize,
+        EvaluateAsTargetPercent = Config.EvaluateAsTargetPercent,
+        InteractiveSourcePercentCap = Config.InteractiveSourcePercentCap,
+        InteractiveCoercionDelayMillis = Config.InteractiveCoercionDelayMillis
     )
 }
 
@@ -389,48 +627,60 @@ private fun ExpressionBlockContent(
     OPScrolling: Boolean,
     AnsScrolling: Boolean,
     NumberItems: List<MathItemSource>,
+    XNumberItems: List<MathItemSource>?,
+    YNumberItems: List<MathItemSource>?,
     NumberItemsByOperation: Map<String, List<MathItemSource>>,
     AnswerLibraries: List<List<MathItemSource>>,
     TargetAType: AssessmentType,
-    TargetAScrolling: Boolean,
-    DifficultyContent: @Composable () -> Unit
+    GradeContent: @Composable () -> Unit,
+    Title: String,
+    Subtitle: ((MathBlockState) -> String)?,
+    TargetDescription: ((MathBlockState) -> String)?,
+    TargetAnswerTextSize: TextUnit,
+    EvaluateAsTargetPercent: Boolean,
+    InteractiveSourcePercentCap: Int?,
+    InteractiveCoercionDelayMillis: Long
 ) {
     val reduceMotion = LocalReduceMotion.current
     val isReadOnlyReview = LocalAssessmentReviewMode.current
     val SourceNumberItems = NumberItemsByOperation[BlockState.OP.Value] ?: NumberItems
+    val SourceXNumberItems = XNumberItems ?: SourceNumberItems
+    val SourceYNumberItems = YNumberItems ?: SourceNumberItems
 
-    LaunchedEffect(BlockState.OP.Value, SourceNumberItems) {
-        if (SourceNumberItems.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(BlockState.OP.Value, SourceXNumberItems, SourceYNumberItems) {
+        if (SourceXNumberItems.isEmpty() || SourceYNumberItems.isEmpty()) return@LaunchedEffect
 
-        fun nearestAllowedNumber(current: MathItemSource): MathItemSource =
-            SourceNumberItems.minByOrNull { candidate ->
+        fun nearestAllowedNumber(
+            current: MathItemSource,
+            choices: List<MathItemSource>
+        ): MathItemSource = choices.minByOrNull { candidate ->
                 abs(
                     (candidate.Value.toFloatOrNull() ?: 0f) -
                         (current.Value.toFloatOrNull() ?: 0f)
                 )
-            } ?: SourceNumberItems.first()
+            } ?: choices.first()
 
-        if (SourceNumberItems.none { it.Value == BlockState.X.Value }) {
-            BlockState.X = nearestAllowedNumber(BlockState.X)
+        if (SourceXNumberItems.none { it.Value == BlockState.X.Value }) {
+            BlockState.X = nearestAllowedNumber(BlockState.X, SourceXNumberItems)
         }
-        if (SourceNumberItems.none { it.Value == BlockState.Y.Value }) {
-            BlockState.Y = nearestAllowedNumber(BlockState.Y)
+        if (SourceYNumberItems.none { it.Value == BlockState.Y.Value }) {
+            BlockState.Y = nearestAllowedNumber(BlockState.Y, SourceYNumberItems)
         }
     }
 
-    val InitX = remember(BlockState, XScrolling, SourceNumberItems, BlockState.HasXInitialRollCompleted) {
-        val selected = SourceNumberItems.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
+    val InitX = remember(BlockState, XScrolling, SourceXNumberItems, BlockState.HasXInitialRollCompleted) {
+        val selected = SourceXNumberItems.indexOfFirst { it.Value == BlockState.X.Value }.coerceAtLeast(0)
         val initial = if (XScrolling && !BlockState.HasXInitialRollCompleted) {
-            SourceNumberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
+            SourceXNumberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
         } else selected
-        if (XScrolling) wheelIndex(initial, SourceNumberItems.size) else initial
+        if (XScrolling) wheelIndex(initial, SourceXNumberItems.size) else initial
     }
-    val InitY = remember(BlockState, YScrolling, SourceNumberItems, BlockState.HasYInitialRollCompleted) {
-        val selected = SourceNumberItems.indexOfFirst { it.Value == BlockState.Y.Value }.coerceAtLeast(0)
+    val InitY = remember(BlockState, YScrolling, SourceYNumberItems, BlockState.HasYInitialRollCompleted) {
+        val selected = SourceYNumberItems.indexOfFirst { it.Value == BlockState.Y.Value }.coerceAtLeast(0)
         val initial = if (YScrolling && !BlockState.HasYInitialRollCompleted) {
-            SourceNumberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
+            SourceYNumberItems.indexOfFirst { it.Value == "0" }.coerceAtLeast(0)
         } else selected
-        if (YScrolling) wheelIndex(initial, SourceNumberItems.size) else initial
+        if (YScrolling) wheelIndex(initial, SourceYNumberItems.size) else initial
     }
     val InitOp = remember(BlockState, OPScrolling) {
         val selectedIndex = OperationList.indexOfFirst { it.Value == BlockState.OP.Value }.coerceAtLeast(0)
@@ -454,6 +704,28 @@ private fun ExpressionBlockContent(
         if (library.any { it.Value == InitialTargetA.Value }) library
         else library + InitialTargetA
     }
+    val TargetHintOperations = remember(
+        BlockState.TargetValue.Value,
+        BlockState.TargetSecondaryValue?.Value,
+        BlockState.OP.Value,
+        NumberItems,
+        NumberItemsByOperation,
+        XNumberItems,
+        YNumberItems,
+        OPScrolling,
+        EvaluateAsTargetPercent
+    ) {
+        findTargetHintOperations(
+            targetValue = BlockState.TargetValue.Value,
+            targetNumberValue = BlockState.TargetSecondaryValue?.Value
+                .takeIf { EvaluateAsTargetPercent },
+            operations = if (OPScrolling) OperationList else listOf(BlockState.OP),
+            numberItems = NumberItems,
+            numberItemsByOperation = NumberItemsByOperation,
+            xNumberItems = XNumberItems,
+            yNumberItems = YNumberItems
+        )
+    }
     val InitTargetA = remember(BlockState, TargetAItems) {
         val selectedIndex = TargetAItems.indexOfFirst { it.Value == BlockState.TargetValue.Value }.coerceAtLeast(0)
         wheelIndex(selectedIndex, TargetAItems.size)
@@ -461,19 +733,110 @@ private fun ExpressionBlockContent(
     val XListState = rememberLazyListState(initialFirstVisibleItemIndex = InitX)
     val YListState = rememberLazyListState(initialFirstVisibleItemIndex = InitY)
     val OPListState = rememberLazyListState(initialFirstVisibleItemIndex = InitOp)
+    val operationRotationTicks = rememberValueRotationTicks(BlockState.OP.Value, OperationList)
     val TargetAListState = rememberLazyListState(initialFirstVisibleItemIndex = InitTargetA)
+    LaunchedEffect(
+        BlockState.OP.Value,
+        SourceXNumberItems,
+        SourceYNumberItems,
+        InteractiveSourcePercentCap
+    ) {
+        val cap = InteractiveSourcePercentCap ?: return@LaunchedEffect
+        fun currentPercent(xValue: String, yValue: String): Float? {
+            val x = xValue.toFloatOrNull() ?: return null
+            val y = yValue.toFloatOrNull() ?: return null
+            return MathEngine.Calculate(x, BlockState.OP.Value, y)?.times(100f)
+        }
+
+        var correctionJob: Job? = null
+        var correctionInProgress = false
+        var previousWheelIndex = XListState.firstVisibleItemIndex
+        var lastScrollDirection = 0
+        snapshotFlow {
+            Triple(BlockState.X.Value, BlockState.Y.Value, XListState.firstVisibleItemIndex)
+        }.collect { (xValue, yValue, wheelIndex) ->
+            val wheelDelta = wheelIndex - previousWheelIndex
+            if (wheelDelta != 0) lastScrollDirection = wheelDelta.compareTo(0)
+            previousWheelIndex = wheelIndex
+            if (correctionInProgress) return@collect
+
+            correctionJob?.cancel()
+            val percent = currentPercent(xValue, yValue) ?: return@collect
+            if (percent <= cap) return@collect
+
+            correctionJob = launch {
+                delay(InteractiveCoercionDelayMillis)
+                val latestX = BlockState.X.Value
+                val latestY = BlockState.Y.Value
+                val latestPercent = currentPercent(latestX, latestY) ?: return@launch
+                if (latestPercent <= cap) return@launch
+
+                val nearestAllowedX = SourceXNumberItems
+                    .filter { candidate ->
+                        (currentPercent(candidate.Value, latestY) ?: Float.POSITIVE_INFINITY) <= cap
+                    }
+                    .minByOrNull { candidate ->
+                        abs(
+                            (candidate.Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) -
+                                (latestX.toFloatOrNull() ?: 0f)
+                        )
+                    } ?: return@launch
+                val targetIndex = SourceXNumberItems.indexOfFirst {
+                    it.Value == nearestAllowedX.Value
+                }
+                if (targetIndex < 0) return@launch
+
+                val currentWheelIndex = XListState.firstVisibleItemIndex
+                val destination = if (lastScrollDirection == 0) {
+                    nearestWheelIndex(targetIndex, currentWheelIndex, SourceXNumberItems.size)
+                } else {
+                    directionalWheelIndex(
+                        targetIndex,
+                        currentWheelIndex,
+                        SourceXNumberItems.size,
+                        -lastScrollDirection
+                    )
+                }
+                correctionInProgress = true
+                try {
+                    XListState.animateScrollToItem(destination)
+                } finally {
+                    correctionInProgress = false
+                }
+                if (BlockState.X.Value != nearestAllowedX.Value) {
+                    BlockState.X = nearestAllowedX
+                }
+            }
+        }
+    }
     val TargetPosition = remember(
         BlockState.X.Value,
         BlockState.OP.Value,
         BlockState.Y.Value,
-        AnswerLibraries
+        AnswerLibraries,
+        EvaluateAsTargetPercent
     ) {
-        MathEngine.CoercePosition(
-            XVal = BlockState.X.Value,
-            OpVal = BlockState.OP.Value,
-            YVal = BlockState.Y.Value,
-            AnswerLibraries = AnswerLibraries
-        )
+        if (EvaluateAsTargetPercent) {
+            val operationIndex = MathEngine.CoerceHorizontalIndex(BlockState.OP.Value)
+            val targetFraction = MathEngine.Calculate(
+                BlockState.X.Value.toFloatOrNull() ?: Float.NaN,
+                BlockState.OP.Value,
+                BlockState.Y.Value.toFloatOrNull() ?: Float.NaN
+            ) ?: Float.NaN
+            val answerLibrary = AnswerLibraries.getOrNull(operationIndex).orEmpty()
+            val answerIndex = answerLibrary.indexOfFirst { item ->
+                val value = item.Value.toFloatOrNull()
+                value != null && abs(value - targetFraction) < 0.0001f
+            }
+            AnswerPosition(operationIndex, answerIndex)
+        } else {
+            MathEngine.CoercePosition(
+                XVal = BlockState.X.Value,
+                OpVal = BlockState.OP.Value,
+                YVal = BlockState.Y.Value,
+                AnswerLibraries = AnswerLibraries
+            )
+        }
     }
     val TargetOpIndex = TargetPosition.HorizontalIndex
     val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { AnswerLibraries.size }
@@ -587,15 +950,23 @@ private fun ExpressionBlockContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            DifficultyContent()
+            GradeContent()
             Text(
-                text = "Target Number:",
+                text = Title,
                 style = MaterialTheme.typography.displaySmall,
                 color = TextColor,
                 textAlign = TextAlign.Center
             )
+            Subtitle?.invoke(BlockState)?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextColor,
+                    textAlign = TextAlign.Center
+                )
+            }
             Text(
-                text = BlockState.TargetValue.Display,
+                text = TargetDescription?.invoke(BlockState) ?: BlockState.TargetValue.Display,
                 style = MaterialTheme.typography.displayLarge,
                 color = TextColor,
                 textAlign = TextAlign.Center
@@ -610,7 +981,11 @@ private fun ExpressionBlockContent(
                 AnsListStates = AnsListStates,
                 AnsPagerState = AnsPagerState,
                 TargetNumberItems = TargetAItems,
+                TargetHintOperations = TargetHintOperations,
+                EntityTextSize = TargetAnswerTextSize,
+                TargetAnswerTextSize = TargetAnswerTextSize,
                 TargetListState = TargetAListState,
+                OperationRotationTicks = operationRotationTicks,
                 CurrentState = CurrentState
             )
             ExpressionSourceBlock(
@@ -621,6 +996,8 @@ private fun ExpressionBlockContent(
                 OPScrolling = OPScrolling,
                 BlockState = BlockState,
                 NumberItems = SourceNumberItems,
+                XNumberItems = SourceXNumberItems,
+                YNumberItems = SourceYNumberItems,
                 XListState = XListState,
                 YListState = YListState,
                 OPListState = OPListState,

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi
 
 import android.annotation.SuppressLint
@@ -29,14 +31,15 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -44,7 +47,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +59,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,13 +67,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.algorithms.DeckEntry
+import com.shine.auxi.onboard.LongPressPagerTutorialOverlay
+import com.shine.auxi.onboard.PostOnboardingTutorial
+import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.screens.LocalPageSettled
 import com.shine.auxi.screens.LocalPagerWheelGestureActive
-import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.BackgroundColor
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -91,6 +93,8 @@ fun ExpandingVerticalPager(
     pageCount: Int = deck.size,
     HorizontalPagerEnabled: Boolean = true,
     DemoModeEnabled: Boolean = false,
+    Online: Boolean = false,
+    IsSyncing: Boolean = false,
     HomeButtonRefreshEnabled: Boolean = true,
     ShowLoadingOverlay: Boolean = true,
     PullToRefreshEnabled: Boolean = true,
@@ -398,6 +402,8 @@ fun ExpandingVerticalPager(
             currentPoints = totalPoints,
             lifetimePoints = lifetimePoints,
             demoModeEnabled = DemoModeEnabled,
+            online = Online,
+            isSyncing = IsSyncing,
             pagerLocked = PagerLocked,
             scoreListState = scoreListState,
             modifier = Modifier
@@ -688,6 +694,7 @@ private fun BottomPagerControls(
                                     }
                                 },
                                 enabled = submitAvailable,
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(start = submitHomeSqueeze, end = submitResetSqueeze)
@@ -697,7 +704,6 @@ private fun BottomPagerControls(
                                         scaleY = submitPressScale
                                         alpha = submitAlpha
                                     },
-                                shape = RoundedCornerShape(percent = submitCornerPercent),
                                 interactionSource = submitInteractionSource
                             ) {
                                 Text(
@@ -718,13 +724,13 @@ private fun BottomPagerControls(
                                 }
                             },
                             enabled = resetAvailable,
+                            shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier
                                 .size(56.dp)
                                 .graphicsLayer {
                                     translationX = sidePush.toPx()
                                     alpha = resetAlpha
                                 },
-                            shape = RoundedCornerShape(percent = resetCornerPercent),
                             interactionSource = resetInteractionSource
                         ) {
                             Icon(
@@ -753,12 +759,12 @@ private fun HomePagerButtonSlot(
     ) {
         FilledIconButton(
             onClick = onHome,
+            shapes = IconButtonDefaults.shapes(),
             modifier = Modifier
                 .size(56.dp)
                 .graphicsLayer {
                     translationX = -sidePush.toPx()
                 },
-            shape = RoundedCornerShape(percent = cornerPercent),
             interactionSource = interactionSource
         ) {
             Icon(

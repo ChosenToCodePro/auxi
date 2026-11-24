@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi
 
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,7 +68,7 @@ internal fun ProfileAnimatedSection(
 }
 
 @Composable
-internal fun ProfileMorphButton(
+internal fun LegacyProfileMorphButton(
     modifier: Modifier = Modifier,
     Label: String,
     OnClick: () -> Unit,
@@ -144,6 +146,64 @@ internal fun ProfileMorphButton(
         ) {
             Text(Label)
         }
+    }
+}
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun ProfileMorphButton(
+    modifier: Modifier = Modifier,
+    Label: String,
+    OnClick: () -> Unit,
+    Outlined: Boolean,
+    Enabled: Boolean = true,
+    PressedNeighborOffset: androidx.compose.ui.unit.Dp = 0.dp,
+    PressedNeighborOffsetY: androidx.compose.ui.unit.Dp = 0.dp,
+    ButtonShape: androidx.compose.ui.graphics.Shape? = null,
+    MorphShape: Boolean = true,
+    OnPressedChange: (Boolean) -> Unit = {}
+) {
+    val ReduceMotion = LocalReduceMotion.current
+    val InteractionSource = remember { MutableInteractionSource() }
+    val IsPressed by InteractionSource.collectIsPressedAsState()
+    val NeighborOffset by animateDpAsState(
+        targetValue = PressedNeighborOffset,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonNeighborPush"
+    )
+    val NeighborOffsetY by animateDpAsState(
+        targetValue = PressedNeighborOffsetY,
+        animationSpec = tween(
+            durationMillis = motionDuration(110, ReduceMotion),
+            easing = motionEasing(ReduceMotion)
+        ),
+        label = "ProfileButtonNeighborPushVertical"
+    )
+    LaunchedEffect(IsPressed) { OnPressedChange(IsPressed) }
+    val ButtonModifier = modifier.graphicsLayer {
+        translationX = NeighborOffset.toPx()
+        translationY = NeighborOffsetY.toPx()
+    }
+    val ButtonShapes = ButtonDefaults.shapes(shape = ButtonShape)
+    if (Outlined) {
+        OutlinedButton(
+            onClick = OnClick,
+            enabled = Enabled,
+            modifier = ButtonModifier,
+            shapes = ButtonShapes,
+            interactionSource = InteractionSource
+        ) { Text(Label) }
+    } else {
+        Button(
+            onClick = OnClick,
+            enabled = Enabled,
+            modifier = ButtonModifier,
+            shapes = ButtonShapes,
+            interactionSource = InteractionSource
+        ) { Text(Label) }
     }
 }
 

@@ -1,4 +1,4 @@
-package com.shine.auxi
+package com.shine.auxi.vertarc
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -19,13 +19,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.shine.auxi.ProfileAnimatedSection
+import com.shine.auxi.ProfileMorphButton
+import com.shine.auxi.ProfileStat
+import com.shine.auxi.R
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.MaskEmail
 import com.shine.auxi.remote.Receive
@@ -53,15 +63,14 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.ui.theme.TextColor
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.coroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 
 private enum class ProfileView {
@@ -81,13 +90,15 @@ internal fun ProfileAccountCard(
     onSignedIn: suspend () -> Unit,
     onSignedOut: suspend () -> Unit,
     scope: CoroutineScope,
-    nicknameSyncJob: MutableState<Job?>
+    nicknameSyncJob: MutableState<Job?>,
+    online: Boolean
 ) {
     val context = LocalContext.current
     var view by remember { mutableStateOf(ProfileView.HOME) }
     var signedIn by remember {
         mutableStateOf(AuthManager.IsSignedIn())
     }
+    var profileWasOffline by remember { mutableStateOf(!online) }
     val nicknamePreferences = remember {
         context.getSharedPreferences("auxiliary_profile", android.content.Context.MODE_PRIVATE)
     }
@@ -97,7 +108,7 @@ internal fun ProfileAccountCard(
     fun nicknameRetryAtKey(userId: String) = "nickname_retry_at_$userId"
     var busy by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var status by remember { mutableStateOf("") }
     var Nickname by remember {
         mutableStateOf(
@@ -184,6 +195,9 @@ internal fun ProfileAccountCard(
     }
     suspend fun loadAccountNickname(): Boolean {
         val userId = AuthManager.UserId() ?: return false
+        val lastSuccessfulSyncAt = nicknamePreferences.getLong(
+            "nickname_last_successful_sync_$userId", 0L
+        )
         val CachedNickname = nicknamePreferences.getString(
             accountNicknameKey(userId),
             null
@@ -196,9 +210,11 @@ internal fun ProfileAccountCard(
         NicknameDraft = PendingNickname ?: Nickname
         NicknameSynced = CachedNickname != null && PendingNickname == null
         NicknameHasPendingSync = PendingNickname != null
+        if (lastSuccessfulSyncAt > 0L &&
+            System.currentTimeMillis() - lastSuccessfulSyncAt < 20 * 60 * 1000L
+        ) return true
         return try {
             val profile = withContext(Dispatchers.IO) {
-                Receive.initializeGachaProgress()
                 Receive.accountNickname()
             }
             if (AuthManager.UserId() != userId) return false
@@ -213,12 +229,14 @@ internal fun ProfileAccountCard(
             IsEditingNickname = LatestPendingNickname != null
             nicknamePreferences.edit {
                 putString(accountNicknameKey(userId), Nickname)
+                putLong("nickname_last_successful_sync_$userId", System.currentTimeMillis())
                 remove("nickname")
             }
             true
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
+            nicknamePreferences.edit { remove("nickname_last_successful_sync_$userId") }
             NicknameSynced = CachedNickname != null && PendingNickname == null
             NicknameHasPendingSync = PendingNickname != null
             status = "Couldn't load this account's nickname. Check your connection and try again."
@@ -302,6 +320,10 @@ internal fun ProfileAccountCard(
                         IsEditingNickname = false
                         nicknamePreferences.edit {
                             putString(accountNicknameKey(userId), Nickname)
+                            putLong(
+                                "nickname_last_successful_sync_$userId",
+                                System.currentTimeMillis()
+                            )
                             remove(PendingKey)
                             remove(RetryCountKey)
                             remove(RetryAtKey)
@@ -311,6 +333,9 @@ internal fun ProfileAccountCard(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
+                        nicknamePreferences.edit {
+                            remove("nickname_last_successful_sync_$userId")
+                        }
                         busy = false
                         NicknameRetryWaiting = true
                         val WaitMillis = run {
@@ -363,6 +388,20 @@ internal fun ProfileAccountCard(
     LaunchedEffect(Unit) {
         if (signedIn) loadOrResumeAccountNickname()
     }
+    LaunchedEffect(online, signedIn) {
+        val userId = AuthManager.UserId()
+        if (!online) {
+            profileWasOffline = true
+            if (userId != null) {
+                nicknamePreferences.edit {
+                    remove("nickname_last_successful_sync_$userId")
+                }
+            }
+        } else if (profileWasOffline && signedIn) {
+            profileWasOffline = false
+            loadOrResumeAccountNickname()
+        }
+    }
     suspend fun syncNicknameBeforeSignOut(): Boolean {
         val userId = AuthManager.UserId() ?: return true
         val value = if (NicknameHasPendingSync) NicknameDraft else Nickname
@@ -377,6 +416,10 @@ internal fun ProfileAccountCard(
             NicknameHasPendingSync = false
             nicknamePreferences.edit {
                 putString(accountNicknameKey(userId), Nickname)
+                putLong(
+                    "nickname_last_successful_sync_$userId",
+                    System.currentTimeMillis()
+                )
                 remove(pendingNicknameKey(userId))
                 remove(nicknameRetryCountKey(userId))
                 remove(nicknameRetryAtKey(userId))
@@ -387,6 +430,9 @@ internal fun ProfileAccountCard(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
+            nicknamePreferences.edit {
+                remove("nickname_last_successful_sync_$userId")
+            }
             false
         }
     }
@@ -411,7 +457,7 @@ internal fun ProfileAccountCard(
                 if (nicknameReady) status = successMessage
                 if (signedIn) {
                     rememberEmail(email)
-                    password = ""
+                    passwordState.clearText()
                     view = ProfileView.HOME
                 }
                 if ((dismissOnSuccess || completedSignIn) && nicknameReady) {
@@ -472,7 +518,10 @@ internal fun ProfileAccountCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    shapes = IconButtonDefaults.shapes()
+                ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close profile"
@@ -487,10 +536,50 @@ internal fun ProfileAccountCard(
             ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
                 AnimatedVisibility(
                     visible = IsEditingNickname,
-                    enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                        expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
-                    exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                        shrinkVertically(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                    enter = fadeIn(
+                        tween(
+                            motionDuration(
+                                180,
+                                LocalReduceMotion.current
+                            ),
+                            easing = motionEasing(
+                                LocalReduceMotion.current
+                            )
+                        )
+                    ) +
+                            expandVertically(
+                                tween(
+                                    motionDuration(
+                                        220,
+                                        LocalReduceMotion.current
+                                    ),
+                                    easing = motionEasing(
+                                        LocalReduceMotion.current
+                                    )
+                                )
+                            ),
+                    exit = fadeOut(
+                        tween(
+                            motionDuration(
+                                120,
+                                LocalReduceMotion.current
+                            ),
+                            easing = motionEasing(
+                                LocalReduceMotion.current
+                            )
+                        )
+                    ) +
+                            shrinkVertically(
+                                tween(
+                                    motionDuration(
+                                        180,
+                                        LocalReduceMotion.current
+                                    ),
+                                    easing = motionEasing(
+                                        LocalReduceMotion.current
+                                    )
+                                )
+                            )
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -582,10 +671,50 @@ internal fun ProfileAccountCard(
                 }
                 AnimatedVisibility(
                     visible = !IsEditingNickname,
-                    enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                        expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
-                    exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                        shrinkVertically(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                    enter = fadeIn(
+                        tween(
+                            motionDuration(
+                                180,
+                                LocalReduceMotion.current
+                            ),
+                            easing = motionEasing(
+                                LocalReduceMotion.current
+                            )
+                        )
+                    ) +
+                            expandVertically(
+                                tween(
+                                    motionDuration(
+                                        220,
+                                        LocalReduceMotion.current
+                                    ),
+                                    easing = motionEasing(
+                                        LocalReduceMotion.current
+                                    )
+                                )
+                            ),
+                    exit = fadeOut(
+                        tween(
+                            motionDuration(
+                                120,
+                                LocalReduceMotion.current
+                            ),
+                            easing = motionEasing(
+                                LocalReduceMotion.current
+                            )
+                        )
+                    ) +
+                            shrinkVertically(
+                                tween(
+                                    motionDuration(
+                                        180,
+                                        LocalReduceMotion.current
+                                    ),
+                                    easing = motionEasing(
+                                        LocalReduceMotion.current
+                                    )
+                                )
+                            )
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -681,7 +810,7 @@ internal fun ProfileAccountCard(
                         MorphShape = false,
                         PressedNeighborOffsetY =
                             (if (IsSignInActionPressed) 3.dp else 0.dp) +
-                                (if (IsProfileSettingsActionPressed) (-3).dp else 0.dp),
+                                    (if (IsProfileSettingsActionPressed) (-3).dp else 0.dp),
                         OnPressedChange = { IsCreateAccountActionPressed = it }
                     )
                 } else {
@@ -740,7 +869,10 @@ internal fun ProfileAccountCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp),
-                    ButtonShape = groupedSettingsShape(if (signedIn) 1 else 2, if (signedIn) 2 else 3),
+                    ButtonShape = groupedSettingsShape(
+                        if (signedIn) 1 else 2,
+                        if (signedIn) 2 else 3
+                    ),
                     MorphShape = false,
                     PressedNeighborOffsetY = if (signedIn) {
                         if (IsSignOutActionPressed) 3.dp else 0.dp
@@ -763,13 +895,9 @@ internal fun ProfileAccountCard(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text("Password") },
-                    singleLine = true,
-                    visualTransformation =
-                        PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 ProfileMorphButton(
@@ -777,14 +905,14 @@ internal fun ProfileAccountCard(
                     else if (view == ProfileView.SIGN_IN) "Sign in" else "Create account",
                     Enabled = !busy &&
                             email.isNotBlank() &&
-                            password.isNotBlank(),
+                            passwordState.text.isNotBlank(),
                     Outlined = false,
                     modifier = Modifier.fillMaxWidth(),
                     OnClick = {
                         if (view == ProfileView.SIGN_IN) {
                             runAuth(
                                 action = {
-                                    AuthManager.SignIn(email, password)
+                                    AuthManager.SignIn(email, passwordState.text.toString())
                                 },
                                 successMessage = "Signed in.",
                                 dismissOnSuccess = true
@@ -792,7 +920,7 @@ internal fun ProfileAccountCard(
                         } else {
                             runAuth(
                                 action = {
-                                    AuthManager.SignUp(email, password)
+                                    AuthManager.SignUp(email, passwordState.text.toString())
                                 },
                                 successMessage = "Account created."
                             )
@@ -837,7 +965,7 @@ internal fun ProfileAccountCard(
                         modifier = Modifier.fillMaxWidth(),
                         OnClick = {
                             email = savedEmail
-                            password = ""
+                            passwordState.clearText()
                             status = ""
                             view = ProfileView.SIGN_IN
                         }
@@ -855,17 +983,47 @@ internal fun ProfileAccountCard(
             }
             AnimatedVisibility(
                 visible = busy,
-                enter = fadeIn(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
-                exit = fadeOut(tween(motionDuration(100, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                enter = fadeIn(tween(
+                    motionDuration(
+                        120,
+                        LocalReduceMotion.current
+                    ), easing = motionEasing(LocalReduceMotion.current)
+                )),
+                exit = fadeOut(tween(
+                    motionDuration(
+                        100,
+                        LocalReduceMotion.current
+                    ), easing = motionEasing(LocalReduceMotion.current)
+                ))
             ) {
                 CircularProgressIndicator()
             }
             AnimatedVisibility(
                 visible = status.isNotBlank(),
-                enter = fadeIn(tween(motionDuration(180, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                    expandVertically(tween(motionDuration(220, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))),
-                exit = fadeOut(tween(motionDuration(120, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current))) +
-                    shrinkVertically(tween(motionDuration(160, LocalReduceMotion.current), easing = motionEasing(LocalReduceMotion.current)))
+                enter = fadeIn(tween(
+                    motionDuration(
+                        180,
+                        LocalReduceMotion.current
+                    ), easing = motionEasing(LocalReduceMotion.current)
+                )) +
+                    expandVertically(tween(
+                        motionDuration(
+                            220,
+                            LocalReduceMotion.current
+                        ), easing = motionEasing(LocalReduceMotion.current)
+                    )),
+                exit = fadeOut(tween(
+                    motionDuration(
+                        120,
+                        LocalReduceMotion.current
+                    ), easing = motionEasing(LocalReduceMotion.current)
+                )) +
+                    shrinkVertically(tween(
+                        motionDuration(
+                            160,
+                            LocalReduceMotion.current
+                        ), easing = motionEasing(LocalReduceMotion.current)
+                    ))
             ) {
                 Text(
                     text = status,

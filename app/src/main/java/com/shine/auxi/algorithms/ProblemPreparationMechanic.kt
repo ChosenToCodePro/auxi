@@ -15,13 +15,17 @@ import com.shine.auxi.ProbGenConf
 import com.shine.auxi.buildAnswerLibraries
 import com.shine.auxi.buildAnswerLibrariesByOperation
 import com.shine.auxi.screens.MathBlockState
+import java.math.BigInteger
+import kotlin.random.Random
 
 data class ProblemSeed(
     val XItem: MathItemSource,
     val OPItem: MathItemSource,
     val YItem: MathItemSource,
     val AnsItem: MathItemSource,
-    val TargetAItem: MathItemSource
+    val TargetAItem: MathItemSource,
+    val TargetSecondaryItem: MathItemSource? = null,
+    val EvaluateAsTargetPercent: Boolean = false
 )
 data class DeckEntry(
     val id: Long,
@@ -40,7 +44,9 @@ class AssessmentSession(
                     iY = seed.YItem,
                     iOP = seed.OPItem,
                     iAns = seed.AnsItem,
-                    iTargetA = seed.TargetAItem
+                    iTargetA = seed.TargetAItem,
+                    iTargetB = seed.TargetSecondaryItem,
+                    evaluateAsTargetPercent = seed.EvaluateAsTargetPercent
                 )
             }
         }
@@ -72,16 +78,16 @@ object ProblemGenerator {
             if (OperationNumbers.isEmpty()) {
                 throw IllegalArgumentException("No input numbers are available for ${FinalOP.Value}.")
             }
-            val FinalX = if (Config.RandomizeX) OperationNumbers.random()
-            else (Config.OverrideX ?: OperationNumbers[0])
+            val XChoices = Config.XNumberItems?.takeIf { it.isNotEmpty() } ?: OperationNumbers
+            val BaseYChoices = Config.YNumberItems?.takeIf { it.isNotEmpty() } ?: OperationNumbers
             val YChoices = if (!Config.AllowTrivial && IsDivision) {
-                OperationNumbers.filter { (it.Value.toFloatOrNull() ?: 0f) != 0f }
+                BaseYChoices.filter { (it.Value.toFloatOrNull() ?: 0f) != 0f }
             } else {
-                OperationNumbers
+                BaseYChoices
             }
             if (
                 !Config.AllowTrivial && IsDivision && !Config.RandomizeY &&
-                ((Config.OverrideY ?: OperationNumbers[0]).Value.toFloatOrNull() ?: 0f) == 0f
+                ((Config.OverrideY ?: BaseYChoices[0]).Value.toFloatOrNull() ?: 0f) == 0f
             ) {
                 throw IllegalArgumentException(
                     "Division with AllowTrivial=false cannot use a fixed zero divisor."
@@ -92,8 +98,10 @@ object ProblemGenerator {
                     "Division with AllowTrivial=false requires a non-zero divisor choice."
                 )
             }
+            val FinalX = if (Config.RandomizeX) XChoices.random()
+            else (Config.OverrideX ?: XChoices[0])
             val FinalY = if (Config.RandomizeY) YChoices.random()
-            else (Config.OverrideY ?: OperationNumbers[0])
+            else (Config.OverrideY ?: BaseYChoices[0])
             val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
             val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
                 AvailableAnswerLibraries.firstOrNull() ?: emptyList()
@@ -108,6 +116,10 @@ object ProblemGenerator {
             val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
             val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
             val SourceCoercedAnswer = MathEngine.Calculate(FloatX, FinalOP.Value, FloatY)
+            val maxGeneratedPercent = Config.MaxGeneratedSourcePercent
+            if (maxGeneratedPercent != null &&
+                (SourceCoercedAnswer ?: continue) * 100f > maxGeneratedPercent
+            ) continue
             val SourceAnswerValues = listOfNotNull(
                 FinalAns.Value.toFloatOrNull(),
                 SourceCoercedAnswer
@@ -128,8 +140,10 @@ object ProblemGenerator {
                     val NumericValue = TargetValue.Value.toFloatOrNull()
                     NumericValue != null && NumericValue in SourceAnswerValues
                 }
+            val generatedTargetPair = Config.TargetPairs?.randomOrNull()
             val FinalTargetA = when {
                 Config.OverrideTargetA != null -> Config.OverrideTargetA
+                Config.TargetPairs != null -> generatedTargetPair?.TargetPercent ?: continue
                 Config.RandomizeTargetA -> RandomTargetAChoices.randomOrNull() ?: continue
                 else -> FinalAns
             }
@@ -143,7 +157,9 @@ object ProblemGenerator {
                 YItem = FinalY,
                 OPItem = FinalOP,
                 AnsItem = FinalAns,
-                TargetAItem = FinalTargetA
+                TargetAItem = FinalTargetA,
+                TargetSecondaryItem = generatedTargetPair?.TargetNumber,
+                EvaluateAsTargetPercent = Config.EvaluateAsTargetPercent
             )
         }
         throw IllegalStateException(
@@ -159,6 +175,130 @@ data class PreparedAssessment(
     val answerLibraries: List<List<MathItemSource>> = OperationLibraries,
     val numberItemsByOperation: Map<String, List<MathItemSource>> = emptyMap()
 )
+
+interface CustomAssessmentPreparation {
+    fun prepareAssessment(id: Long): PreparedAssessment
+}
+
+fun exponentiationItem(baseValue: String, exponentValue: String): MathItemSource? {
+    val base = baseValue.toIntOrNull()?.takeIf { it in 1..10 } ?: return null
+    val exponent = exponentValue.toIntOrNull()?.takeIf { it in 1..10 } ?: return null
+    val result = BigInteger.valueOf(base.toLong()).pow(exponent)
+    val display = result.toString()
+    return MathItemSource(Display = display, Value = display)
+}
+
+fun generateExponentiationProblem(
+    history: AssessmentHistory? = null,
+    random: Random = Random.Default,
+    maxAttempts: Int = 500
+): ProblemSeed {
+    require(maxAttempts > 0) { "maxAttempts must be positive." }
+    val exponentItems = (1..5).map { MathItemSource(it.toString(), it.toString()) }
+    repeat(maxAttempts) {
+        val base = random.nextInt(1, 6)
+        val targetExponent = random.nextInt(1, 6)
+        val initialExponentChoices = if (base == 1) exponentItems else {
+            exponentItems.filter { it.Value.toInt() != targetExponent }
+        }
+        val initialExponent = initialExponentChoices.random(random)
+        if (history?.AlreadyUsed(base.toString(), "^", initialExponent.Value) == true) {
+            return@repeat
+        }
+        val target = requireNotNull(exponentiationItem(base.toString(), targetExponent.toString()))
+        val initialAnswer = requireNotNull(exponentiationItem(base.toString(), initialExponent.Value))
+        history?.Record(base.toString(), "^", initialExponent.Value)
+        return ProblemSeed(
+            XItem = MathItemSource(base.toString(), base.toString()),
+            OPItem = MathItemSource("^", "^"),
+            YItem = initialExponent,
+            AnsItem = initialAnswer,
+            TargetAItem = target
+        )
+    }
+    throw IllegalStateException("Unable to generate a distinct exponentiation problem after $maxAttempts attempts.")
+}
+
+fun prepareExponentiationAssessment(
+    id: Long,
+    pageCount: Int = 1,
+    blocksPerPage: Int = 1,
+    random: Random = Random.Default
+): PreparedAssessment {
+    require(pageCount > 0 && blocksPerPage > 0)
+    val history = AssessmentHistory()
+    val problems = List(pageCount) {
+        List(blocksPerPage) { generateExponentiationProblem(history, random) }
+    }
+    val inputItems = (1..5).map { MathItemSource(it.toString(), it.toString()) }
+    return PreparedAssessment(
+        id = id,
+        type = AssessmentType.RANDOM,
+        problems = problems,
+        numberItems = inputItems
+    )
+}
+
+private data class AverageToggleTarget(
+    val average: MathItemSource,
+    val count: MathItemSource
+) {
+    val key: String get() = "${average.Value}:${count.Value}"
+}
+
+private val AverageToggleTargets: List<AverageToggleTarget> by lazy {
+    (1 until (1 shl com.shine.auxi.AverageToggleNumberItems.size))
+        .map { mask ->
+            val selected = com.shine.auxi.AverageToggleNumberItems.mapIndexedNotNull { index, item ->
+                if (mask and (1 shl index) != 0) item.Value.toInt() else null
+            }
+            val formatted = com.shine.auxi.formatAverageToggleAverage(
+                selected.sum().toFloat() / selected.size
+            )
+            AverageToggleTarget(
+                average = MathItemSource(Display = formatted, Value = formatted),
+                count = MathItemSource(
+                    Display = selected.size.toString(),
+                    Value = selected.size.toString()
+                )
+            )
+        }
+        .distinctBy { it.key }
+}
+
+/** Generates a solvable average/count target from the 1–10 toggle pool. */
+fun generateAverageToggleProblem(
+    previousTargetKey: String? = null,
+    random: Random = Random.Default
+): ProblemSeed {
+    val candidates = AverageToggleTargets
+        .filterNot { it.key == previousTargetKey }
+        .ifEmpty { AverageToggleTargets }
+    val target = candidates.random(random)
+    return ProblemSeed(
+        XItem = MathItemSource(Display = "0", Value = "0"),
+        OPItem = MathItemSource(Display = "÷", Value = "/"),
+        YItem = MathItemSource(Display = "0", Value = "0"),
+        AnsItem = MathItemSource(Display = "0", Value = "0"),
+        TargetAItem = target.average,
+        TargetSecondaryItem = target.count
+    )
+}
+
+fun prepareAverageToggleAssessment(
+    id: Long,
+    previousTargetKey: String? = null,
+    random: Random = Random.Default
+): PreparedAssessment = PreparedAssessment(
+    id = id,
+    type = AssessmentType.RANDOM,
+    problems = listOf(listOf(generateAverageToggleProblem(previousTargetKey, random))),
+    numberItems = com.shine.auxi.AverageToggleNumberItems,
+    answerLibraries = OperationLibraries.mapIndexed { index, library ->
+        if (index == 3) com.shine.auxi.AverageToggleAnswerLibrary else library
+    }
+)
+
 object AssessmentPreparer {
     fun Prepare(
         id: Long,
@@ -173,13 +313,22 @@ object AssessmentPreparer {
                 MathItemSource(Display = value.toString(), Value = value.toString())
             }
         }
+        val configuredInputItems = listOfNotNull(config.XNumberItems, config.YNumberItems)
+            .flatten()
         val availableNumbers = (
-            config.NumberRange.asSequence() +
+            (
+                config.NumberRange.asSequence() +
                 config.NumberRangesByOperation.values.asSequence().flatMap { it.asSequence() }
             ).distinct().sorted().map { value ->
                 MathItemSource(Display = value.toString(), Value = value.toString())
-            }.toList()
-        val availableAnswerLibraries = if (numbersByOperation.isEmpty()) {
+            }.toList() + configuredInputItems
+        ).distinctBy { it.Value }.sortedBy { it.Value.toFloatOrNull() ?: 0f }
+        val hasCompleteAnswerLibraryOverride = OperationList.all {
+            it.Value in config.AnswerItemsByOperation
+        }
+        val generatedAnswerLibraries = if (hasCompleteAnswerLibraryOverride) {
+            OperationList.map { operation -> config.AnswerItemsByOperation.getValue(operation.Value) }
+        } else if (numbersByOperation.isEmpty()) {
             buildAnswerLibraries(numbers = availableNumbers, allowTrivial = config.AllowTrivial)
         } else {
             buildAnswerLibrariesByOperation(
@@ -187,6 +336,10 @@ object AssessmentPreparer {
                 fallbackNumbers = availableNumbers,
                 allowTrivial = config.AllowTrivial
             )
+        }
+        val availableAnswerLibraries = generatedAnswerLibraries.mapIndexed { index, library ->
+            val operation = OperationList.getOrNull(index)?.Value
+            operation?.let { config.AnswerItemsByOperation[it] } ?: library
         }
         val problems = List(pageCount) {
             List(blocksPerPage) {

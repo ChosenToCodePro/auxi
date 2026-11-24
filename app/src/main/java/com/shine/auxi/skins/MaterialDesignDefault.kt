@@ -5,15 +5,22 @@ import android.view.SoundEffectConstants
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -24,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -32,14 +40,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.CornerRounding
@@ -49,7 +58,10 @@ import androidx.graphics.shapes.pill
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import com.shine.auxi.Anstate
+import com.shine.auxi.BlockRole
+import com.shine.auxi.OnboardingMotionEasing
 import com.shine.auxi.SmoothColorEasing
+import com.shine.auxi.VisualState
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
@@ -57,11 +69,139 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
 import com.shine.auxi.ui.theme.PerchColor
+import com.shine.auxi.ui.theme.Primary
+import com.shine.auxi.ui.theme.PrimaryCont
 import com.shine.auxi.ui.theme.SecCont
+import com.shine.auxi.ui.theme.Secondary
+import com.shine.auxi.ui.theme.Tertiary
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** Material Design's visual and interaction implementation, exposed through Skins.kt. */
+internal object MaterialDesignSkinImplementation : AuxiSkin {
+    override val id: String = "MaterialDesign"
+    @Composable
+    override fun rememberWheelValueFeedback(state: VisualState): WheelValueFeedback = rememberMaterialWheelValueFeedback()
+    override fun delayMillis(state: VisualState, event: SkinEvent, suggestedMillis: Long): Long = suggestedMillis
+    @Composable
+    override fun DrawOperationShapeBackground(
+        operationValue: String,
+        rotationTicks: Int,
+        modifier: Modifier
+    ) {
+        MaterialOperationShapeBackground(
+            operationValue = operationValue,
+            rotationTicks = rotationTicks,
+            modifier = modifier
+        )
+    }
+    @Composable
+    override fun DrawExponentBaseBackground(rotationTicks: Int, modifier: Modifier) {
+        MaterialWheel(
+            Ticks = rotationTicks,
+            modifier = modifier,
+            Rad = 8,
+            Color = Tertiary.copy(alpha = 0.5f),
+            RotationDurationMillis = 420,
+            RotationEasing = OnboardingMotionEasing
+        )
+    }
+    @Composable
+    override fun DrawEquationFrame(state: VisualState, modifier: Modifier, width: Dp, height: Dp) {
+        BlockBackground(modifier = modifier, State = state.NumberState, Width = width, Height = height)
+    }
+    @Composable
+    override fun ToggleColors(state: VisualState): SwitchColors = when (state.Role) {
+        BlockRole.TOGGLES -> SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedBorderColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline
+        )
+        else -> SwitchDefaults.colors()
+    }
+    @Composable
+    override fun ToggleNumberTextStyle(state: VisualState): TextStyle = when (state.Role) {
+        BlockRole.TOGGLES -> MaterialTheme.typography.headlineSmall
+        else -> MaterialTheme.typography.headlineSmall
+    }
+    @Composable
+    override fun DrawBackground(state: VisualState, modifier: Modifier) {
+        val reduceMotion = LocalReduceMotion.current
+        val wheelTicks = state.RotationTicks ?: state.ActiveIndex
+        when (state.Role) {
+            BlockRole.NUMBER, BlockRole.ANSWER -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Tertiary)
+            BlockRole.NLOCKED -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Secondary)
+            BlockRole.OPERATION, BlockRole.OPLOCKED -> {
+                val (polygon, rotation) = remember(state.Value) { operationWheelShape(state.Value) }
+                MaterialWheel(
+                    Ticks = wheelTicks,
+                    modifier = modifier,
+                    Rad = 6,
+                    Color = if (state.Role == BlockRole.OPERATION) Primary else Secondary,
+                    Polygon = polygon,
+                    PolygonRotationDegrees = rotation
+                )
+            }
+            BlockRole.OPSHBG -> {
+                MaterialOperationShapeBackground(
+                    operationValue = state.Value.orEmpty(),
+                    rotationTicks = wheelTicks,
+                    modifier = modifier
+                )
+            }
+            BlockRole.PRIMARYFOREGROUND -> Box(modifier = modifier, contentAlignment = BiasAlignment(2.3f, 0f)) {
+                MaterialWheel(
+                    modifier = Modifier.offset(y = (-60).dp).wrapContentSize(unbounded = true).size(300.dp),
+                    Rad = 8,
+                    Color = PrimaryCont,
+                    Continuous = state.Spinning
+                )
+            }
+            BlockRole.SECONDARYBACK -> {
+                val response = when (state.NumberState) {
+                    Anstate.VALID -> Correct
+                    Anstate.PERCH -> PerchColor
+                    Anstate.MATHERR, Anstate.INVALID -> JustWrong
+                    Anstate.TRIVIAL -> SecCont
+                }
+                val color by animateColorAsState(
+                    targetValue = response,
+                    animationSpec = tween(
+                        durationMillis = motionDuration(500, reduceMotion),
+                        delayMillis = motionDuration(1000, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    ),
+                    label = "EquateBoxColorAnimation"
+                )
+                Box(modifier = modifier.background(color))
+            }
+            BlockRole.SCORE -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 4, Color = Primary)
+            BlockRole.APPBG -> LavaBackground(modifier = modifier, state = state.NumberState, CustomColor = state.Tint)
+            BlockRole.TOGGLES -> Unit
+        }
+    }
+}
+@Composable
+private fun MaterialOperationShapeBackground(
+    operationValue: String,
+    rotationTicks: Int,
+    modifier: Modifier
+) {
+    val (polygon, _) = remember(operationValue) { operationWheelShape(operationValue) }
+    MaterialWheel(
+        Ticks = rotationTicks,
+        modifier = modifier,
+        Rad = 6,
+        Color = Secondary.copy(alpha = 0.5f),
+        Polygon = polygon,
+        PolygonRotationDegrees = 0f
+    )
+}
 @Composable
 fun rememberMaterialWheelValueFeedback(): WheelValueFeedback {
     val haptic = LocalHapticFeedback.current
@@ -81,7 +221,9 @@ fun MaterialWheel(
     Color: androidx.compose.ui.graphics.Color,
     Continuous: Boolean = false,
     Polygon: RoundedPolygon? = null,
-    PolygonRotationDegrees: Float = 0f
+    PolygonRotationDegrees: Float = 0f,
+    RotationDurationMillis: Int? = null,
+    RotationEasing: Easing? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     val targetPolygon = Polygon ?: remember(Rad) {
@@ -126,20 +268,17 @@ fun MaterialWheel(
         } else {
             val shapeChanged = previousRotationPolygon != targetPolygon
             previousRotationPolygon = targetPolygon
-            val requestedAngle = Ticks * 5f + PolygonRotationDegrees
-            val currentAngle = ((rotation.value % 360f) + 360f) % 360f
-            val targetAngle = ((requestedAngle % 360f) + 360f) % 360f
-            val clockwiseDelta = ((targetAngle - currentAngle + 360f) % 360f) +
-                if (shapeChanged) 40f else 0f
+            val requestedAngle = Ticks * 15f + PolygonRotationDegrees
             rotation.animateTo(
-                targetValue = rotation.value + clockwiseDelta,
+                targetValue = requestedAngle,
                 animationSpec = tween(
                     delayMillis = 15,
                     durationMillis = motionDuration(
-                        if (shapeChanged) 250 else 150,
+                        RotationDurationMillis ?: if (shapeChanged) 250 else 150,
                         reduceMotion
                     ),
-                    easing = motionEasing(reduceMotion)
+                    easing = if (reduceMotion) motionEasing(true)
+                    else RotationEasing ?: motionEasing(false)
                 )
             )
         }

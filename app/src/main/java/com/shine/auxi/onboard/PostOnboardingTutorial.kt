@@ -1,12 +1,12 @@
-package com.shine.auxi
+package com.shine.auxi.onboard
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,19 +33,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,7 +75,7 @@ fun PostOnboardingTutorial(
     val messages = listOf(
         "This is where all your scores go. Scores can decrease when you refresh because loading screens costs one point. Spending points can also bring up... interesting content besides math.",
         "Your account, stats, and general settings live here. You can change how the app behaves in Settings.",
-        "This shows the difficulty of the current screen.",
+        "This shows the grade level the current screen's math is most closely aligned with.",
         "This is your Home button. It returns to the top page and refreshes your decks. You can change its behavior in Settings.",
         "This is Reset. Tap it to restore the wheel if you changed its values. Once submitted, the screen can no longer be reset."
     )
@@ -170,7 +170,7 @@ fun PostOnboardingTutorial(
                         previousY = change.position.y
                         previousX = change.position.x
                         val dismissSwipeDetected = if (horizontalPagerEnabled) {
-                            kotlin.math.abs(totalHorizontalMovement) > viewConfiguration.touchSlop
+                            abs(totalHorizontalMovement) > viewConfiguration.touchSlop
                         } else totalVerticalMovement < -viewConfiguration.touchSlop
                         if (!swipeDismissed && dismissSwipeDetected) {
                             swipeDismissed = true

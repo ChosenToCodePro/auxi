@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,14 +46,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shine.auxi.AssessmentDifficulty
+import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.BlockRole
-import com.shine.auxi.DifficultyLevel
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
+import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.buildDisplayAnswerLibraries
@@ -58,8 +61,7 @@ import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
-import com.shine.auxi.skins.BlockBackground
-import com.shine.auxi.skins.MaterialDesign
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
@@ -141,7 +143,7 @@ fun rememberState(
 fun MathAssessment(
     Prepared: PreparedAssessment,
     Session: AssessmentSession,
-    Difficulty: AssessmentDifficulty = AssessmentDifficulty(DifficultyLevel.EASY),
+    Grade: AssessmentGrade,
     PageCount: Int = Prepared.problems.size,
     BlocksPerPage: Int = Prepared.problems.firstOrNull()?.size ?: 3,
     IsHorizontalScrollEnabled: Boolean = false,
@@ -193,7 +195,7 @@ fun MathAssessment(
                 PageIndex = pageIndex,
                 PageCount = PageCount,
                 BlockStates = PageStates[pageIndex],
-                Difficulty = Difficulty,
+                Grade = Grade,
                 IsEvaluating = AssesmentPager.EvalPageIndex == pageIndex ||
                         AssesmentPager.Pager.isScrollInProgress ||
                         AssesmentPager.IsCompleted,
@@ -251,7 +253,7 @@ fun MathAssessment(
 @Composable
 fun EquationBlock(
     BlockState: MathBlockState = remember { MathBlockState() },
-    Theme: AuxiTheme = MaterialDesign,
+    Theme: AuxiTheme? = null,
     HCEnabled: Boolean = true,
     VCEnabled: Boolean = true,
     IsAutoEvalEnabled: Boolean = true,
@@ -262,6 +264,7 @@ fun EquationBlock(
     NumberItems: List<MathItemSource> = NumberList,
     AnswerLibraries: List<List<MathItemSource>> = OperationLibraries
 ) {
+    val activeTheme = Theme ?: LocalAuxiSkin.current
     val reduceMotion = LocalReduceMotion.current
     val DisplayAnswerLibraries = remember(AnswerLibraries, NumberItems) {
         buildDisplayAnswerLibraries(NumberItems, AnswerLibraries)
@@ -410,8 +413,14 @@ fun EquationBlock(
             .systemGestureExclusion(),
         contentAlignment = Alignment.Center
     ) {
-        BlockBackground(
-            State = CurrentState
+        activeTheme.DrawEquationFrame(
+            state = VisualState(
+                Role = BlockRole.SECONDARYBACK,
+                ActiveIndex = 0,
+                NumberState = CurrentState
+            ),
+            width = 330.dp,
+            height = 110.dp
         )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
@@ -424,7 +433,7 @@ fun EquationBlock(
                 Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 400L,
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
-                ActiveTheme = Theme,
+                ActiveTheme = activeTheme,
                 State = XListState,
                 ValueShift = { BlockState.X = it },
                 ResetVersion = BlockState.ResetVersion,
@@ -438,7 +447,7 @@ fun EquationBlock(
                 CurrentValue = BlockState.OP.Value,
                 Width = 50.dp,
                 InitialRollDelayMillis = 0L,
-                ActiveTheme = Theme,
+                ActiveTheme = activeTheme,
                 State = OPListState,
                 ValueShift = { BlockState.OP = it },
                 ResetVersion = BlockState.ResetVersion,
@@ -451,7 +460,7 @@ fun EquationBlock(
                 Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 530L,
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
-                ActiveTheme = Theme,
+                ActiveTheme = activeTheme,
                 State = YListState,
                 ValueShift = { BlockState.Y = it },
                 ResetVersion = BlockState.ResetVersion,
@@ -481,7 +490,7 @@ fun EquationBlock(
                 Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 660L,
                 AnswerState = CurrentState,
-                ActiveTheme = Theme,
+                ActiveTheme = activeTheme,
                 ValueShift = { BlockState.Ans = it },
                 ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = AnsScrolling,
@@ -496,7 +505,7 @@ fun EquationBlock(
 private fun EquationPage(
     PageIndex: Int,
     PageCount: Int,
-    Difficulty: AssessmentDifficulty,
+    Grade: AssessmentGrade,
     BlockStates: List<MathBlockState> = emptyList(),
     IsEvaluating: Boolean = false,
     OnNextClicked: () -> Unit
@@ -511,7 +520,7 @@ private fun EquationPage(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            DifficultyPill(difficulty = Difficulty)
+            GradePill(grade = Grade)
             Text(
                 text = "Balance the Equation",
                 style = MaterialTheme.typography.displaySmall,
@@ -525,7 +534,7 @@ private fun EquationPage(
             BlockStates.forEach { BlockState ->
                 EquationBlock(
                     BlockState = BlockState,
-                    Theme = MaterialDesign,
+                    Theme = LocalAuxiSkin.current,
                     HCEnabled = false,
                     VCEnabled = false,
                     IsAutoEvalEnabled = IsEvaluating,
@@ -538,6 +547,7 @@ private fun EquationPage(
             Button(
                 onClick = OnNextClicked,
                 enabled = !IsEvaluating,
+                shapes = ButtonDefaults.shapesFor(52.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
