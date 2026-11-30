@@ -69,11 +69,13 @@ import androidx.compose.ui.unit.dp
 import com.shine.auxi.algorithms.DeckEntry
 import com.shine.auxi.onboard.LongPressPagerTutorialOverlay
 import com.shine.auxi.onboard.PostOnboardingTutorial
+import com.shine.auxi.screens.EntityGuideHost
 import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.screens.LocalPageSettled
 import com.shine.auxi.screens.LocalPagerWheelGestureActive
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.BackgroundColor
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -95,6 +97,11 @@ fun ExpandingVerticalPager(
     DemoModeEnabled: Boolean = false,
     Online: Boolean = false,
     IsSyncing: Boolean = false,
+    IsSignedIn: Boolean = false,
+    RefreshEventVersion: Int = 0,
+    RefreshCompletedVersion: Int = 0,
+    AverageTimerSeconds: Int? = null,
+    AverageTimerRunning: Boolean = false,
     HomeButtonRefreshEnabled: Boolean = true,
     ShowLoadingOverlay: Boolean = true,
     PullToRefreshEnabled: Boolean = true,
@@ -123,6 +130,7 @@ fun ExpandingVerticalPager(
     pageOverlayContent: @Composable (pageIndex: Int) -> Unit = {},
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val pullDownRefreshThresholdPx = with(LocalDensity.current) { 80.dp.toPx() }
@@ -261,15 +269,17 @@ fun ExpandingVerticalPager(
                         .fillMaxSize()
                         .padding(top = PageContentTopInset)
                 ) {
-                    CompositionLocalProvider(
-                        LocalPageBackgroundTopInset provides PageContentTopInset,
-                        LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
-                        LocalPagerWheelGestureActive provides onPagerWheelGestureActive,
-                        LocalPageSettled provides (
-                            PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
-                        )
-                    ) {
-                        pageContent(PageIndex)
+                    EntityGuideHost {
+                        CompositionLocalProvider(
+                            LocalPageBackgroundTopInset provides PageContentTopInset,
+                            LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
+                            LocalPagerWheelGestureActive provides onPagerWheelGestureActive,
+                            LocalPageSettled provides (
+                                PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
+                            )
+                        ) {
+                            pageContent(PageIndex)
+                        }
                     }
                 }
             }
@@ -404,6 +414,12 @@ fun ExpandingVerticalPager(
             demoModeEnabled = DemoModeEnabled,
             online = Online,
             isSyncing = IsSyncing,
+            isSignedIn = IsSignedIn,
+            isRefreshing = isRefreshing,
+            refreshEventVersion = RefreshEventVersion,
+            refreshCompletedVersion = RefreshCompletedVersion,
+            averageTimerSeconds = AverageTimerSeconds,
+            averageTimerRunning = AverageTimerRunning,
             pagerLocked = PagerLocked,
             scoreListState = scoreListState,
             modifier = Modifier
@@ -518,7 +534,8 @@ fun ExpandingVerticalPager(
                     if (isCommitted) {
                         onShufflingCompleteChange(true)
                     }
-                }
+                },
+                onEpicRarityShown = { playSoundProfile(SoundProfiles.`5STAR`) }
             )
         }
     }
@@ -539,6 +556,7 @@ private fun BottomPagerControls(
     onReset: (Int) -> Unit,
     onHome: () -> Unit
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val reduceMotion = LocalReduceMotion.current
     val navigationBarBottomInset = with(LocalDensity.current) {
         WindowInsets.navigationBars.getBottom(this).toDp()
@@ -687,6 +705,7 @@ private fun BottomPagerControls(
                         if (showSubmitButton) {
                             Button(
                                 onClick = {
+                                    playSoundProfile(SoundProfiles.BUTTON)
                                     if (pagerState.currentPage == pageIndex &&
                                         !pagerState.isScrollInProgress
                                     ) {
@@ -717,6 +736,7 @@ private fun BottomPagerControls(
                         Spacer(Modifier.width(8.dp))
                         FilledIconButton(
                             onClick = {
+                                playSoundProfile(SoundProfiles.BUTTON)
                                 if (pagerState.currentPage == pageIndex &&
                                     !pagerState.isScrollInProgress
                                 ) {
@@ -753,12 +773,16 @@ private fun HomePagerButtonSlot(
     homeButtonRefreshEnabled: Boolean,
     onHome: () -> Unit
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     Box(
         modifier = Modifier.size(56.dp),
         contentAlignment = Alignment.Center
     ) {
         FilledIconButton(
-            onClick = onHome,
+            onClick = {
+                playSoundProfile(SoundProfiles.BUTTON)
+                onHome()
+            },
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier
                 .size(56.dp)

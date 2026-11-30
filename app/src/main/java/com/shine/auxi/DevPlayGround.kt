@@ -17,13 +17,15 @@ import androidx.compose.ui.unit.dp
 import com.shine.auxi.algorithms.AssessmentPreparer
 import com.shine.auxi.algorithms.CustomAssessmentPreparation
 import com.shine.auxi.algorithms.DeckEntry
-import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.AverageTogglePuzzle
+import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
 import com.shine.auxi.screens.TargetScreenEVariantFactories
 import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.SettingsOptionCard
 import com.shine.auxi.settings.groupedSettingsShape
+import com.shine.auxi.ui.theme.OnTertiaryContainerColor
+import com.shine.auxi.ui.theme.TertiaryCont
 
 class DevPlayGroundState {
     var deck by mutableStateOf(emptyList<DeckEntry>())
@@ -78,13 +80,15 @@ fun DevPlayGroundSettings(
     isDemoMode: Boolean,
     onDemoModeChange: (Boolean) -> Unit,
     onboardingEveryRestart: Boolean,
-    onOnboardingEveryRestartChange: (Boolean) -> Unit
+    onOnboardingEveryRestartChange: (Boolean) -> Unit,
+    toggleFormatInstead: Boolean,
+    onToggleFormatInsteadChange: (Boolean) -> Unit
 ) {
     SettingsOptionCard(
         icon = Icons.Default.Settings,
         title = "Demo Mode",
         subtitle = "Browse a fixed set of screens without earning points",
-        shape = groupedSettingsShape(0, 2),
+        shape = groupedSettingsShape(0, 3),
         trailingContent = {
             Switch(
                 checked = isDemoMode,
@@ -96,11 +100,23 @@ fun DevPlayGroundSettings(
         icon = Icons.Default.Settings,
         title = "Onboarding at every app restart",
         subtitle = "Show the welcome screen whenever the app opens",
-        shape = groupedSettingsShape(1, 2),
+        shape = groupedSettingsShape(1, 3),
         trailingContent = {
             Switch(
                 checked = onboardingEveryRestart,
                 onCheckedChange = onOnboardingEveryRestartChange
+            )
+        }
+    )
+    SettingsOptionCard(
+        icon = Icons.Default.Settings,
+        title = "Toggle Format Instead",
+        subtitle = "Turns off the dialpad format and reverts to the previous design",
+        shape = groupedSettingsShape(2, 3),
+        trailingContent = {
+            Switch(
+                checked = toggleFormatInstead,
+                onCheckedChange = onToggleFormatInsteadChange
             )
         }
     )
@@ -111,8 +127,8 @@ fun DemoModeChip(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(percent = 50),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+        color = TertiaryCont,
+        contentColor = OnTertiaryContainerColor
     ) {
         Text(
             text = "Demo Mode",

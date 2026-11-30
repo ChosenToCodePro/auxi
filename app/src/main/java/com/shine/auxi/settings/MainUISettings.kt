@@ -57,11 +57,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.shine.auxi.DevPlayGroundSettings
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.ui.theme.OnSecondaryContainerColor
+import com.shine.auxi.ui.theme.OnSurfaceColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.OutlineColor
 
 data class MainSettingItem(
     val title: String,
@@ -331,6 +337,10 @@ fun MainSettingsUI(
                     onboardingEveryRestart = settings.onboardingEveryRestart,
                     onOnboardingEveryRestartChange = { Enabled ->
                         settingsConfig.update { it.copy(onboardingEveryRestart = Enabled) }
+                    },
+                    toggleFormatInstead = settings.averageToggleFormatInstead,
+                    onToggleFormatInsteadChange = { Enabled ->
+                        settingsConfig.update { it.copy(averageToggleFormatInstead = Enabled) }
                     }
                 )
             }
@@ -361,7 +371,7 @@ fun SettingsOptionCard(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
             contentDescription = "Open $title",
             modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = OnSurfaceVariantColor
         )
     }
 ) {
@@ -370,7 +380,7 @@ fun SettingsOptionCard(
             .fillMaxWidth()
             .border(
                 width = 4.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                color = OutlineColor.copy(alpha = 0.5f),
                 shape = shape
             ),
         shape = shape,
@@ -403,7 +413,7 @@ fun SettingsOptionCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = OnSecondaryContainerColor
                     )
                 }
             }
@@ -453,6 +463,7 @@ fun SettingsPageLayout(
     onBack: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -461,21 +472,21 @@ fun SettingsPageLayout(
             .padding(horizontal = 24.dp)
     ) {
         IconButton(
-            onClick = onBack,
+            onClick = { playSoundProfile(SoundProfiles.BUTTON); onBack() },
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.padding(top = 8.dp)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Go back",
-                tint = MaterialTheme.colorScheme.onSurface
+                tint = OnSurfaceColor
             )
         }
         Spacer(modifier = Modifier.height(100.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onSurface
+            color = OnSurfaceColor
         )
         Spacer(modifier = Modifier.height(32.dp))
         Column(

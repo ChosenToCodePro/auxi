@@ -22,6 +22,8 @@ import com.shine.auxi.ScreenRarity
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.operationInputRange
+import com.shine.auxi.ui.theme.OnTertiaryContainerColor
+import com.shine.auxi.ui.theme.TertiaryCont
 
 private fun operationAssessmentConfig(operation: String) = ProbGenConf(
     RandomizeX = true,
@@ -117,8 +119,8 @@ fun GradePill(
     Surface(
         modifier = modifier.height(32.dp),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+        color = TertiaryCont,
+        contentColor = OnTertiaryContainerColor
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 14.dp),

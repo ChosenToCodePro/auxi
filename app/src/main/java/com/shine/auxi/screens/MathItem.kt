@@ -1,12 +1,18 @@
 package com.shine.auxi.screens
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,11 +26,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,9 +46,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -50,11 +63,14 @@ import com.shine.auxi.AssessmentHistory
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.R
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.ProblemGenerator
 import com.shine.auxi.settings.LocalReduceMotion
@@ -66,7 +82,10 @@ import com.shine.auxi.skins.SkinEvent
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 val LocalPageSettled = staticCompositionLocalOf { true }
@@ -318,7 +337,7 @@ fun EntityContainer(
     ResetVersion: Int = 0,
     VertScrollEnabled: Boolean = true,
     TouchInput: Boolean = true,
-    PagerGesturePassthrough: Boolean = false,
+    FadeContentWhenIdle: Boolean? = null,
     LoopingEnabled: Boolean = VertScrollEnabled,
     HorScrollEnabled: Boolean = false,
     PlayInitialRoll: Boolean = true,
@@ -329,9 +348,12 @@ fun EntityContainer(
     TextSize : TextUnit = MathEntityTextSize,
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
-    ContentOffsetY: Float = 0f
+    ContentOffsetY: Float = 0f,
+    GuideRequestVersion: Int = 0
 ) {
     val resolvedTheme = ActiveTheme ?: LocalAuxiSkin.current
+    val fadeEditableContent = FadeContentWhenIdle
+        ?: resolvedTheme.fadeEditableEntityContentsWhenIdle
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
             state = PagerState,
@@ -358,7 +380,7 @@ fun EntityContainer(
                 ResetVersion = ResetVersion,
                 VertScrollEnabled = VertScrollEnabled,
                 TouchInput = TouchInput,
-                PagerGesturePassthrough = PagerGesturePassthrough,
+                FadeContentWhenIdle = fadeEditableContent,
                 LoopingEnabled = LoopingEnabled,
                 OnInitialRollStarted = OnInitialRollStarted,
                 OnInitialRollCompleted = OnInitialRollCompleted,
@@ -367,7 +389,8 @@ fun EntityContainer(
                 TextSize = TextSize,
                 AnimateTargetChanges = AnimateTargetChanges,
                 TargetChangeDirection = TargetChangeDirection,
-                ContentOffsetY = ContentOffsetY
+                ContentOffsetY = ContentOffsetY,
+                GuideRequestVersion = GuideRequestVersion
             )
         }
     } else {
@@ -387,7 +410,7 @@ fun EntityContainer(
             ResetVersion = ResetVersion,
             VertScrollEnabled = VertScrollEnabled,
             TouchInput = TouchInput,
-            PagerGesturePassthrough = PagerGesturePassthrough,
+            FadeContentWhenIdle = fadeEditableContent,
             LoopingEnabled = LoopingEnabled,
             OnInitialRollStarted = OnInitialRollStarted,
             OnInitialRollCompleted = OnInitialRollCompleted,
@@ -396,7 +419,8 @@ fun EntityContainer(
             TextSize = TextSize,
             AnimateTargetChanges = AnimateTargetChanges,
             TargetChangeDirection = TargetChangeDirection,
-            ContentOffsetY = ContentOffsetY
+            ContentOffsetY = ContentOffsetY,
+            GuideRequestVersion = GuideRequestVersion
         )
     }
 }
@@ -417,7 +441,7 @@ private fun SingleNumberColumn(
     ValueShift: (MathItemSource) -> Unit,
     ResetVersion: Int,
     TouchInput: Boolean,
-    PagerGesturePassthrough: Boolean,
+    FadeContentWhenIdle: Boolean,
     LoopingEnabled: Boolean,
     RollToInitialValue: Boolean = true,
     OnInitialRollStarted: () -> Unit,
@@ -426,10 +450,134 @@ private fun SingleNumberColumn(
     TextSize: TextUnit = MathEntityTextSize,
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
-    ContentOffsetY: Float = 0f
+    ContentOffsetY: Float = 0f,
+    GuideRequestVersion: Int = 0
 ) {
     val OnPagerWheelGestureActive = LocalPagerWheelGestureActive.current
+    val EntityGuide = LocalEntityGuideRegistry.current
+    val EntityGuideKey = remember(State) { Any() }
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+    val canPlayGuide = TouchInput && VertScrollEnabled
+    var guideRequestVersion by remember(State) { mutableIntStateOf(0) }
+    val playLocalGuide: () -> Unit = remember(State) {
+        { guideRequestVersion++; Unit }
+    }
+    val guideAlpha = remember(State) { Animatable(0f) }
+    val guideProgress = remember(State) { Animatable(0f) }
+    val guideTrailProgress = remember(State) { Animatable(0f) }
+    val guideContentOffset = remember(State) { Animatable(0f) }
+    var guideDirection by remember(State) { mutableIntStateOf(-1) }
+    val guideNudgePx = with(density) { 8.dp.toPx() }
+    val guideOrbSize = minOf(30.dp, Height)
+    val guideOrbRadiusPx = with(density) { guideOrbSize.toPx() / 2f }
+    val guideTravelPx = with(density) {
+        (Height - guideOrbSize).coerceAtLeast(0.dp).toPx()
+    }
+    val guideTopStartYPx = guideOrbRadiusPx
+    val guideBottomStartYPx = guideOrbRadiusPx + guideTravelPx
+    val fadeEditableNumbers = FadeContentWhenIdle && TouchInput && VertScrollEnabled
+    var scrollActivityVersion by remember(State) { mutableIntStateOf(0) }
+    var lastTapGuideAtMillis by remember(State) { mutableLongStateOf(0L) }
+    val idleContentAlpha = remember(State) { Animatable(1f) }
+    LaunchedEffect(State, fadeEditableNumbers) {
+        if (!fadeEditableNumbers) {
+            idleContentAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        snapshotFlow { State.isScrollInProgress }.collect {
+            scrollActivityVersion++
+        }
+    }
+    LaunchedEffect(
+        State,
+        fadeEditableNumbers,
+        scrollActivityVersion,
+        guideRequestVersion,
+        reduceMotion
+    ) {
+        idleContentAlpha.snapTo(1f)
+        if (!fadeEditableNumbers) return@LaunchedEffect
+        delay(2_000L)
+        if (!State.isScrollInProgress && guideAlpha.value == 0f) {
+            idleContentAlpha.animateTo(
+                0f,
+                animationSpec = tween(
+                    durationMillis = motionDuration(260, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        }
+    }
+    LaunchedEffect(guideRequestVersion, GuideRequestVersion, canPlayGuide, reduceMotion) {
+        if ((guideRequestVersion == 0 && GuideRequestVersion == 0) || !canPlayGuide) {
+            return@LaunchedEffect
+        }
+
+        guideAlpha.snapTo(0f)
+        guideProgress.snapTo(0f)
+        guideTrailProgress.snapTo(0f)
+        guideContentOffset.snapTo(0f)
+        suspend fun playGuidePass(direction: Int) {
+            guideDirection = direction
+            guideTrailProgress.snapTo(0f)
+            coroutineScope {
+                launch {
+                    guideAlpha.animateTo(
+                        1f,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(120, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
+                }
+                launch {
+                    guideProgress.animateTo(
+                        1f,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(500, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
+                }
+                launch {
+                    guideTrailProgress.animateTo(
+                        1f,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(800, reduceMotion),
+                            delayMillis = motionDuration(70, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
+                }
+                launch {
+                    guideContentOffset.animateTo(
+                        direction * guideNudgePx,
+                        animationSpec = tween(
+                            durationMillis = motionDuration(180, reduceMotion),
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
+                }
+            }
+        }
+
+        playGuidePass(-1)
+        guideProgress.snapTo(0f)
+        playGuidePass(1)
+        coroutineScope {
+            launch {
+                guideAlpha.animateTo(
+                    0f,
+                    animationSpec = tween(
+                        durationMillis = motionDuration(160, reduceMotion),
+                        easing = motionEasing(reduceMotion)
+                    )
+                )
+            }
+            launch { guideContentOffset.animateTo(0f) }
+        }
+    }
     val IsSoundEnabled = LocalSoundEnabled.current
     val IsVibrationEnabled = LocalVibrationEnabled.current
     val IsLooping = LoopingEnabled && Items.size > 1
@@ -462,6 +610,7 @@ private fun SingleNumberColumn(
         )
     }
     var PreviousValue by remember { mutableStateOf<String?>(null) }
+    var PreviousWheelIndex by remember(State) { mutableIntStateOf(State.firstVisibleItemIndex) }
     var IsRolling by remember { mutableStateOf(false) }
     var handledResetVersion by remember(State) { mutableIntStateOf(ResetVersion) }
     val IsRoleLocked = Role.name.contains("LOCK", ignoreCase = true)
@@ -593,7 +742,8 @@ private fun SingleNumberColumn(
         Items,
         WheelValueFeedback,
         IsSoundEnabled,
-        IsVibrationEnabled
+        IsVibrationEnabled,
+        IsRolling
     ) {
         if (Items.isEmpty()) return@LaunchedEffect
         val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
@@ -601,18 +751,85 @@ private fun SingleNumberColumn(
         val IsAutoCoercedAnswer = Role == BlockRole.ANSWER && !TouchInput
         val IsAtCoercedTarget = !IsAutoCoercedAnswer ||
                 Items[SafeIndex].Value == TargetItem?.Value
-        if (!IsRolling && IsAtCoercedTarget &&
-            PreviousValue != null && PreviousValue != CurrentValue
-        ) {
+        val currentWheelIndex = State.firstVisibleItemIndex
+        val direction = (currentWheelIndex - PreviousWheelIndex).compareTo(0)
+        val valueChanged = PreviousValue != null && PreviousValue != CurrentValue
+        if (valueChanged && IsSoundEnabled && TouchInput && direction != 0) {
+            WheelValueFeedback.playSound(
+                if (direction > 0) SoundProfiles.INCREMENT else SoundProfiles.DECREMENT
+            )
+        }
+        if (!IsRolling && IsAtCoercedTarget && valueChanged) {
             ValueShift(Items[SafeIndex])
-            if (IsSoundEnabled) WheelValueFeedback.playSound()
             if (IsVibrationEnabled) WheelValueFeedback.vibrate()
         }
         PreviousValue = CurrentValue
+        PreviousWheelIndex = currentWheelIndex
+    }
+    DisposableEffect(EntityGuide, EntityGuideKey) {
+        onDispose { EntityGuide?.remove(EntityGuideKey) }
     }
     Box(
         modifier = Modifier
             .wrapContentSize()
+            .onGloballyPositioned {
+                EntityGuide?.report(
+                    key = EntityGuideKey,
+                    canScroll = canPlayGuide,
+                    playGuide = playLocalGuide
+                )
+            }
+            .then(
+                if (canPlayGuide) {
+                    Modifier.pointerInput(State, canPlayGuide) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            var maximumDisplacement = 0f
+                            var releasedAtMillis = down.uptimeMillis
+                            var stillPressed = true
+                            while (stillPressed) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: break
+                                val displacement = change.position - down.position
+                                maximumDisplacement = maxOf(
+                                    maximumDisplacement,
+                                    kotlin.math.abs(displacement.x),
+                                    kotlin.math.abs(displacement.y)
+                                )
+                                releasedAtMillis = change.uptimeMillis
+                                stillPressed = change.pressed
+                            }
+                            val wasTap = maximumDisplacement < viewConfiguration.touchSlop &&
+                                releasedAtMillis - down.uptimeMillis <=
+                                viewConfiguration.longPressTimeoutMillis
+                            val now = SystemClock.elapsedRealtime()
+                            if (wasTap && (lastTapGuideAtMillis == 0L ||
+                                    now - lastTapGuideAtMillis >= 5_000L)
+                            ) {
+                                lastTapGuideAtMillis = now
+                                playLocalGuide()
+                            }
+                        }
+                    }
+                } else Modifier
+            )
+            .then(
+                if (!TouchInput) {
+                    Modifier.pointerInput(EntityGuideKey) {
+                        awaitEachGesture {
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            EntityGuide?.request(EntityGuideKey)
+                        }
+                    }
+                } else Modifier
+            )
             .then(
                 if (TouchInput && VertScrollEnabled) {
                     Modifier.pointerInput(Unit) {
@@ -648,7 +865,7 @@ private fun SingleNumberColumn(
                 .width(Width)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
-                    translationY = ContentOffsetY
+                    translationY = ContentOffsetY + guideContentOffset.value
                 }
                 .drawWithContent {
                     drawContent()
@@ -680,6 +897,7 @@ private fun SingleNumberColumn(
                 ) {
                     Text(
                         text = Items[Index].Display,
+                        modifier = Modifier.graphicsLayer { alpha = idleContentAlpha.value },
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = TextSize,
                             lineHeight = TextSize * 1.15f
@@ -688,21 +906,6 @@ private fun SingleNumberColumn(
                     )
                 }
             }
-        }
-        if (!TouchInput && !PagerGesturePassthrough) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-            )
         }
         if (!TouchInput && Role != BlockRole.SCORE) {
             Image(
@@ -714,6 +917,69 @@ private fun SingleNumberColumn(
                     .size(14.dp),
                 colorFilter = ColorFilter.tint(TextColor)
             )
+        }
+        if (canPlayGuide && guideAlpha.value > 0f) {
+            val alpha = guideAlpha.value.coerceIn(0f, 1f)
+            val trailStartY = if (guideDirection < 0) guideBottomStartYPx else guideTopStartYPx
+            val currentOrbY = trailStartY + guideDirection * guideTravelPx * guideProgress.value
+            val movingTrailTailY = trailStartY +
+                guideDirection * guideTravelPx * guideTrailProgress.value
+            Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { clip = false }
+            ) {
+                if (kotlin.math.abs(currentOrbY - movingTrailTailY) > 1f) {
+                    val trailStart = Offset(size.width / 2f, movingTrailTailY)
+                    val trailEnd = Offset(size.width / 2f, currentOrbY)
+                    val trailBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.26f * alpha),
+                            Color.White.copy(alpha = 0.9f * alpha)
+                        ),
+                        start = trailStart,
+                        end = trailEnd
+                    )
+                    drawLine(
+                        brush = trailBrush,
+                        start = trailStart,
+                        end = trailEnd,
+                        strokeWidth = 4.dp.toPx()
+                    )
+                    val coreBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.42f * alpha),
+                            Color.White.copy(alpha = 0.88f * alpha)
+                        ),
+                        start = trailStart,
+                        end = trailEnd
+                    )
+                    drawLine(
+                        brush = coreBrush,
+                        start = trailStart,
+                        end = trailEnd,
+                        strokeWidth = 1.2.dp.toPx()
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset { IntOffset(0, (currentOrbY - guideOrbRadiusPx).roundToInt()) }
+                    .size(guideOrbSize)
+                    .graphicsLayer { this.alpha = alpha }
+            ) {
+                ActiveTheme.DrawGuideOrb(
+                    state = VisualState(
+                        Role = BlockRole.GUIDEORB,
+                        ActiveIndex = guideRequestVersion,
+                        RotationTicks = guideDirection
+                    ),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

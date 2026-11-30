@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.screens.GradePill
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
@@ -57,7 +58,9 @@ internal class SubmissionReveal(
     val grade: AssessmentGrade,
     val points: Float,
     val outcomeTitle: String,
-    val pointEvents: List<Pair<String, Float>>
+    val pointEvents: List<Pair<String, Float>>,
+    val timeSeconds: Int? = null,
+    val hasteBonusPoints: Float? = null
 ) {
     val closeProgress = Animatable(0f)
     var isShown by mutableStateOf(false)
@@ -336,6 +339,7 @@ internal fun SubmissionCompletionOverlay(
     horizontalPagerEnabled: Boolean,
     onReview: () -> Unit
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val reduceMotion = LocalReduceMotion.current
     val showStaticContent = reveal.isShown
     val closeProgress = reveal.closeProgress
@@ -346,6 +350,10 @@ internal fun SubmissionCompletionOverlay(
     } else {
         reveal.points.toString()
     }
+    val formattedHasteBonus = reveal.hasteBonusPoints?.let { points ->
+        if (points % 1f == 0f) points.toInt().toString() else points.toString()
+    }
+    val formattedTime = reveal.timeSeconds?.let(::formatElapsedTime)
     val swipePrompt = if (horizontalPagerEnabled) {
         "Swipe Left or Right to continue"
     } else {
@@ -423,6 +431,20 @@ internal fun SubmissionCompletionOverlay(
                         style = MaterialTheme.typography.headlineMedium,
                         textAlign = TextAlign.Center
                     )
+                    if (formattedTime != null && formattedHasteBonus != null) {
+                        Text(
+                            text = "Time: $formattedTime",
+                            color = TextColor,
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Extra Points Added for Haste: $formattedHasteBonus Points",
+                            color = TextColor,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                     Text(
                         text = swipePrompt,
                         color = TextColor,
@@ -443,6 +465,22 @@ internal fun SubmissionCompletionOverlay(
                         delayMillis = 180L,
                         style = MaterialTheme.typography.headlineMedium
                     )
+                    if (formattedTime != null && formattedHasteBonus != null) {
+                        FloatingLoadingText(
+                            text = "Time: $formattedTime",
+                            color = TextColor,
+                            start = true,
+                            delayMillis = 300L,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        FloatingLoadingText(
+                            text = "Extra Points Added for Haste: $formattedHasteBonus Points",
+                            color = TextColor,
+                            start = true,
+                            delayMillis = 420L,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                     FloatingLoadingText(
                         text = swipePrompt,
                         color = TextColor,
@@ -454,6 +492,7 @@ internal fun SubmissionCompletionOverlay(
                 Button(
                     enabled = !isReviewing,
                     onClick = {
+                        playSoundProfile(SoundProfiles.BUTTON)
                         onReview()
                     },
                     shapes = ButtonDefaults.shapes()

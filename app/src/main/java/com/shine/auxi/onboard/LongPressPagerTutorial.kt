@@ -45,6 +45,7 @@ import com.shine.auxi.motionEasing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.TextColor
 
 @Composable
 fun LongPressPagerTutorialOverlay(
@@ -189,7 +190,7 @@ fun OnboardingFloatingText(
     Text(
         text = text,
         style = style,
-        color = MaterialTheme.colorScheme.onBackground,
+        color = TextColor,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .offset(y = (24f * (1f - progress)).dp)

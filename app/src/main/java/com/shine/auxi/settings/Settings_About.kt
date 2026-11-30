@@ -32,6 +32,7 @@ import com.shine.auxi.VisualState
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 
 @Composable
 fun AboutAuxiliaryEntry(
@@ -121,7 +122,7 @@ fun AboutAuxiliaryPage(
             .padding(vertical = 12.dp),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = OnSurfaceVariantColor
     )
 }
 

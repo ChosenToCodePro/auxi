@@ -1,32 +1,46 @@
 package com.shine.auxi.screens
 
+import android.os.SystemClock
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedToggleButton
+import androidx.compose.material3.OutlinedToggleButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonShapes
+import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -42,13 +56,34 @@ import com.shine.auxi.GradeLevel
 import com.shine.auxi.MathItemSource
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.CustomAssessmentPreparation
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.algorithms.prepareAverageToggleAssessment
 import com.shine.auxi.formatAverageToggleAverage
+import com.shine.auxi.settings.LocalAverageToggleFormatInstead
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.toPoints
+import com.shine.auxi.ui.theme.Correct
+import com.shine.auxi.ui.theme.JustWrong
+import com.shine.auxi.ui.theme.PerchColor
+import com.shine.auxi.ui.theme.Primary
+import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.delay
+import com.shine.auxi.ui.theme.OnPrimaryColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.OutlineColor
+import com.shine.auxi.ui.theme.PrimaryCont
+import com.shine.auxi.ui.theme.SurfaceColor
+import com.shine.auxi.ui.theme.SurfaceVariantColor
+import com.shine.auxi.ui.theme.Tertiary
+
+val LocalAverageToggleTapBoundsChanged = staticCompositionLocalOf<(AverageTogglePuzzle, Rect) -> Unit> {
+    { _, _ -> }
+}
 
 interface AverageTogglePuzzleResettable {
     fun canResetAverageToggle(session: AssessmentSession): Boolean
@@ -68,6 +103,65 @@ class AverageTogglePuzzle(
 ), CustomAssessmentPreparation, AverageTogglePuzzleResettable, AverageTogglePuzzleAssessment {
     private var currentTargetAverage: MathItemSource? = null
     private var currentTargetCount: MathItemSource? = null
+    var elapsedSeconds by mutableIntStateOf(0)
+        private set
+    var isTimerVisible by mutableStateOf(false)
+        private set
+    var isTimerRunning by mutableStateOf(false)
+        private set
+    var hasTimerStartedAfterInput by mutableStateOf(false)
+        private set
+    private var accumulatedTimerMillis = 0L
+    private var timerStartedAtMillis: Long? = null
+
+    val topBarTimerSeconds: Int? get() = elapsedSeconds.takeIf { isTimerVisible }
+
+    fun updateTimerVisibility(visible: Boolean) {
+        isTimerVisible = visible
+        if (!visible) pauseTimer()
+    }
+
+    fun startTimer() {
+        if (timerStartedAtMillis == null) {
+            timerStartedAtMillis = SystemClock.elapsedRealtime()
+            isTimerRunning = true
+            hasTimerStartedAfterInput = true
+        }
+    }
+
+    fun updateTimer() {
+        val startedAt = timerStartedAtMillis ?: return
+        elapsedSeconds = ((accumulatedTimerMillis + SystemClock.elapsedRealtime() - startedAt) / 1_000L)
+            .toInt()
+    }
+
+    fun pauseTimer() {
+        val startedAt = timerStartedAtMillis ?: return
+        accumulatedTimerMillis += SystemClock.elapsedRealtime() - startedAt
+        timerStartedAtMillis = null
+        elapsedSeconds = (accumulatedTimerMillis / 1_000L).toInt()
+        isTimerRunning = false
+    }
+
+    fun resetTimer() {
+        timerStartedAtMillis = null
+        accumulatedTimerMillis = 0L
+        elapsedSeconds = 0
+        isTimerRunning = false
+        hasTimerStartedAfterInput = false
+    }
+
+    private fun elapsedMillisNow(): Long = accumulatedTimerMillis +
+        (timerStartedAtMillis?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+
+    fun elapsedSecondsForSubmission(): Int = (elapsedMillisNow() / 1_000L).toInt()
+
+    fun pointsForAverageState(state: Anstate): Float = when {
+        state != Anstate.VALID -> state.toPoints()
+        elapsedMillisNow() <= 60_000L -> 6f
+        elapsedMillisNow() <= 120_000L -> 4f
+        else -> 2f
+    }
 
     override fun prepareAssessment(id: Long): PreparedAssessment {
         val assessment = prepareAverageToggleAssessment(id)
@@ -78,11 +172,12 @@ class AverageTogglePuzzle(
     }
 
     override fun canResetAverageToggle(session: AssessmentSession): Boolean =
-        session.pageStates.flatten().any { block ->
+        isTimerRunning || elapsedSeconds > 0 || session.pageStates.flatten().any { block ->
             block.X.Value != "0" || block.Y.Value != "0"
         }
 
     override fun resetAverageToggle(session: AssessmentSession) {
+        resetTimer()
         val block = session.pageStates.firstOrNull()?.firstOrNull() ?: return
         block.ResetToInitialValues()
         currentTargetAverage?.let { block.TargetValue = it }
@@ -109,34 +204,116 @@ class AverageTogglePuzzle(
         val session = requireNotNull(Session) { "Average toggle puzzle requires an assessment session." }
         val block = session.pageStates.firstOrNull()?.firstOrNull()
             ?: error("Average toggle puzzle has no generated problem state.")
-        AverageTogglePuzzleContent(BlockState = block, EvaluateState = ::evaluateAverageToggle)
+        AverageTogglePuzzleContent(
+            BlockState = block,
+            Session = session,
+            Profile = this,
+            EvaluateState = ::evaluateAverageToggle
+        )
     }
 }
 
 @Composable
 private fun AverageTogglePuzzleContent(
     BlockState: MathBlockState,
+    Session: AssessmentSession,
+    Profile: AverageTogglePuzzle,
     EvaluateState: (MathBlockState) -> Anstate
 ) {
     val theme = LocalAuxiSkin.current
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val isReadOnly = LocalAssessmentReviewMode.current
+    val isPageSettled = LocalPageSettled.current
+    val useToggleFormatInstead = LocalAverageToggleFormatInstead.current
+    val reportTapBounds = LocalAverageToggleTapBoundsChanged.current
     var targetAverage by remember(BlockState) { mutableStateOf(BlockState.TargetValue) }
     var targetCount by remember(BlockState) {
         mutableStateOf(BlockState.TargetSecondaryValue ?: error("Average toggle target is missing its required count."))
     }
     val activeNumbers = remember(BlockState) { mutableStateListOf<Int>() }
+    val guideRegistry = LocalEntityGuideRegistry.current
+    val dialPadGuideKey = remember(Profile) { Any() }
+    var dialPadGuideRequest by remember(Profile) { mutableIntStateOf(0) }
+    var lastDialPadGuideAt by remember(Profile) { mutableStateOf<Long?>(null) }
+    val guidedDialPadNumbers = remember(BlockState) { mutableStateListOf<Int>() }
+    val canShowDialPadGuide = !isReadOnly && !useToggleFormatInstead
+    val requestDialPadGuide: () -> Unit = remember(Profile) {
+        {
+            val now = SystemClock.elapsedRealtime()
+            val lastTriggeredAt = lastDialPadGuideAt
+            if (lastTriggeredAt == null || now - lastTriggeredAt >= 5_000L) {
+                lastDialPadGuideAt = now
+                dialPadGuideRequest++
+            }
+            Unit
+        }
+    }
+    DisposableEffect(guideRegistry, dialPadGuideKey, canShowDialPadGuide) {
+        if (canShowDialPadGuide) {
+            guideRegistry?.report(
+                key = dialPadGuideKey,
+                canScroll = true,
+                playGuide = requestDialPadGuide
+            )
+        }
+        onDispose { guideRegistry?.remove(dialPadGuideKey) }
+    }
+    LaunchedEffect(dialPadGuideRequest, canShowDialPadGuide) {
+        if (dialPadGuideRequest == 0 || !canShowDialPadGuide) return@LaunchedEffect
+        guidedDialPadNumbers.clear()
+        for (number in 1..10) {
+            guidedDialPadNumbers.add(number)
+            delay(36L)
+        }
+        for (number in 1..10) {
+            guidedDialPadNumbers.remove(number)
+            delay(24L)
+        }
+        guidedDialPadNumbers.clear()
+    }
+
+    fun toggleNumberFromUser(value: Int) {
+        val previousSourceValues = Triple(BlockState.X.Value, BlockState.Y.Value, BlockState.Ans.Value)
+        toggleAverageNumber(value, activeNumbers, BlockState)
+        val sourceValuesChanged = previousSourceValues !=
+            Triple(BlockState.X.Value, BlockState.Y.Value, BlockState.Ans.Value)
+        if (sourceValuesChanged && !Session.scoreAwarded && !Profile.isTimerRunning) {
+            Profile.startTimer()
+            playSoundProfile(SoundProfiles.TIMERSTART)
+        }
+    }
+
     LaunchedEffect(BlockState.ResetVersion) {
         activeNumbers.clear()
         targetAverage = BlockState.TargetValue
         targetCount = BlockState.TargetSecondaryValue ?: targetCount
     }
+    LaunchedEffect(isPageSettled, Session.scoreAwarded) {
+        Profile.updateTimerVisibility(isPageSettled)
+        if (!isPageSettled || Session.scoreAwarded) {
+            Profile.pauseTimer()
+            return@LaunchedEffect
+        }
+        if (Profile.hasTimerStartedAfterInput && !Profile.isTimerRunning) {
+            Profile.startTimer()
+            playSoundProfile(SoundProfiles.TIMERSTART)
+        }
+        try {
+            while (true) {
+                delay(250L)
+                Profile.updateTimer()
+            }
+        } finally {
+            Profile.pauseTimer()
+        }
+    }
 
     val assessmentState = EvaluateState(BlockState)
     val stateColor = when (assessmentState) {
-        Anstate.VALID -> Color(0xFF2E7D32)
-        Anstate.PERCH -> Color(0xFFFFA000)
-        Anstate.TRIVIAL -> Color(0xFF4D83D1)
-        Anstate.INVALID, Anstate.MATHERR -> Color(0xFFC62828)
+        Anstate.VALID -> Correct
+        Anstate.PERCH -> PerchColor
+        Anstate.TRIVIAL -> SecCont
+        Anstate.INVALID, Anstate.MATHERR -> JustWrong
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -220,15 +397,25 @@ private fun AverageTogglePuzzleContent(
             }
 
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (useToggleFormatInstead) {
+                            Modifier.onGloballyPositioned { coordinates ->
+                                reportTapBounds(Profile, coordinates.boundsInRoot())
+                            }
+                        } else Modifier
+                    ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                (0 until 5).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        listOf(row + 1, row + 6).forEach { value ->
+                if (useToggleFormatInstead) {
+                    (0 until 5).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(row + 1, row + 6).forEach { value ->
                             val isActive = value in activeNumbers
                             val toggleVisualState = com.shine.auxi.VisualState(
                                 Role = com.shine.auxi.BlockRole.TOGGLES,
@@ -241,12 +428,13 @@ private fun AverageTogglePuzzleContent(
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (isActive)
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f)
+                                        PrimaryCont.copy(alpha = 0.84f)
+                                    else SurfaceVariantColor.copy(alpha = 0.68f)
                                 ),
                                 onClick = {
                                     if (isReadOnly) return@Card
-                                    toggleAverageNumber(value, activeNumbers, BlockState)
+                                    playSoundProfile(SoundProfiles.BUTTON)
+                                    toggleNumberFromUser(value)
                                 },
                                 enabled = !isReadOnly
                             ) {
@@ -262,7 +450,8 @@ private fun AverageTogglePuzzleContent(
                                         checked = isActive,
                                         onCheckedChange = { checked ->
                                             if (isReadOnly || checked == isActive) return@Switch
-                                            toggleAverageNumber(value, activeNumbers, BlockState)
+                                            playSoundProfile(SoundProfiles.BUTTON)
+                                            toggleNumberFromUser(value)
                                         },
                                         enabled = !isReadOnly,
                                         colors = theme.ToggleColors(toggleVisualState)
@@ -275,32 +464,142 @@ private fun AverageTogglePuzzleContent(
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(percent = 50),
-                                        color = if (isActive) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surface
+                                        color = if (isActive) Primary
+                                        else SurfaceColor
                                     ) {
                                         Text(
                                             if (isActive) "ON" else "OFF",
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            color = if (isActive) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (isActive) OnPrimaryColor
+                                            else OnSurfaceVariantColor,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
                             }
+                            }
                         }
+                    }
+                } else {
+                    AverageToggleDialPad(
+                        activeNumbers = activeNumbers,
+                        guidedNumbers = guidedDialPadNumbers,
+                        assessmentState = assessmentState,
+                        theme = theme,
+                        isReadOnly = isReadOnly,
+                        onBoundsChanged = { bounds -> reportTapBounds(Profile, bounds) },
+                        onToggleNumber = { value ->
+                            playSoundProfile(SoundProfiles.BUTTON)
+                            toggleNumberFromUser(value)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AverageToggleDialPad(
+    activeNumbers: MutableList<Int>,
+    guidedNumbers: List<Int>,
+    assessmentState: Anstate,
+    theme: com.shine.auxi.skins.AuxiTheme,
+    isReadOnly: Boolean,
+    onBoundsChanged: (Rect) -> Unit,
+    onToggleNumber: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .padding(4.dp)
+            .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        listOf(1..3, 4..6, 7..9).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { value ->
+                    AverageToggleDialKey(
+                        value = value,
+                        active = value in activeNumbers || value in guidedNumbers,
+                        assessmentState = assessmentState,
+                        theme = theme,
+                        enabled = !isReadOnly
+                    ) {
+                        onToggleNumber(value)
                     }
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Toggle switches to match Target",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextColor.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center
-            )
         }
+        Row(
+            modifier = Modifier.width(238.dp),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            AverageToggleDialKey(
+                value = 10,
+                active = 10 in activeNumbers || 10 in guidedNumbers,
+                assessmentState = assessmentState,
+                theme = theme,
+                enabled = !isReadOnly
+            ) {
+                onToggleNumber(10)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AverageToggleDialKey(
+    value: Int,
+    active: Boolean,
+    assessmentState: Anstate,
+    theme: com.shine.auxi.skins.AuxiTheme,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val visualState = com.shine.auxi.VisualState(
+        Role = com.shine.auxi.BlockRole.TOGGLES,
+        ActiveIndex = if (active) 1 else 0,
+        NumberState = assessmentState,
+        Value = value.toString()
+    )
+    val keyShape = RoundedCornerShape(
+        topStart = if (value == 1) 20.dp else 6.dp,
+        topEnd = if (value == 3) 20.dp else 6.dp,
+        bottomStart = if (value == 7 || value == 10) 20.dp else 6.dp,
+        bottomEnd = if (value == 9 || value == 10) 20.dp else 6.dp
+    )
+    val checkedShape = RoundedCornerShape(percent = 50)
+    OutlinedToggleButton(
+        checked = active,
+        onCheckedChange = { checked -> if (checked != active) onClick() },
+        modifier = Modifier.size(74.dp),
+        buttonSize = ToggleButtonSize.Small,
+        enabled = enabled,
+        shapes = ToggleButtonShapes(
+            shape = keyShape,
+            pressedShape = checkedShape,
+            checkedShape = checkedShape
+        ),
+        colors = OutlinedToggleButtonDefaults.colors(
+            containerColor = Primary.copy(alpha = 0.22f),
+            contentColor = TextColor,
+            checkedContainerColor = Tertiary,
+            checkedContentColor = Color.White
+        ),
+        border = if (active) null else BorderStroke(
+            width = 3.dp,
+            color = OutlineColor.copy(alpha = 0.5f)
+        ),
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Text(
+            text = value.toString(),
+            style = theme.ToggleNumberTextStyle(visualState),
+            fontWeight = if (active) FontWeight.Normal else FontWeight.Bold,
+            color = if (active) Color.White else TextColor
+        )
     }
 }
 

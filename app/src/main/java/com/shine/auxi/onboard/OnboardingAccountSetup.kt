@@ -53,16 +53,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
 import com.shine.auxi.settings.groupedSettingsShape
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.ErrorColor
+import com.shine.auxi.ui.theme.OnPrimaryColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.TextColor
+
 @Composable
 fun OnboardingAccountSetup(
     reduceMotion: Boolean,
@@ -170,7 +178,7 @@ fun OnboardingAccountSetup(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(BackgroundColor)
     ) {
         Column(
             modifier = Modifier
@@ -188,7 +196,7 @@ fun OnboardingAccountSetup(
             Text(
                 text = if (isCreatingAccount) "Create account" else "Sign in",
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = TextColor,
                 textAlign = TextAlign.Center
             )
             Text(
@@ -198,7 +206,7 @@ fun OnboardingAccountSetup(
                     "Sign in to link your progress and nickname to your account."
                 },
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = OnSurfaceVariantColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -234,8 +242,8 @@ fun OnboardingAccountSetup(
                 Text(
                     text = status,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.error,
+                    color = if (busy) OnSurfaceVariantColor
+                    else ErrorColor,
                     textAlign = TextAlign.Center
                 )
             }
@@ -291,7 +299,7 @@ fun OnboardingAccountSetup(
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = OnPrimaryColor
                     )
                 } else {
                     Text("Sign in")
@@ -423,6 +431,7 @@ private fun OnboardingAccountMorphButton(
     onPressedChange: (Boolean) -> Unit,
     content: @Composable RowScope.() -> Unit
 ) {
+    val playSound = LocalSoundProfilePlayer.current
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val neighborOffset by animateDpAsState(
@@ -438,7 +447,7 @@ private fun OnboardingAccountMorphButton(
     val buttonModifier = modifier.graphicsLayer { translationY = neighborOffset.toPx() }
     if (outlined) {
         OutlinedButton(
-            onClick = onClick,
+            onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
             shapes = buttonShapes,
@@ -447,7 +456,7 @@ private fun OnboardingAccountMorphButton(
         )
     } else {
         Button(
-            onClick = onClick,
+            onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
             shapes = buttonShapes,

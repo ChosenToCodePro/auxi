@@ -32,12 +32,14 @@ data class SettingsValues(
     val longPressPagerLockEnabled: Boolean = true,
     val autoUnlockPagerOnSubmit: Boolean = true,
     val demoModeEnabled: Boolean = false,
+    val averageToggleFormatInstead: Boolean = false,
     val onboardingEveryRestart: Boolean = false,
     val hasCompletedOnboarding: Boolean = false
 )
 val LocalReduceMotion = staticCompositionLocalOf { false }
 val LocalSoundEnabled = staticCompositionLocalOf { true }
 val LocalVibrationEnabled = staticCompositionLocalOf { true }
+val LocalAverageToggleFormatInstead = staticCompositionLocalOf { false }
 enum class DarkModeSetting {
     SYSTEM,
     LIGHT,
@@ -64,6 +66,7 @@ private val SUBMISSION_INTERACTION_MODE = stringPreferencesKey("submission_inter
 private val LONG_PRESS_PAGER_LOCK_ENABLED = booleanPreferencesKey("long_press_pager_lock_enabled")
 private val AUTO_UNLOCK_PAGER_ON_SUBMIT = booleanPreferencesKey("auto_unlock_pager_on_submit")
 private val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
+private val AVERAGE_TOGGLE_FORMAT_INSTEAD = booleanPreferencesKey("average_toggle_format_instead")
 private val ONBOARDING_EVERY_RESTART = booleanPreferencesKey("onboarding_every_restart")
 private val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
 class SettingsConfig(
@@ -101,6 +104,8 @@ class SettingsConfig(
     private var autoUnlockPagerOnSubmitWasUpdated = false
     @Volatile
     private var demoModeWasUpdated = false
+    @Volatile
+    private var averageToggleFormatInsteadWasUpdated = false
     @Volatile
     private var onboardingCompletionWasUpdated = false
     init {
@@ -164,6 +169,9 @@ class SettingsConfig(
                     } else savedSettings[AUTO_UNLOCK_PAGER_ON_SUBMIT] ?: true,
                     demoModeEnabled = if (demoModeWasUpdated) current.demoModeEnabled
                     else savedSettings[DEMO_MODE_ENABLED] ?: false,
+                    averageToggleFormatInstead = if (averageToggleFormatInsteadWasUpdated) {
+                        current.averageToggleFormatInstead
+                    } else savedSettings[AVERAGE_TOGGLE_FORMAT_INSTEAD] ?: false,
                     onboardingEveryRestart = savedSettings[ONBOARDING_EVERY_RESTART] ?: false,
                     // Keep first-run completion out of the backed-up settings file so a
                     // reinstall or device restore always presents onboarding again.
@@ -221,6 +229,9 @@ class SettingsConfig(
         if (updated.demoModeEnabled != _current.value.demoModeEnabled) {
             demoModeWasUpdated = true
         }
+        if (updated.averageToggleFormatInstead != _current.value.averageToggleFormatInstead) {
+            averageToggleFormatInsteadWasUpdated = true
+        }
         if (updated.hasCompletedOnboarding != _current.value.hasCompletedOnboarding) {
             onboardingCompletionWasUpdated = true
         }
@@ -242,6 +253,7 @@ class SettingsConfig(
                     preferences[LONG_PRESS_PAGER_LOCK_ENABLED] = updated.longPressPagerLockEnabled
                     preferences[AUTO_UNLOCK_PAGER_ON_SUBMIT] = updated.autoUnlockPagerOnSubmit
                     preferences[DEMO_MODE_ENABLED] = updated.demoModeEnabled
+                    preferences[AVERAGE_TOGGLE_FORMAT_INSTEAD] = updated.averageToggleFormatInstead
                     preferences[ONBOARDING_EVERY_RESTART] = updated.onboardingEveryRestart
                     preferences.remove(HAS_COMPLETED_ONBOARDING)
                 }

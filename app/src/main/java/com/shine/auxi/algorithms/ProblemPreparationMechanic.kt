@@ -67,10 +67,18 @@ object ProblemGenerator {
         require(MaxAttempts > 0) { "MaxAttempts must be positive." }
         require(AvailableNumbers.isNotEmpty()) { "AvailableNumbers must not be empty." }
         require(AvailableOperations.isNotEmpty()) { "AvailableOperations must not be empty." }
+        require(Config.TargetPairs == null || Config.TargetPairs.isNotEmpty()) {
+            "TargetPairs must be null or contain at least one pair."
+        }
 
         for (attempt in 0 until MaxAttempts) {
             val FinalOP = if (Config.RandomizeOP) AvailableOperations.random()
             else (Config.OverrideOP ?: AvailableOperations[0])
+            val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value)
+            require(OpIndex >= 0) { "Unsupported operation '${FinalOP.Value}'." }
+            require(AvailableOperations.any { it.Value == FinalOP.Value }) {
+                "Operation '${FinalOP.Value}' is not present in AvailableOperations."
+            }
             val IsDivision = FinalOP.Value == "/" || FinalOP.Value == "÷"
             val OperationNumbers = AvailableNumbersByOperation[FinalOP.Value]
                 ?.takeIf { it.isNotEmpty() }
@@ -102,24 +110,54 @@ object ProblemGenerator {
             else (Config.OverrideX ?: XChoices[0])
             val FinalY = if (Config.RandomizeY) YChoices.random()
             else (Config.OverrideY ?: BaseYChoices[0])
-            val OpIndex = MathEngine.CoerceHorizontalIndex(FinalOP.Value).coerceAtLeast(0)
-            val CurrentOpAnswers = AvailableAnswerLibraries.getOrElse(OpIndex) {
-                AvailableAnswerLibraries.firstOrNull() ?: emptyList()
+            require(XChoices.any { it.Value == FinalX.Value }) {
+                "X value '${FinalX.Value}' is not present in the selected input range."
+            }
+            require(YChoices.any { it.Value == FinalY.Value }) {
+                "Y value '${FinalY.Value}' is not present in the selected input range."
+            }
+            val CurrentOpAnswers = AvailableAnswerLibraries.getOrNull(OpIndex)
+                ?: throw IllegalArgumentException("No answer library is configured for '${FinalOP.Value}'.")
+            if (CurrentOpAnswers.isEmpty()) {
+                throw IllegalArgumentException("The answer library for '${FinalOP.Value}' is empty.")
             }
             val FinalAns = if (Config.RandomizeAns) {
                 CurrentOpAnswers.randomOrNull()
                     ?: Config.OverrideAns
-                    ?: MathItemSource("0", "0")
+                    ?: throw IllegalArgumentException("No answer is available for '${FinalOP.Value}'.")
             } else {
-                Config.OverrideAns ?: CurrentOpAnswers.firstOrNull() ?: MathItemSource("0", "0")
+                Config.OverrideAns ?: CurrentOpAnswers.first()
             }
-            val FloatX = FinalX.Value.toFloatOrNull() ?: 0f
-            val FloatY = FinalY.Value.toFloatOrNull() ?: 0f
+            val finalAnswerValue = FinalAns.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+            require(CurrentOpAnswers.any { candidate ->
+                candidate.Value == FinalAns.Value || candidate.Value.toFloatOrNull()
+                    ?.takeIf(Float::isFinite)
+                    ?.let { candidateValue ->
+                        finalAnswerValue?.let { kotlin.math.abs(candidateValue - it) < 0.0001f }
+                    } == true
+            }) {
+                "Answer '${FinalAns.Value}' is not present in the '${FinalOP.Value}' answer library."
+            }
+            val FloatX = FinalX.Value.toFloatOrNull()?.takeIf(Float::isFinite) ?: continue
+            val FloatY = FinalY.Value.toFloatOrNull()?.takeIf(Float::isFinite) ?: continue
             val SourceCoercedAnswer = MathEngine.Calculate(FloatX, FinalOP.Value, FloatY)
-            val maxGeneratedPercent = Config.MaxGeneratedSourcePercent
-            if (maxGeneratedPercent != null &&
-                (SourceCoercedAnswer ?: continue) * 100f > maxGeneratedPercent
+            val isDivisionByZero = IsDivision && FloatY == 0f
+            if (SourceCoercedAnswer == null) {
+                if (!Config.AllowTrivial || !isDivisionByZero || CurrentOpAnswers.none { it.Value == "?" }) {
+                    continue
+                }
+            } else if (CurrentOpAnswers.none { answer ->
+                    answer.Value.toFloatOrNull()?.let { kotlin.math.abs(it - SourceCoercedAnswer) < 0.0001f } == true
+                }
             ) continue
+            val maxGeneratedPercent = Config.MaxGeneratedSourcePercent
+            if (Config.EvaluateAsTargetPercent &&
+                SourceCoercedAnswer != null && SourceCoercedAnswer * 100f !in 0f..100f
+            ) continue
+            if (maxGeneratedPercent != null) {
+                val sourceAnswer = SourceCoercedAnswer ?: continue
+                if (sourceAnswer * 100f > maxGeneratedPercent) continue
+            }
             val SourceAnswerValues = listOfNotNull(
                 FinalAns.Value.toFloatOrNull(),
                 SourceCoercedAnswer
@@ -146,6 +184,44 @@ object ProblemGenerator {
                 Config.TargetPairs != null -> generatedTargetPair?.TargetPercent ?: continue
                 Config.RandomizeTargetA -> RandomTargetAChoices.randomOrNull() ?: continue
                 else -> FinalAns
+            }
+            val targetValue = FinalTargetA.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+                ?: throw IllegalArgumentException("Target '${FinalTargetA.Value}' must be finite and numeric.")
+            if (Config.EvaluateAsTargetPercent) {
+                require(targetValue * 100f in 0f..100f) {
+                    "Target percent must be between 0% and 100%, got ${FinalTargetA.Display}."
+                }
+            }
+            require(TargetAAnswers.any { candidate ->
+                candidate.Value.toFloatOrNull()?.let { kotlin.math.abs(it - targetValue) < 0.0001f } == true
+            }) {
+                "Target '${FinalTargetA.Value}' is not present in the target answer library."
+            }
+            if (generatedTargetPair != null) {
+                val targetNumber = generatedTargetPair.TargetNumber.Value.toFloatOrNull()
+                    ?.takeIf(Float::isFinite)
+                require(targetNumber != null) {
+                    "Secondary target '${generatedTargetPair.TargetNumber.Value}' must be finite and numeric."
+                }
+                if (Config.EvaluateAsTargetPercent) {
+                    require(IsDivision) { "Target percent problems require division." }
+                    val requestedPercent = targetValue * 100f
+                    val targetIsSolvable = XChoices.any xLoop@ { xItem ->
+                        val x = xItem.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+                            ?: return@xLoop false
+                        YChoices.any yLoop@ { yItem ->
+                            val y = yItem.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+                                ?: return@yLoop false
+                            if (kotlin.math.abs(y - targetNumber) >= 0.001f) return@yLoop false
+                            val percent = MathEngine.Calculate(x, FinalOP.Value, y)?.times(100f)
+                                ?: return@yLoop false
+                            kotlin.math.abs(percent - requestedPercent) < 0.001f
+                        }
+                    }
+                    require(targetIsSolvable) {
+                        "Target ${generatedTargetPair.TargetPercent.Value} of ${generatedTargetPair.TargetNumber.Value} cannot be made from the configured inputs."
+                    }
+                }
             }
             val IsTrivial = MathEngine.IsTrivial(FloatX, FinalOP.Value, FloatY)
             if (!Config.AllowTrivial && IsTrivial) continue
@@ -239,49 +315,22 @@ fun prepareExponentiationAssessment(
     )
 }
 
-private data class AverageToggleTarget(
-    val average: MathItemSource,
-    val count: MathItemSource
-) {
-    val key: String get() = "${average.Value}:${count.Value}"
-}
-
-private val AverageToggleTargets: List<AverageToggleTarget> by lazy {
-    (1 until (1 shl com.shine.auxi.AverageToggleNumberItems.size))
-        .map { mask ->
-            val selected = com.shine.auxi.AverageToggleNumberItems.mapIndexedNotNull { index, item ->
-                if (mask and (1 shl index) != 0) item.Value.toInt() else null
-            }
-            val formatted = com.shine.auxi.formatAverageToggleAverage(
-                selected.sum().toFloat() / selected.size
-            )
-            AverageToggleTarget(
-                average = MathItemSource(Display = formatted, Value = formatted),
-                count = MathItemSource(
-                    Display = selected.size.toString(),
-                    Value = selected.size.toString()
-                )
-            )
-        }
-        .distinctBy { it.key }
-}
-
 /** Generates a solvable average/count target from the 1–10 toggle pool. */
 fun generateAverageToggleProblem(
     previousTargetKey: String? = null,
     random: Random = Random.Default
 ): ProblemSeed {
-    val candidates = AverageToggleTargets
-        .filterNot { it.key == previousTargetKey }
-        .ifEmpty { AverageToggleTargets }
+    val candidates = com.shine.auxi.AverageToggleTargetPairs
+        .filterNot { "${it.TargetPercent.Value}:${it.TargetNumber.Value}" == previousTargetKey }
+        .ifEmpty { com.shine.auxi.AverageToggleTargetPairs }
     val target = candidates.random(random)
     return ProblemSeed(
         XItem = MathItemSource(Display = "0", Value = "0"),
         OPItem = MathItemSource(Display = "÷", Value = "/"),
         YItem = MathItemSource(Display = "0", Value = "0"),
         AnsItem = MathItemSource(Display = "0", Value = "0"),
-        TargetAItem = target.average,
-        TargetSecondaryItem = target.count
+        TargetAItem = target.TargetPercent,
+        TargetSecondaryItem = target.TargetNumber
     )
 }
 

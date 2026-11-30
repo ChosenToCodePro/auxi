@@ -53,6 +53,7 @@ import com.shine.auxi.MathItemSource
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
@@ -62,6 +63,7 @@ import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
@@ -510,6 +512,7 @@ private fun EquationPage(
     IsEvaluating: Boolean = false,
     OnNextClicked: () -> Unit
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val isLastPage = PageIndex == PageCount - 1
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -545,7 +548,7 @@ private fun EquationPage(
                 )
             }
             Button(
-                onClick = OnNextClicked,
+                onClick = { playSoundProfile(SoundProfiles.BUTTON); OnNextClicked() },
                 enabled = !IsEvaluating,
                 shapes = ButtonDefaults.shapesFor(52.dp),
                 modifier = Modifier

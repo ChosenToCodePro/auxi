@@ -1,18 +1,13 @@
-package com.shine.auxi
-
+package com.shine.auxi.onboard
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -39,73 +34,77 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.shine.auxi.onboard.OnboardingColorStatusRow
-import com.shine.auxi.onboard.OnboardingExpressionBlock
-import com.shine.auxi.onboard.OnboardingMorphButton
-import com.shine.auxi.onboard.OnboardingOrbEasing
-import com.shine.auxi.onboard.OnboardingTutorialHeader
+import com.shine.auxi.AdditionLibrary
+import com.shine.auxi.Anstate
+import com.shine.auxi.AssessmentType
+import com.shine.auxi.BlockRole
+import com.shine.auxi.MathEngine
+import com.shine.auxi.MathItemSource
+import com.shine.auxi.NumberList
+import com.shine.auxi.OperationList
+import com.shine.auxi.ProbGenConf
+import com.shine.auxi.R
+import com.shine.auxi.VisualState
+import com.shine.auxi.buildAnswerLibraries
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.TextColor
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
-
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.Correct
+import com.shine.auxi.ui.theme.JustWrong
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.PerchColor
+import com.shine.auxi.ui.theme.SecCont
 internal data class OnboardingColorStatus(
     val state: Anstate,
     val color: Color,
     val title: String,
     val description: String
 )
-
-internal val OnboardingColorStatuses = listOf(
+@Composable
+private fun onboardingColorStatuses(): List<OnboardingColorStatus> = listOf(
     OnboardingColorStatus(
         Anstate.INVALID,
-        Color(0xFFE86262),
+        JustWrong,
         "Invalid",
         "When your answer does not match the target and is more than two units away, red shows that it is not quite right yet."
     ),
     OnboardingColorStatus(
         Anstate.PERCH,
-        Color(0xFFFFC200),
+        PerchColor,
         "Perching",
         "When your answer is within two units of the target, yellow shows that you are close."
     ),
     OnboardingColorStatus(
         Anstate.TRIVIAL,
-        Color(0xFF0055FF),
+        SecCont,
         "Trivial",
         "The equation is right, but uses a simple case such as adding or subtracting 0, adding 1, multiplying by 0 or 1, or dividing by 1 or by itself. It still earns points, but fewer than a valid answer."
     ),
     OnboardingColorStatus(
         Anstate.VALID,
-        Color(0xFF78CE78),
+        Correct,
         "Valid",
         "When X and Y produce the target value without using a trivial case, green marks a valid answer. It earns more points than Trivial."
     )
@@ -122,27 +121,20 @@ fun OnboardingTutorial(
     BackHandler {
         if (page > 0) page-- else onBackAtFirstPage()
     }
-    val TutorialScope = rememberCoroutineScope()
-    val OrbGuideProgress = remember { Animatable(0f) }
-    val OrbGuideAlpha = remember { Animatable(0f) }
-    val WheelOrbOffset = remember { Animatable(0f) }
-    var OrbGuideJob by remember { mutableStateOf<Job?>(null) }
-    val WheelOrbOffsetPx = with(LocalDensity.current) {
-        8.dp.toPx()
-    }
     var IntroWheelGuideTriggered by remember { mutableStateOf(false) }
-    var IntroWheelBounds by remember { mutableStateOf<Rect?>(null) }
+    var IntroWheelGuideRequestVersion by remember { mutableIntStateOf(0) }
     val IntroNumbers = remember {
         (1..10).map { Value -> MathItemSource(Value.toString(), Value.toString()) }
     }
     var IntroNumber by remember { mutableStateOf(IntroNumbers.first()) }
     var HighlightedColorStatus by remember { mutableIntStateOf(0) }
+    val colorStatuses = onboardingColorStatuses()
     LaunchedEffect(page) {
         if (page == 4) {
             HighlightedColorStatus = 0
             while (true) {
                 delay(1_500.milliseconds)
-                HighlightedColorStatus = (HighlightedColorStatus + 1) % OnboardingColorStatuses.size
+                HighlightedColorStatus = (HighlightedColorStatus + 1) % colorStatuses.size
             }
         } else {
             HighlightedColorStatus = 0
@@ -152,95 +144,29 @@ fun OnboardingTutorial(
     fun OnIntroWheelTap() {
         if (!IntroWheelGuideTriggered) {
             IntroWheelGuideTriggered = true
-            OrbGuideJob?.cancel()
-            OrbGuideJob = TutorialScope.launch {
-                OrbGuideProgress.snapTo(0f)
-                OrbGuideAlpha.snapTo(0f)
-                WheelOrbOffset.snapTo(0f)
-                suspend fun RiseOrbAndNudgeWheel() {
-                    val OrbFadeIn = this@launch.launch {
-                        OrbGuideAlpha.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = motionDuration(140, reduceMotion),
-                                easing = if (reduceMotion) LinearEasing else OnboardingOrbEasing
-                            )
-                        )
-                    }
-                    val WheelNudge = this@launch.launch {
-                        WheelOrbOffset.animateTo(
-                            targetValue = -WheelOrbOffsetPx,
-                            animationSpec = tween(
-                                durationMillis = motionDuration(260, reduceMotion),
-                                easing = if (reduceMotion) LinearEasing else OnboardingOrbEasing
-                            )
-                        )
-                    }
-                    OrbGuideProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = motionDuration(900, reduceMotion),
-                            easing = if (reduceMotion) LinearEasing else OnboardingOrbEasing
-                        )
-                    )
-                    OrbFadeIn.join()
-                    WheelNudge.join()
-                    if (reduceMotion) {
-                        WheelOrbOffset.snapTo(0f)
-                    } else {
-                        WheelOrbOffset.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
-                            )
-                        )
-                    }
-                }
-
-                RiseOrbAndNudgeWheel()
-                delay(2_000L.milliseconds)
-                OrbGuideAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = motionDuration(140, reduceMotion),
-                        easing = LinearEasing
-                    )
-                )
-                OrbGuideProgress.snapTo(0f)
-                RiseOrbAndNudgeWheel()
-                delay(2_000L.milliseconds)
-                OrbGuideAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = motionDuration(200, reduceMotion),
-                        easing = LinearEasing
-                    )
-                )
-            }
+            IntroWheelGuideRequestVersion++
         }
     }
-    val BalanceItems = remember { AdditionLibrary }
     val BalanceTarget = remember {
-        BalanceItems.filter { it.Value != "0.0" }.random()
+        IntroNumbers.random()
     }
-    val BalanceLeftStart = remember(BalanceItems, BalanceTarget) {
-        BalanceItems.filter { it.Value != BalanceTarget.Value }.random()
+    val BalanceLeftStart = remember(IntroNumbers, BalanceTarget) {
+        IntroNumbers.filter { it.Value != BalanceTarget.Value }.random()
     }
     var BalanceLeft by remember { mutableStateOf(BalanceLeftStart) }
     val BalanceLeftWheelState = rememberLazyListState(
         initialFirstVisibleItemIndex = wheelIndex(
-            BalanceItems.indexOf(BalanceLeftStart).coerceAtLeast(0),
-            BalanceItems.size
+            IntroNumbers.indexOf(BalanceLeftStart).coerceAtLeast(0),
+            IntroNumbers.size
         )
     )
     val BalanceRightWheelState = rememberLazyListState(
         initialFirstVisibleItemIndex = wheelIndex(
-            BalanceItems.indexOf(BalanceTarget).coerceAtLeast(0),
-            BalanceItems.size
+            IntroNumbers.indexOf(BalanceTarget).coerceAtLeast(0),
+            IntroNumbers.size
         )
     )
-    LaunchedEffect(BalanceLeftWheelState, BalanceItems) {
+    LaunchedEffect(BalanceLeftWheelState, IntroNumbers) {
         snapshotFlow {
             val LayoutInfo = BalanceLeftWheelState.layoutInfo
             val ViewportCenter = LayoutInfo.viewportSize.height / 2
@@ -248,10 +174,10 @@ fun OnboardingTutorial(
                 abs(ItemInfo.offset + ItemInfo.size / 2 - ViewportCenter)
             }?.index
         }.collect { VirtualIndex ->
-            if (VirtualIndex != null && BalanceItems.isNotEmpty()) {
-                val ItemIndex = ((VirtualIndex % BalanceItems.size) + BalanceItems.size) %
-                        BalanceItems.size
-                BalanceLeft = BalanceItems[ItemIndex]
+            if (VirtualIndex != null && IntroNumbers.isNotEmpty()) {
+                val ItemIndex = ((VirtualIndex % IntroNumbers.size) + IntroNumbers.size) %
+                        IntroNumbers.size
+                BalanceLeft = IntroNumbers[ItemIndex]
             }
         }
     }
@@ -275,11 +201,18 @@ fun OnboardingTutorial(
             RandomizeTargetA = true,
             TargetAType = AssessmentType.ADDITION,
             AllowTrivial = false,
-            NumberRange = AdditionInputRange
+            NumberRange = 1..10
         )
     }
+    val VariablePracticeAnswerLibraries = remember(IntroNumbers) {
+        buildAnswerLibraries(IntroNumbers, allowTrivial = false)
+    }
     val VariablePracticeState = remember {
-        MathBlockState.Generate(Config = VariablePracticeConfig)
+        MathBlockState.Generate(
+            Config = VariablePracticeConfig,
+            AvailableNumbers = IntroNumbers,
+            AvailableAnswerLibraries = VariablePracticeAnswerLibraries
+        )
     }
 
     val Eight = remember { NumberList.first { it.Value == "8" } }
@@ -359,7 +292,7 @@ fun OnboardingTutorial(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(BackgroundColor)
             .then(DoubleTapModifier)
     ) {
         val TutorialBackgroundState = when (page) {
@@ -367,11 +300,15 @@ fun OnboardingTutorial(
             1 -> BalanceState
             2 -> VariablePracticeState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
             3 -> FixedOperationState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
-            4 -> OnboardingColorStatuses[HighlightedColorStatus].state
+            4 -> colorStatuses[HighlightedColorStatus].state
             else -> Anstate.INVALID
         }
         LocalAuxiSkin.current.DrawBackground(
-            state = VisualState(Role = BlockRole.APPBG, ActiveIndex = 0, NumberState = TutorialBackgroundState),
+            state = VisualState(
+                Role = BlockRole.APPBG,
+                ActiveIndex = 0,
+                NumberState = TutorialBackgroundState
+            ),
             modifier = Modifier.fillMaxSize()
         )
         AnimatedContent(
@@ -457,9 +394,6 @@ fun OnboardingTutorial(
                         0 -> Box(contentAlignment = Alignment.Center) {
                             Box(
                                 modifier = Modifier
-                                    .onGloballyPositioned {
-                                        IntroWheelBounds = it.boundsInRoot()
-                                    }
                                     .pointerInput(tutorialPage) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(
@@ -508,14 +442,18 @@ fun OnboardingTutorial(
                                     TouchInput = true,
                                     LoopingEnabled = true,
                                     PlayInitialRoll = true,
-                                    ContentOffsetY = WheelOrbOffset.value,
-                                    TextSize = MathEntityTextSize
+                                    TextSize = MathEntityTextSize,
+                                    GuideRequestVersion = IntroWheelGuideRequestVersion
                                 )
                             }
                         }
                         1 -> Box(contentAlignment = Alignment.Center) {
                             LocalAuxiSkin.current.DrawEquationFrame(
-                                state = VisualState(Role = BlockRole.SECONDARYBACK, ActiveIndex = 0, NumberState = BalanceState),
+                                state = VisualState(
+                                    Role = BlockRole.SECONDARYBACK,
+                                    ActiveIndex = 0,
+                                    NumberState = BalanceState
+                                ),
                                 width = 340.dp,
                                 height = 176.dp
                             )
@@ -524,7 +462,7 @@ fun OnboardingTutorial(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 EntityContainer(
-                                    Items = BalanceItems,
+                                    Items = IntroNumbers,
                                     TargetItem = BalanceLeft,
                                     Role = BlockRole.NUMBER,
                                     ActiveTheme = LocalAuxiSkin.current,
@@ -545,7 +483,7 @@ fun OnboardingTutorial(
                                     color = TextColor
                                 )
                                 EntityContainer(
-                                    Items = BalanceItems,
+                                    Items = IntroNumbers,
                                     TargetItem = BalanceTarget,
                                     Role = BlockRole.NUMBER,
                                     ActiveTheme = LocalAuxiSkin.current,
@@ -599,7 +537,7 @@ fun OnboardingTutorial(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OnboardingColorStatuses.forEachIndexed { index, status ->
+                            colorStatuses.forEachIndexed { index, status ->
                                 OnboardingColorStatusRow(
                                     status = status,
                                     highlighted = HighlightedColorStatus == index,
@@ -614,7 +552,7 @@ fun OnboardingTutorial(
                     Text(
                         text = "You will use it. So much more than you think.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = OnSurfaceVariantColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -637,50 +575,6 @@ fun OnboardingTutorial(
                 )
             }
         }
-        }
-        val OrbColor = MaterialTheme.colorScheme.onSurface
-        if (page == 0) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val travelProgress = if (reduceMotion) OrbGuideProgress.value
-                else OnboardingOrbEasing.transform(OrbGuideProgress.value)
-                val alpha = OrbGuideAlpha.value.coerceIn(0f, 1f)
-                if (alpha > 0f) {
-                    val wheelBounds = IntroWheelBounds ?: return@Canvas
-                    val gap = 18.dp.toPx()
-                    val orbRadius = 15.dp.toPx()
-                    val centerX = if (wheelBounds.right + gap + orbRadius < size.width) {
-                        wheelBounds.right + gap
-                    } else {
-                        wheelBounds.left - gap
-                    }
-                    val startY = wheelBounds.bottom - 12.dp.toPx()
-                    val currentY = startY - 140.dp.toPx() * travelProgress
-                    val trailWidth = 2.5.dp.toPx()
-                    val trailLength = 80.dp.toPx()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                OrbColor.copy(alpha = 0.6f * alpha),
-                                Color.Transparent
-                            ),
-                            startY = currentY,
-                            endY = currentY + trailLength
-                        ),
-                        topLeft = Offset(centerX - trailWidth / 2f, currentY),
-                        size = Size(trailWidth, trailLength)
-                    )
-                    drawCircle(
-                        color = OrbColor.copy(alpha = 0.25f * alpha),
-                        radius = 15.dp.toPx(),
-                        center = Offset(centerX, currentY)
-                    )
-                    drawCircle(
-                        color = OrbColor.copy(alpha = alpha),
-                        radius = 6.dp.toPx(),
-                        center = Offset(centerX, currentY)
-                    )
-                }
-            }
         }
         if (showConfirmation) {
             OnboardingDoubleTapConfirmation(progress = confirmationProgress.value)

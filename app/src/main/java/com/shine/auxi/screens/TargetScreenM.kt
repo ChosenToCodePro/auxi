@@ -43,24 +43,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
-import com.shine.auxi.AdditionInputRange
 import com.shine.auxi.AdditionLibrary
 import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.BlockRole
-import com.shine.auxi.DivisionInputRange
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.GradeLevel
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
-import com.shine.auxi.MultiplicationInputRange
 import com.shine.auxi.MultiplicationLibrary
 import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
 import com.shine.auxi.ScreenRarity
-import com.shine.auxi.SubtractionInputRange
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.CustomAssessmentPreparation
@@ -95,37 +91,32 @@ interface TargetScreenMSubmission {
     fun resetTargetScreenM(session: AssessmentSession)
 }
 private val TargetScreenMTargetAnswerLibraries = listOf(
-    AdditionLibrary,
-    MultiplicationLibrary
+    AdditionLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f },
+    MultiplicationLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f }
 )
 private val TargetScreenMTargetAnswers = TargetScreenMTargetAnswerLibraries.flatten()
     .distinctBy { it.Value }
+private val TargetScreenMNumberItems = (1..20).map { value ->
+    MathItemSource(value.toString(), value.toString())
+}
 private val TargetScreenMSourceBlockHeight = 160.dp
 private val TargetScreenMExpressionPagerHeight = TargetScreenMSourceBlockHeight
 private val TargetScreenMAnswerLibraries by lazy {
+    val operationAnswers = buildAnswerLibraries(TargetScreenMNumberItems, allowTrivial = true)
     OperationList.map { operation ->
-        val numberRange = when (operation.Value) {
-            "+" -> AdditionInputRange
-            "*" -> MultiplicationInputRange
-            "-" -> SubtractionInputRange
-            else -> DivisionInputRange
-        }.map { value -> MathItemSource(value.toString(), value.toString()) }
-        val operationAnswers = buildAnswerLibraries(numberRange, allowTrivial = true)[
+        val visibleAnswers = operationAnswers[
             MathEngine.CoerceHorizontalIndex(operation.Value)
-        ]
+        ].filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f }
         if (operation.Value == "/") {
-            listOf(MathItemSource("?", "?")) + operationAnswers
+            listOf(MathItemSource("?", "?")) + visibleAnswers
         } else {
-            operationAnswers
+            visibleAnswers
         }
     }
 }
-private val TargetScreenMNumberItemsByOperation = mapOf(
-    "+" to AdditionInputRange.map { MathItemSource(it.toString(), it.toString()) },
-    "-" to SubtractionInputRange.map { MathItemSource(it.toString(), it.toString()) },
-    "*" to MultiplicationInputRange.map { MathItemSource(it.toString(), it.toString()) },
-    "/" to DivisionInputRange.map { MathItemSource(it.toString(), it.toString()) }
-)
+private val TargetScreenMNumberItemsByOperation = OperationList.associate { operation ->
+    operation.Value to TargetScreenMNumberItems
+}
 private val TargetScreenMConfig = ProbGenConf(
     RandomizeX = true,
     RandomizeY = true,
@@ -134,7 +125,12 @@ private val TargetScreenMConfig = ProbGenConf(
     RandomizeTargetA = true,
     TargetAType = AssessmentType.RANDOM,
     AllowTrivial = false,
-    NumberRange = 1..100
+    NumberRange = 1..20,
+    XNumberItems = TargetScreenMNumberItems,
+    YNumberItems = TargetScreenMNumberItems,
+    NumberRangesByOperation = OperationList.associate { operation ->
+        operation.Value to (1..20)
+    }
 )
 
 private fun MathBlockState.coerceTargetScreenMAnswer() {
@@ -175,7 +171,10 @@ class TargetScreenM(
         answerScrollDirections[block] = direction
     }
     override fun prepareTargetScreenMAssessment(id: Long): PreparedAssessment {
-        val target = TargetScreenMTargetAnswerLibraries.random().random()
+        val solvableTargets = TargetScreenMTargetAnswerLibraries.flatten()
+            .distinctBy { it.Value }
+            .filter { (it.Value.toFloatOrNull() ?: 0f) >= 4f }
+        val target = solvableTargets.random()
         val usedPairs = mutableSetOf<String>()
         val blockSeeds = List(2) { blockIndex ->
             val operation = if (blockIndex == 0) OperationList.first()

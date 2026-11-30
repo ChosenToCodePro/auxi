@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 
 @Composable
 internal fun ProfileAnimatedSection(
@@ -163,6 +164,7 @@ internal fun ProfileMorphButton(
     MorphShape: Boolean = true,
     OnPressedChange: (Boolean) -> Unit = {}
 ) {
+    val playSound = LocalSoundProfilePlayer.current
     val ReduceMotion = LocalReduceMotion.current
     val InteractionSource = remember { MutableInteractionSource() }
     val IsPressed by InteractionSource.collectIsPressedAsState()
@@ -190,7 +192,7 @@ internal fun ProfileMorphButton(
     val ButtonShapes = ButtonDefaults.shapes(shape = ButtonShape)
     if (Outlined) {
         OutlinedButton(
-            onClick = OnClick,
+            onClick = { playSound(SoundProfiles.BUTTON); OnClick() },
             enabled = Enabled,
             modifier = ButtonModifier,
             shapes = ButtonShapes,
@@ -198,7 +200,7 @@ internal fun ProfileMorphButton(
         ) { Text(Label) }
     } else {
         Button(
-            onClick = OnClick,
+            onClick = { playSound(SoundProfiles.BUTTON); OnClick() },
             enabled = Enabled,
             modifier = ButtonModifier,
             shapes = ButtonShapes,

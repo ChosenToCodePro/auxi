@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,11 +35,11 @@ import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
 import com.shine.auxi.screens.TargetExponent
 import com.shine.auxi.screens.TargetPercent
-import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.TargetScreenE
 import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.LocalReduceMotion
@@ -63,14 +64,23 @@ object MathEngine {
         }
     }
     fun Calculate(V1: Float, OpVal: String, V2: Float): Float? {
+        if (!V1.isFinite() || !V2.isFinite()) return null
         if ((OpVal == "/" || OpVal == "÷") && V2 == 0f) return null
-        return when (OpVal) {
+        val result = when (OpVal) {
             "+" -> V1 + V2
             "-" -> V1 - V2
             "*", "×" -> V1 * V2
-            "/", "÷" -> (V1 / V2 * 100f).roundToInt() / 100f
+            "/", "÷" -> {
+                val scaledResult = V1 / V2 * 100f
+                if (!scaledResult.isFinite() ||
+                    scaledResult < Int.MIN_VALUE.toFloat() ||
+                    scaledResult > Int.MAX_VALUE.toFloat()
+                ) return null
+                scaledResult.roundToInt() / 100f
+            }
             else -> null
         }
+        return result?.takeIf(Float::isFinite)
     }
     fun CoerceHorizontalIndex(OpVal: String): Int {
         return when (OpVal) {
@@ -96,20 +106,9 @@ object MathEngine {
             return TargetLibrary.indexOfFirst { it.Display == "?" || it.Value == "?" }
         }
         val ActualValue = Calculate(V1, OpVal, V2) ?: return -1
-        val TargetDisplay = if (ActualValue % 1f == 0f) {
-            ActualValue.toInt().toString()
-        } else {
-            ActualValue.toString()
+        return TargetLibrary.indexOfFirst { item ->
+            item.Value.toFloatOrNull()?.let { abs(it - ActualValue) < 0.0001f } == true
         }
-        val exactMatch = TargetLibrary.indexOfFirst {
-            it.Display == TargetDisplay || it.Value == ActualValue.toString()
-        }
-        if (exactMatch >= 0) return exactMatch
-        return TargetLibrary.indices.minByOrNull { index ->
-            abs((TargetLibrary[index].Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) - ActualValue)
-        }?.takeIf { index ->
-            abs((TargetLibrary[index].Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) - ActualValue) < 0.01f
-        } ?: -1
     }
     fun CoercePosition(
         XVal: String,
@@ -147,6 +146,7 @@ enum class Anstate {
                 val Target = target.toFloatOrNull() ?: return INVALID
                 val V1 = x.toFloatOrNull()
                 val V2 = y.toFloatOrNull()
+                if ((op == "/" || op == "÷") && V2 == 0f) return MATHERR
                 if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
                     return TRIVIAL
                 }
@@ -155,7 +155,7 @@ enum class Anstate {
                 val ComparisonValue = if (op == "*" || op == "×" || op == "/" || op == "÷") {
                     val sourceX = V1 ?: return INVALID
                     val sourceY = V2 ?: return INVALID
-                    MathEngine.Calculate(sourceX, op, sourceY) ?: return MATHERR
+                    MathEngine.Calculate(sourceX, op, sourceY) ?: return INVALID
                 } else {
                     AnswerValue ?: return INVALID
                 }
@@ -201,7 +201,19 @@ enum class BlockRole{
     SECONDARYBACK,
     APPBG,
     OPSHBG,
-    TOGGLES
+    TOGGLES,
+    GUIDEORB
+}
+enum class SoundProfiles {
+    SUBMISSION,
+    TIMERSTART,
+    BGMUSIC,
+    `10PSCORE`,
+    INCREMENT,
+    DECREMENT,
+    GACHAPULL,
+    `5STAR`,
+    BUTTON
 }
 data class VisualState(
     val Role: BlockRole,
@@ -320,23 +332,37 @@ val AverageToggleSumItems: List<MathItemSource> = (0..55).map { value ->
 val AverageToggleCountItems: List<MathItemSource> = (0..10).map { value ->
     MathItemSource(Display = value.toString(), Value = value.toString())
 }
-val AverageToggleAnswerLibrary: List<MathItemSource> = run {
-    val values = (1 until (1 shl AverageToggleNumberItems.size)).map { mask ->
+val AverageToggleTargetPairs: List<GeneratedTargetPair> = run {
+    (1 until (1 shl AverageToggleNumberItems.size)).map { mask ->
         val selected = AverageToggleNumberItems.mapIndexedNotNull { index, item ->
             if (mask and (1 shl index) != 0) item.Value.toInt() else null
         }
-        selected.sum().toFloat() / selected.size
-    }.distinctBy(::formatAverageToggleAverage).sorted()
-    (listOf(0f) + values).distinctBy(::formatAverageToggleAverage).map { average ->
-        val formatted = formatAverageToggleAverage(average)
-        MathItemSource(Display = formatted, Value = formatted)
+        val average = formatAverageToggleAverage(selected.sum().toFloat() / selected.size)
+        val count = selected.size.toString()
+        GeneratedTargetPair(
+            TargetPercent = MathItemSource(Display = average, Value = average),
+            TargetNumber = MathItemSource(Display = count, Value = count)
+        )
     }
+        .distinctBy { "${it.TargetPercent.Value}:${it.TargetNumber.Value}" }
 }
+val AverageToggleAnswerLibrary: List<MathItemSource> =
+    (listOf(MathItemSource(Display = "0", Value = "0")) +
+        AverageToggleTargetPairs.map { it.TargetPercent })
+        .distinctBy { it.Value }
+        .sortedBy { it.Value.toFloatOrNull() ?: 0f }
 fun formatAverageToggleAverage(value: Float): String =
     value.toAverageToggleDisplay()
 private fun Float.toAverageToggleDisplay(): String =
     java.math.BigDecimal.valueOf(toDouble()).setScale(2, java.math.RoundingMode.HALF_UP)
         .stripTrailingZeros().toPlainString()
+fun formatElapsedTime(totalSeconds: Int): String =
+    String.format(
+        java.util.Locale.ROOT,
+        "%d:%02d",
+        totalSeconds.coerceAtLeast(0) / 60,
+        totalSeconds.coerceAtLeast(0) % 60
+    )
 val SmoothColorEasing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
 val Interpolation = CubicBezierEasing(0.30f, 0.65f, 0f, 1f)
 val OnboardingMotionEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
@@ -364,7 +390,8 @@ fun LoadIndicator(
     isCommitted: Boolean,
     isLoading: Boolean = false,
     refreshState: PullToRefreshState,
-    onAnimationComplete: (() -> Unit)? = null
+    onAnimationComplete: (() -> Unit)? = null,
+    onEpicRarityShown: (() -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     val previewShape = remember { GACHA_SHAPE_POOL.random() }
@@ -384,16 +411,30 @@ fun LoadIndicator(
         }
     }
     var currentIndex by remember { mutableIntStateOf(0) }
+    var epicSoundPlayed by remember { mutableStateOf(false) }
+    LaunchedEffect(isLoading) {
+        if (!isLoading) epicSoundPlayed = false
+    }
     val stepAnimatable = remember { Animatable(0f) }
-    LaunchedEffect(isCommitted, deck, reduceMotion) {
+    LaunchedEffect(isCommitted, deck, reduceMotion, isLoading) {
         if (!isCommitted) {
             currentIndex = 0
             stepAnimatable.snapTo(0f)
             return@LaunchedEffect
         }
+        if (isLoading && deck.size == 1 && deck.firstOrNull()?.rarity == ScreenRarity.EPIC) {
+            epicSoundPlayed = true
+            onEpicRarityShown?.invoke()
+        }
         if (shapes.size > 1) {
             for (i in 0 until shapes.size - 1) {
                 currentIndex = i
+                if (isLoading && !epicSoundPlayed &&
+                    deck.getOrNull(i)?.rarity == ScreenRarity.EPIC
+                ) {
+                    epicSoundPlayed = true
+                    onEpicRarityShown?.invoke()
+                }
                 stepAnimatable.snapTo(0f)
                 stepAnimatable.animateTo(
                     targetValue = 1f,
@@ -402,6 +443,12 @@ fun LoadIndicator(
                         easing = motionEasing(reduceMotion)
                     )
                 )
+                if (isLoading && !epicSoundPlayed &&
+                    deck.getOrNull(i + 1)?.rarity == ScreenRarity.EPIC
+                ) {
+                    epicSoundPlayed = true
+                    onEpicRarityShown?.invoke()
+                }
             }
         }
         onAnimationComplete?.invoke()
@@ -609,7 +656,19 @@ data class ProbGenConf(
     val MaxGeneratedSourcePercent: Int? = null,
     val InteractiveSourcePercentCap: Int? = null,
     val InteractiveCoercionDelayMillis: Long = 1_000L
-)
+) {
+    init {
+        require(MaxGeneratedSourcePercent == null || MaxGeneratedSourcePercent >= 0) {
+            "MaxGeneratedSourcePercent cannot be negative."
+        }
+        require(InteractiveSourcePercentCap == null || InteractiveSourcePercentCap >= 0) {
+            "InteractiveSourcePercentCap cannot be negative."
+        }
+        require(InteractiveCoercionDelayMillis >= 0L) {
+            "InteractiveCoercionDelayMillis cannot be negative."
+        }
+    }
+}
 data class GeneratedTargetPair(
     val TargetPercent: MathItemSource,
     val TargetNumber: MathItemSource
@@ -618,20 +677,7 @@ fun buildAnswerLibraries(
     numbers: List<MathItemSource>,
     allowTrivial: Boolean
 ): List<List<MathItemSource>> = OperationList.map { operation ->
-    val values = numbers.flatMap { x ->
-        numbers.mapNotNull { y ->
-            val xValue = x.Value.toFloatOrNull() ?: return@mapNotNull null
-            val yValue = y.Value.toFloatOrNull() ?: return@mapNotNull null
-            if (!allowTrivial && MathEngine.IsTrivial(xValue, operation.Value, yValue)) {
-                return@mapNotNull null
-            }
-            MathEngine.Calculate(xValue, operation.Value, yValue)
-        }
-    }.toSortedSet()
-    values.map { value ->
-        val display = if (value % 1f == 0f) value.toInt().toString() else value.toString()
-        MathItemSource(Display = display, Value = value.toString())
-    }
+    buildAnswerLibrary(numbers, operation.Value, allowTrivial)
 }
 fun buildAnswerLibrariesByOperation(
     numbersByOperation: Map<String, List<MathItemSource>>,
@@ -639,17 +685,26 @@ fun buildAnswerLibrariesByOperation(
     allowTrivial: Boolean
 ): List<List<MathItemSource>> = OperationList.map { operation ->
     val numbers = numbersByOperation[operation.Value] ?: fallbackNumbers
+    buildAnswerLibrary(numbers, operation.Value, allowTrivial)
+}
+private fun buildAnswerLibrary(
+    numbers: List<MathItemSource>,
+    operation: String,
+    allowTrivial: Boolean
+): List<MathItemSource> {
     val values = numbers.flatMap { x ->
         numbers.mapNotNull { y ->
-            val xValue = x.Value.toFloatOrNull() ?: return@mapNotNull null
-            val yValue = y.Value.toFloatOrNull() ?: return@mapNotNull null
-            if (!allowTrivial && MathEngine.IsTrivial(xValue, operation.Value, yValue)) {
+            val xValue = x.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+                ?: return@mapNotNull null
+            val yValue = y.Value.toFloatOrNull()?.takeIf(Float::isFinite)
+                ?: return@mapNotNull null
+            if (!allowTrivial && MathEngine.IsTrivial(xValue, operation, yValue)) {
                 return@mapNotNull null
             }
-            MathEngine.Calculate(xValue, operation.Value, yValue)
+            MathEngine.Calculate(xValue, operation, yValue)
         }
     }.toSortedSet()
-    values.map { value ->
+    return values.map { value ->
         val display = if (value % 1f == 0f) value.toInt().toString() else value.toString()
         MathItemSource(Display = display, Value = value.toString())
     }
@@ -659,16 +714,7 @@ fun buildDisplayAnswerLibraries(
     configuredLibraries: List<List<MathItemSource>>
 ): List<List<MathItemSource>> {
     val completeLibraries = buildAnswerLibraries(numbers, allowTrivial = true)
-    return configuredLibraries.mapIndexed { index, configuredLibrary ->
-        val completeLibrary = completeLibraries.getOrElse(index) { emptyList() }
-        val divisionError = if (OperationList.getOrNull(index)?.Value == "/") {
-            listOf(MathItemSource(Display = "?", Value = "?"))
-        } else {
-            emptyList()
-        }
-        (divisionError + completeLibrary + configuredLibrary)
-            .distinctBy { it.Value }
-    }
+    return mergeDisplayAnswerLibraries(completeLibraries, configuredLibraries)
 }
 fun buildDisplayAnswerLibraries(
     numbersByOperation: Map<String, List<MathItemSource>>,
@@ -680,7 +726,12 @@ fun buildDisplayAnswerLibraries(
         fallbackNumbers = fallbackNumbers,
         allowTrivial = true
     )
-    return configuredLibraries.mapIndexed { index, configuredLibrary ->
+    return mergeDisplayAnswerLibraries(completeLibraries, configuredLibraries)
+}
+private fun mergeDisplayAnswerLibraries(
+    completeLibraries: List<List<MathItemSource>>,
+    configuredLibraries: List<List<MathItemSource>>
+): List<List<MathItemSource>> = configuredLibraries.mapIndexed { index, configuredLibrary ->
         val completeLibrary = completeLibraries.getOrElse(index) { emptyList() }
         val divisionError = if (OperationList.getOrNull(index)?.Value == "/") {
             listOf(MathItemSource(Display = "?", Value = "?"))
@@ -689,4 +740,3 @@ fun buildDisplayAnswerLibraries(
         }
         (divisionError + completeLibrary + configuredLibrary).distinctBy { it.Value }
     }
-}

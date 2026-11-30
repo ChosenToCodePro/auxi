@@ -1,7 +1,6 @@
 package com.shine.auxi.skins
 import android.graphics.RuntimeShader
 import android.os.Build
-import android.view.SoundEffectConstants
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -44,10 +43,8 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,6 +58,7 @@ import com.shine.auxi.Anstate
 import com.shine.auxi.BlockRole
 import com.shine.auxi.OnboardingMotionEasing
 import com.shine.auxi.SmoothColorEasing
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
@@ -78,13 +76,68 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
+import com.shine.auxi.ui.theme.OnPrimaryColor
+import com.shine.auxi.ui.theme.OutlineColor
+import com.shine.auxi.ui.theme.SurfaceVariantColor
 /** Material Design's visual and interaction implementation, exposed through Skins.kt. */
 internal object MaterialDesignSkinImplementation : AuxiSkin {
     override val id: String = "MaterialDesign"
+    override val fadeEditableEntityContentsWhenIdle: Boolean = false
     @Composable
     override fun rememberWheelValueFeedback(state: VisualState): WheelValueFeedback = rememberMaterialWheelValueFeedback()
     override fun delayMillis(state: VisualState, event: SkinEvent, suggestedMillis: Long): Long = suggestedMillis
+    override fun soundProfile(profile: SoundProfiles): SkinSoundDefinition = when (profile) {
+        SoundProfiles.SUBMISSION -> SkinSoundDefinition(
+            notes = listOf(523.25f, 659.25f, 783.99f).map { frequency ->
+                SkinSoundNote(frequency, 115, gain = 0.74f, waveform = SkinSoundWaveform.CHIME)
+            }
+        )
+        SoundProfiles.TIMERSTART -> SkinSoundDefinition(
+            notes = listOf(
+                SkinSoundNote(659.25f, 100, gain = 0.58f, waveform = SkinSoundWaveform.CHIME),
+                SkinSoundNote(880f, 160, gain = 0.54f, waveform = SkinSoundWaveform.CHIME)
+            )
+        )
+        SoundProfiles.BGMUSIC -> SkinSoundDefinition(
+            notes = listOf(261.63f, 329.63f, 392f, 329.63f, 293.66f, 349.23f, 440f, 349.23f)
+                .map { frequency ->
+                    SkinSoundNote(frequency, 620, gain = 0.55f, waveform = SkinSoundWaveform.SINE)
+                },
+            gain = 0.20f,
+            loops = true
+        )
+        SoundProfiles.`10PSCORE` -> SkinSoundDefinition(
+            notes = listOf(523.25f, 659.25f, 783.99f, 1046.5f).map { frequency ->
+                SkinSoundNote(frequency, 90, gain = 0.78f, waveform = SkinSoundWaveform.CHIME)
+            }
+        )
+        SoundProfiles.INCREMENT -> SkinSoundDefinition(
+            notes = listOf(SkinSoundNote(980f, 58, gain = 0.48f, waveform = SkinSoundWaveform.PLUCK))
+        )
+        SoundProfiles.DECREMENT -> SkinSoundDefinition(
+            notes = listOf(SkinSoundNote(640f, 68, gain = 0.48f, waveform = SkinSoundWaveform.PLUCK))
+        )
+        SoundProfiles.GACHAPULL -> SkinSoundDefinition(
+            notes = listOf(
+                SkinSoundNote(
+                    startFrequencyHz = 440f,
+                    endFrequencyHz = 130f,
+                    durationMillis = 700,
+                    gain = 0.70f,
+                    waveform = SkinSoundWaveform.SOFT_NOISE
+                )
+            )
+        )
+        SoundProfiles.`5STAR` -> SkinSoundDefinition(
+            notes = listOf(880f, 1108.73f, 1318.51f, 1760f).mapIndexed { index, frequency ->
+                SkinSoundNote(frequency, 150 + index * 26, gain = 0.78f, waveform = SkinSoundWaveform.CHIME)
+            }
+        )
+        SoundProfiles.BUTTON -> SkinSoundDefinition(
+            notes = listOf(SkinSoundNote(560f, 34, gain = 0.34f, waveform = SkinSoundWaveform.PLUCK))
+        )
+    }
     @Composable
     override fun DrawOperationShapeBackground(
         operationValue: String,
@@ -113,14 +166,22 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
         BlockBackground(modifier = modifier, State = state.NumberState, Width = width, Height = height)
     }
     @Composable
+    override fun DrawGuideOrb(state: VisualState, modifier: Modifier) {
+        Canvas(modifier) {
+            val radius = size.minDimension / 2f
+            drawCircle(Color.White.copy(alpha = 0.24f), radius = radius)
+            drawCircle(Color.White, radius = radius * 0.24f)
+        }
+    }
+    @Composable
     override fun ToggleColors(state: VisualState): SwitchColors = when (state.Role) {
         BlockRole.TOGGLES -> SwitchDefaults.colors(
-            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-            checkedTrackColor = MaterialTheme.colorScheme.primary,
-            checkedBorderColor = MaterialTheme.colorScheme.primary,
-            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
-            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-            uncheckedBorderColor = MaterialTheme.colorScheme.outline
+            checkedThumbColor = OnPrimaryColor,
+            checkedTrackColor = Primary,
+            checkedBorderColor = Primary,
+            uncheckedThumbColor = OutlineColor,
+            uncheckedTrackColor = SurfaceVariantColor,
+            uncheckedBorderColor = OutlineColor
         )
         else -> SwitchDefaults.colors()
     }
@@ -183,6 +244,7 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
             BlockRole.SCORE -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 4, Color = Primary)
             BlockRole.APPBG -> LavaBackground(modifier = modifier, state = state.NumberState, CustomColor = state.Tint)
             BlockRole.TOGGLES -> Unit
+            BlockRole.GUIDEORB -> DrawGuideOrb(state, modifier)
         }
     }
 }
@@ -205,10 +267,10 @@ private fun MaterialOperationShapeBackground(
 @Composable
 fun rememberMaterialWheelValueFeedback(): WheelValueFeedback {
     val haptic = LocalHapticFeedback.current
-    val view = LocalView.current
-    return remember(haptic, view) {
+    val playProfile = LocalSoundProfilePlayer.current
+    return remember(haptic, playProfile) {
         WheelValueFeedback(
-            playSound = { view.playSoundEffect(SoundEffectConstants.CLICK) },
+            playSound = playProfile,
             vibrate = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
         )
     }
@@ -410,7 +472,7 @@ fun LavaBackground(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val backgroundTopInset = LocalPageBackgroundTopInset.current
-    val IsDarkMode = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val IsDarkMode = IsAuxiDarkTheme
     val TargetColors = remember(state, CustomColor, IsDarkMode) {
         if (CustomColor != null) {
             val ThemeColor = if (IsDarkMode) {

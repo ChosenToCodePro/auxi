@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.SurfaceColor
 
 @Composable
 fun PostOnboardingTutorial(
@@ -232,7 +233,7 @@ fun PostOnboardingTutorial(
                             bottom = (size.height + height) / 2f
                         ) { this@drawWithContent.drawContent() }
                     }
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                    .background(SurfaceColor, RoundedCornerShape(24.dp))
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

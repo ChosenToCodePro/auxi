@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
@@ -88,6 +92,7 @@ class TargetExponent(
 @Composable
 private fun TargetExponentContent(BlockState: MathBlockState) {
     val theme = LocalAuxiSkin.current
+    val guideRegistry = LocalEntityGuideRegistry.current
     val isReadOnly = LocalAssessmentReviewMode.current
     val baseValue = BlockState.X.Value
     val basePowers = remember(baseValue) {
@@ -268,6 +273,15 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                 )
                 Text(
                     text = BlockState.X.Display,
+                    modifier = Modifier.pointerInput(guideRegistry) {
+                        awaitEachGesture {
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            guideRegistry?.requestGuides()
+                        }
+                    },
                     style = MaterialTheme.typography.displaySmall,
                     fontSize = 90.sp,
                     color = TextColor,

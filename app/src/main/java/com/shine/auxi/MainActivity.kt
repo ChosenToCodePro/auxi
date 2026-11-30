@@ -13,12 +13,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.remote.NetworkStatus
 import com.shine.auxi.screens.TargetScreenM
@@ -26,7 +30,9 @@ import com.shine.auxi.settings.DarkModeSetting
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SettingsOrdination
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.skins.SkinRegistry
+import com.shine.auxi.skins.SkinSoundEngine
 import com.shine.auxi.ui.theme.AuxiTheme
 import com.shine.auxi.vertarc.MainAppScreen
 
@@ -74,6 +80,28 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(ordination) { ordination.start() }
             val settings by ordination.activeSettings.collectAsState()
             val activeSkin = remember(settings.auxiTheme) { SkinRegistry.resolve(settings.auxiTheme) }
+            val soundEngine = remember(activeSkin) {
+                SkinSoundEngine(activeSkin)
+            }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(soundEngine, lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> soundEngine.setForeground(true)
+                        Lifecycle.Event.ON_STOP -> soundEngine.setForeground(false)
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                soundEngine.setForeground(
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                )
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    soundEngine.release()
+                }
+            }
+            SideEffect { soundEngine.setEnabled(settings.soundEnabled) }
             val useDarkTheme = when (settings.darkMode) {
                 DarkModeSetting.SYSTEM -> isSystemInDarkTheme()
                 DarkModeSetting.LIGHT -> false
@@ -84,7 +112,10 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = settings.materialYou,
                 useSystemFont = settings.useSystemFont
             ) {
-                CompositionLocalProvider(LocalAuxiSkin provides activeSkin) {
+                CompositionLocalProvider(
+                    LocalAuxiSkin provides activeSkin,
+                    LocalSoundProfilePlayer provides soundEngine::play
+                ) {
                     MainAppScreen(settingsConfig)
                 }
             }

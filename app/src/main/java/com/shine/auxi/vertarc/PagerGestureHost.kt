@@ -33,9 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.shine.auxi.motionEasing
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 @Composable
 internal fun DoubleTapConfirmHost(
     enabled: Boolean,
@@ -56,6 +58,7 @@ internal fun DoubleTapConfirmHost(
     reduceMotion: Boolean,
     onPagerLockChanged: (Boolean) -> Unit,
     onOverlayVisibilityChanged: (Boolean) -> Unit = {},
+    isDoubleTapExcluded: (Offset) -> Boolean = { false },
     onDoubleTap: () -> Boolean = { false },
     content: @Composable () -> Unit
 ) {
@@ -76,6 +79,9 @@ internal fun DoubleTapConfirmHost(
     val currentOnDoubleTap = rememberUpdatedState(onDoubleTap)
     val currentOnPagerLockChanged = rememberUpdatedState(onPagerLockChanged)
     val currentPagerLocked = rememberUpdatedState(isPagerLocked)
+    val currentDoubleTapExclusion = rememberUpdatedState(isDoubleTapExcluded)
+    var hostRootPosition by remember { mutableStateOf(Offset.Zero) }
+    val currentHostRootPosition = rememberUpdatedState(hostRootPosition)
 
     LaunchedEffect(showOverlay) {
         onOverlayVisibilityChanged(showOverlay)
@@ -177,6 +183,7 @@ internal fun DoubleTapConfirmHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { hostRootPosition = it.positionInRoot() }
             .pointerInput(gestureEnabled, longPressEnabled) {
                 if (!gestureEnabled && !longPressEnabled) return@pointerInput
                 val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
@@ -233,7 +240,10 @@ internal fun DoubleTapConfirmHost(
                     } while (event?.changes?.any { it.pressed } != false)
 
                     if (!holdCompleted) pagerLockHoldProgress = 0f
-                    if (!holdCompleted && isTap && gestureEnabled) {
+                    val isExcludedFromDoubleTap = currentDoubleTapExclusion.value(
+                        currentHostRootPosition.value + down.position
+                    )
+                    if (!holdCompleted && isTap && gestureEnabled && !isExcludedFromDoubleTap) {
                         val now = SystemClock.uptimeMillis()
                         val isSecondTap = previousTapTime != 0L &&
                             now - previousTapTime <= doubleTapTimeoutMillis &&
@@ -253,7 +263,7 @@ internal fun DoubleTapConfirmHost(
     ) {
         content()
         if (pagerLockHoldProgress > 0f) {
-            val holdIndicatorColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+            val holdIndicatorColor = if (!IsAuxiDarkTheme) {
                 Color(0xFF202124)
             } else Color.White
             Canvas(Modifier.fillMaxSize()) {

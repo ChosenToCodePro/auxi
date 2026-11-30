@@ -51,10 +51,10 @@ import com.shine.auxi.AssessmentType
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
-import com.shine.auxi.OnboardingColorStatus
 import com.shine.auxi.OnboardingMotionEasing
 import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.buildAnswerLibraries
 import com.shine.auxi.buildDisplayAnswerLibraries
@@ -71,11 +71,13 @@ import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 
 @Composable
 internal fun OnboardingColorStatusRow(
@@ -136,7 +138,7 @@ internal fun OnboardingColorStatusRow(
                 val points = status.state.toPoints()
                 Text(
                     text = if (points % 1f == 0f) points.toInt().toString() else points.toString(),
-                    color = if (status.state == Anstate.TRIVIAL) Color.White else Color.Black,
+                    color = Color.Black,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.SemiBold
                     ),
@@ -316,7 +318,20 @@ private fun OnboardingExpressionBlockContent(
         } else BlockState.Ans
     }
     val AnsListStates = List(AnswerLibraries.size) { PageIndex ->
-        val InitialAnswerIndex = if (PageIndex == TargetOpIndex) {
+        // Keep every operation page aligned with the current operands. The answer
+        // pager and its vertical wheels animate at the same time when the operator
+        // changes; initializing off-screen pages at zero can expose a stale zero
+        // before the answer correction animation gets a chance to finish.
+        val operation = OperationList.getOrNull(PageIndex)
+        val InitialAnswerIndex = if (operation != null && BlockState.HasAnswerRollPlayed) {
+            MathEngine.CoerceVerticalIndex(
+                XVal = BlockState.X.Value,
+                OpVal = operation.Value,
+                YVal = BlockState.Y.Value,
+                HorizIdx = PageIndex,
+                AnswerLibraries = AnswerLibraries
+            ).takeIf { it in AnswerLibraries[PageIndex].indices } ?: 0
+        } else if (PageIndex == TargetOpIndex) {
             AnswerLibraries[PageIndex]
                 .indexOfFirst { it.Display == TargetAnswer.Display }
                 .coerceAtLeast(0)
@@ -574,7 +589,7 @@ internal fun OnboardingTutorialHeader(
             Text(
                 text = supportingText,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = OnSurfaceVariantColor,
                 textAlign = TextAlign.Center
             )
         }
@@ -648,12 +663,13 @@ internal fun OnboardingMorphButton(
     compact: Boolean = false,
     outlined: Boolean = false
 ) {
+    val playSound = LocalSoundProfilePlayer.current
     val buttonHeight = if (compact) 42.dp else 60.dp
     val buttonModifier = modifier.heightIn(min = buttonHeight)
     val buttonShapes = ButtonDefaults.shapesFor(buttonHeight)
     if (outlined) {
         OutlinedButton(
-            onClick = onClick,
+            onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
             shapes = buttonShapes,
@@ -661,7 +677,7 @@ internal fun OnboardingMorphButton(
         ) { Text(label) }
     } else {
         Button(
-            onClick = onClick,
+            onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
             shapes = buttonShapes,

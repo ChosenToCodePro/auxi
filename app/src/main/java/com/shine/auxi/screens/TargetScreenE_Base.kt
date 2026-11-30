@@ -215,7 +215,6 @@ fun ExpressionTargetBlock(
                     PlayInitialRoll = AnsScrolling && !BlockState.HasAnswerRollPlayed,
                     OnInitialRollStarted = { BlockState.HasAnswerRollPlayed = true },
                     TouchInput = false,
-                    PagerGesturePassthrough = true,
                     AnimateTargetChanges = AnimateAnswerChanges,
                     TargetChangeDirection = AnswerChangeDirection
                 )
@@ -257,8 +256,7 @@ fun ExpressionTargetBlock(
                     Height = EntityHeight,
                     ItemHeight = EntityItemHeight,
                     TextSize = EntityTextSize,
-                    TouchInput = false,
-                    PagerGesturePassthrough = true
+                    TouchInput = false
                 )
             }
         }

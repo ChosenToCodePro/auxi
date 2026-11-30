@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 @Composable
 fun AppearancePage(
     settingsConfig: SettingsConfig,
@@ -46,7 +47,7 @@ fun AppearancePage(
             Text(
                 text = "›",
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = OnSurfaceVariantColor
             )
         }
         AppearanceSettingRow(
@@ -59,7 +60,7 @@ fun AppearancePage(
             Text(
                 text = "›",
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = OnSurfaceVariantColor
             )
         }
         AppearanceSettingRow(

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.shine.auxi.vertarc
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -13,7 +15,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -33,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -53,7 +60,8 @@ import com.shine.auxi.GradeLevel
 import com.shine.auxi.LoadingOverlay
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
-import com.shine.auxi.OnboardingTutorial
+import com.shine.auxi.onboard.OnboardingTutorial
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.SubmissionCompletionOverlay
 import com.shine.auxi.SubmissionReveal
 import com.shine.auxi.algorithms.AssessmentSession
@@ -67,18 +75,23 @@ import com.shine.auxi.onboard.OnboardingWelcome
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.NetworkStatus
 import com.shine.auxi.remote.SyncStatus
-import com.shine.auxi.screens.LocalAssessmentReviewMode
-import com.shine.auxi.screens.AverageTogglePuzzleResettable
+import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.AverageTogglePuzzleAssessment
+import com.shine.auxi.screens.AverageTogglePuzzleResettable
+import com.shine.auxi.screens.EntityGuideHost
+import com.shine.auxi.screens.LocalAssessmentReviewMode
+import com.shine.auxi.screens.LocalAverageToggleTapBoundsChanged
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.TargetScreenMSubmission
+import com.shine.auxi.settings.LocalAverageToggleFormatInstead
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
 import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SubmissionInteractionMode
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.toPoints
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -86,6 +99,7 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.BackgroundColor
 
 private fun List<Anstate>.completionOutcomeTitle(): String {
     val summaryState = when {
@@ -141,16 +155,21 @@ private enum class OnboardingFlowPage {
 fun MainAppScreen(
     settingsConfig: SettingsConfig
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val settings by settingsConfig.current.collectAsState()
     val settingsLoaded by settingsConfig.isLoaded.collectAsState()
     val isOnline by NetworkStatus.online.collectAsState()
     val isSyncing by SyncStatus.isSyncing.collectAsState()
+    var isAccountSignedIn by remember { mutableStateOf(AuthManager.IsSignedIn()) }
     val reduceMotion = settings.reduceMotion
     val scope = rememberCoroutineScope()
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
     val submittedPagerIds = remember { mutableStateMapOf<Long, Boolean>() }
     val completionReveals = remember { mutableStateMapOf<Long, SubmissionReveal>() }
     var currentPagerPage by remember { mutableIntStateOf(0) }
+    var averageToggleResetDialogPage by remember { mutableIntStateOf(-1) }
+    var averageToggleTapBounds by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(currentPagerPage) { averageToggleTapBounds = null }
     var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
     var isPagerLocked by remember { mutableStateOf(false) }
     var showLongPressPagerTutorial by remember { mutableStateOf(false) }
@@ -272,6 +291,13 @@ fun MainAppScreen(
         }
     }
     var isRefreshing by remember { mutableStateOf(false) }
+    var pagerRefreshEventVersion by remember { mutableIntStateOf(0) }
+    var pagerRefreshCompletedVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pagerRefreshEventVersion, isRefreshing) {
+        if (pagerRefreshEventVersion > pagerRefreshCompletedVersion && !isRefreshing) {
+            pagerRefreshCompletedVersion = pagerRefreshEventVersion
+        }
+    }
     var isCommitted by remember { mutableStateOf(false) }
     suspend fun runLoadingSequence(action: suspend () -> Unit): Boolean {
         isRefreshing = true
@@ -310,8 +336,10 @@ fun MainAppScreen(
             }
             gachaManager.initialize()
         }
+        isAccountSignedIn = AuthManager.IsSignedIn()
     }
     suspend fun refreshActiveDeck() {
+        playSoundProfile(SoundProfiles.GACHAPULL)
         if (isDemoMode) {
             DevPlayGround.refreshDeck()
         } else {
@@ -335,6 +363,7 @@ fun MainAppScreen(
                     throw e
                 } catch (_: Exception) {
                 }
+                isAccountSignedIn = AuthManager.IsSignedIn()
                 if (AuthManager.IsSignedIn()) {
                     try {
                         val loaded = gachaManager.loadAccountProgress()
@@ -399,6 +428,25 @@ fun MainAppScreen(
         }
     }
     val deck = if (isDemoMode) DevPlayGround.deck else gachaManager.activeDeck
+    val totalPoints = gachaManager.totalPoints
+    var lastSoundedScoreTens by remember { mutableIntStateOf(0) }
+    var scoreSoundBaselineReady by remember { mutableStateOf(false) }
+    LaunchedEffect(isCommitted, totalPoints) {
+        if (!isCommitted) return@LaunchedEffect
+        val scoreTens = (totalPoints / 10f).toInt()
+        if (!scoreSoundBaselineReady) {
+            lastSoundedScoreTens = scoreTens
+            scoreSoundBaselineReady = true
+        } else if (scoreTens > lastSoundedScoreTens) {
+            playSoundProfile(SoundProfiles.`10PSCORE`)
+            lastSoundedScoreTens = scoreTens
+        } else {
+            lastSoundedScoreTens = scoreTens
+        }
+    }
+    val activeAverageToggle = deck.getOrNull(currentPagerPage)?.profile as? AverageTogglePuzzle
+    val averageTimerSeconds = activeAverageToggle?.topBarTimerSeconds
+    val averageTimerRunning = activeAverageToggle?.isTimerRunning == true
     val resetAvailability = remember { mutableStateMapOf<Int, Boolean>() }
     LaunchedEffect(deck) {
         val ActivePageIds = deck.mapTo(mutableSetOf()) { it.id }
@@ -486,6 +534,13 @@ fun MainAppScreen(
             .flatten()
             .forEach { MathBlock -> MathBlock.ResetToInitialValues() }
     }
+    fun requestResetPage(PageIndex: Int) {
+        if (deck.getOrNull(PageIndex)?.profile is AverageTogglePuzzle) {
+            averageToggleResetDialogPage = PageIndex
+        } else {
+            resetPage(PageIndex)
+        }
+    }
 
     fun submitPage(PageIndex: Int): Boolean {
         if (!canSubmitPage(PageIndex)) return false
@@ -524,6 +579,7 @@ fun MainAppScreen(
                         pointEvents = pointEvents
                     )
                     completionReveals[Entry.id] = Reveal
+                    playSoundProfile(SoundProfiles.SUBMISSION)
                     scope.launch {
                         delay(2000L.milliseconds)
                         if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
@@ -564,7 +620,17 @@ fun MainAppScreen(
                     compareTarget = IsTargetAssessment
                 )
         }
-        val Score = EvaluatedStates.sumOf { it.toPoints().toDouble() }.toFloat()
+        val AverageToggleProfile = Profile as? AverageTogglePuzzle
+        val AverageToggleTimeSeconds = AverageToggleProfile?.elapsedSecondsForSubmission()
+        val Score = EvaluatedStates.sumOf { State ->
+            (AverageToggleProfile?.pointsForAverageState(State) ?: State.toPoints()).toDouble()
+        }.toFloat()
+        val AverageToggleHasteBonus = AverageToggleProfile?.let {
+            if (EvaluatedStates.any { state -> state == Anstate.VALID }) {
+                (Score - 2f).coerceAtLeast(0f)
+            } else 0f
+        }
+        AverageToggleProfile?.resetTimer()
         acceptedSubmissionVersion++
         val Reveal = SubmissionReveal(
             key = "${Entry.id}:$acceptedSubmissionVersion",
@@ -573,9 +639,12 @@ fun MainAppScreen(
                 ?: AssessmentGrade(GradeLevel.FIRST),
             points = Score,
             outcomeTitle = EvaluatedStates.completionOutcomeTitle(),
-            pointEvents = listOf(Session.id to Score)
+            pointEvents = listOf(Session.id to Score),
+            timeSeconds = AverageToggleTimeSeconds,
+            hasteBonusPoints = AverageToggleHasteBonus
         )
         completionReveals[Entry.id] = Reveal
+        playSoundProfile(SoundProfiles.SUBMISSION)
         scope.launch {
             delay(2000L.milliseconds)
             if (completionReveals[Entry.id] === Reveal && !Reveal.isShown) {
@@ -614,12 +683,19 @@ fun MainAppScreen(
         tutorialLockRequest = tutorialLockRequest,
         onPagerLockChanged = { isPagerLocked = it },
         onOverlayVisibilityChanged = { isDoubleTapConfirmOverlayVisible = it },
+        isDoubleTapExcluded = { position -> averageToggleTapBounds?.contains(position) == true },
         onDoubleTap = { submitPage(currentPagerPage) }
     ) {
         CompositionLocalProvider(
             LocalReduceMotion provides reduceMotion,
             LocalSoundEnabled provides settings.soundEnabled,
-            LocalVibrationEnabled provides settings.vibrationEnabled
+            LocalVibrationEnabled provides settings.vibrationEnabled,
+            LocalAverageToggleFormatInstead provides settings.averageToggleFormatInstead,
+            LocalAverageToggleTapBoundsChanged provides { profile, bounds ->
+                if (deck.getOrNull(currentPagerPage)?.profile === profile) {
+                    averageToggleTapBounds = bounds
+                }
+            }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 ExpandingVerticalPager(
@@ -657,6 +733,11 @@ fun MainAppScreen(
                     DemoModeEnabled = isDemoMode,
                     Online = isOnline,
                     IsSyncing = isSyncing,
+                    IsSignedIn = isAccountSignedIn,
+                    RefreshEventVersion = pagerRefreshEventVersion,
+                    RefreshCompletedVersion = pagerRefreshCompletedVersion,
+                    AverageTimerSeconds = averageTimerSeconds,
+                    AverageTimerRunning = averageTimerRunning,
                     HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
                     PullToRefreshEnabled = settings.pullToRefreshEnabled,
                     HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
@@ -690,7 +771,9 @@ fun MainAppScreen(
                             }
                         }
                     },
-                    onRefreshAnimationComplete = {},
+                    onRefreshAnimationComplete = {
+                        pagerRefreshCompletedVersion = pagerRefreshEventVersion
+                    },
                     onAccountSignIn = { scope.launch { handleAccountSignIn() } },
                     onSignOut = {
                         scope.launch {
@@ -699,16 +782,19 @@ fun MainAppScreen(
                                 gachaManager.resetProgress()
                                 gachaManager.initialize()
                             }
+                            isAccountSignedIn = AuthManager.IsSignedIn()
                         }
                     },
                     onRefresh = {
                         if (!isRefreshing) {
+                            isRefreshing = true
+                            pagerRefreshEventVersion++
                             scope.launch {
                                 runLoadingSequence { refreshActiveDeck() }
                             }
                         }
                     },
-                    onResetCurrentPage = ::resetPage,
+                    onResetCurrentPage = ::requestResetPage,
                     onSettingsClick = {
                         scope.launch {
                             settingsBackProgress.snapTo(1f)
@@ -804,6 +890,37 @@ fun MainAppScreen(
                             }
                         }
                     }
+                }
+                if (averageToggleResetDialogPage >= 0) {
+                    AlertDialog(
+                        onDismissRequest = { averageToggleResetDialogPage = -1 },
+                        title = { Text("Reset?") },
+                        text = { Text("This will remove your progress and reset the timer.") },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    val pageToReset = averageToggleResetDialogPage
+                                    averageToggleResetDialogPage = -1
+                                    resetPage(pageToReset)
+                                    playSoundProfile(SoundProfiles.BUTTON)
+                                },
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text("Continue")
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(
+                                onClick = {
+                                    averageToggleResetDialogPage = -1
+                                    playSoundProfile(SoundProfiles.BUTTON)
+                                },
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
                 }
                 if (showSettings) {
                     Box(
@@ -921,7 +1038,7 @@ fun MainAppScreen(
                     )
                 }
                 if (showOnboarding) {
-                    val onboardingBackdropColor = MaterialTheme.colorScheme.background
+                    val onboardingBackdropColor = BackgroundColor
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1120,7 +1237,8 @@ fun MainAppScreen(
                             }
 
                             OnboardingFlowPage.TUTORIAL -> {
-                                OnboardingTutorial(
+                                EntityGuideHost {
+                                    OnboardingTutorial(
                                     reduceMotion = reduceMotion,
                                     onBackAtFirstPage = {
                                         onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
@@ -1164,7 +1282,8 @@ fun MainAppScreen(
                                             }
                                             clipPath(revealPath) { this@drawWithContent.drawContent() }
                                         }
-                                )
+                                    )
+                                }
                             }
                         }
                     }

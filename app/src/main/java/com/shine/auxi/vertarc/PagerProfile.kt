@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -51,6 +50,7 @@ import com.shine.auxi.ProfileAnimatedSection
 import com.shine.auxi.ProfileMorphButton
 import com.shine.auxi.ProfileStat
 import com.shine.auxi.R
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.remote.AuthManager
@@ -62,6 +62,7 @@ import com.shine.auxi.remote.hasValidatedInternet
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.groupedSettingsShape
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -72,6 +73,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.ErrorColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.Primary
 
 private enum class ProfileView {
     HOME,
@@ -93,6 +97,7 @@ internal fun ProfileAccountCard(
     nicknameSyncJob: MutableState<Job?>,
     online: Boolean
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val context = LocalContext.current
     var view by remember { mutableStateOf(ProfileView.HOME) }
     var signedIn by remember {
@@ -519,7 +524,7 @@ internal fun ProfileAccountCard(
             ) {
                 Spacer(Modifier.weight(1f))
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = { playSoundProfile(SoundProfiles.BUTTON); onDismiss() },
                     shapes = IconButtonDefaults.shapes()
                 ) {
                     Icon(
@@ -607,9 +612,9 @@ internal fun ProfileAccountCard(
                                 painter = painterResource(R.drawable.pen),
                                 contentDescription = if (NicknameHasPendingSync) "Nickname not synced" else "Nickname sync status",
                                 tint = when {
-                                    !signedIn -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    NicknameHasPendingSync || !NicknameSynced -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.primary
+                                    !signedIn -> OnSurfaceVariantColor
+                                    NicknameHasPendingSync || !NicknameSynced -> ErrorColor
+                                    else -> Primary
                                 },
                                 modifier = Modifier.size(16.dp)
                             )
@@ -736,9 +741,9 @@ internal fun ProfileAccountCard(
                                 .offset(x = (-20).dp, y = (-10).dp)
                                 .size(16.dp),
                             tint = when {
-                                !signedIn -> MaterialTheme.colorScheme.onSurfaceVariant
-                                NicknameHasPendingSync || !NicknameSynced -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.primary
+                                !signedIn -> OnSurfaceVariantColor
+                                NicknameHasPendingSync || !NicknameSynced -> ErrorColor
+                                else -> Primary
                             }
                         )
                     }

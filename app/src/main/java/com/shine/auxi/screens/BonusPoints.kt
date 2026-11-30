@@ -23,8 +23,10 @@ import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import java.util.UUID
@@ -50,6 +52,7 @@ data class BonusPoints(
         Session: AssessmentSession?,
         onEarnPoints: (String, Float) -> Unit
     ) {
+        val playSoundProfile = LocalSoundProfilePlayer.current
         Box(
             modifier = Modifier.fillMaxSize().background(BackgroundColor),
             contentAlignment = Alignment.Center
@@ -72,6 +75,7 @@ data class BonusPoints(
                 )
                 Button(
                     onClick = {
+                        playSoundProfile(SoundProfiles.BUTTON)
                         if (claim()) onEarnPoints(eventId, points.toFloat())
                     },
                     enabled = !isClaimed,

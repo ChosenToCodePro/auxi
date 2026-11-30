@@ -50,13 +50,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.OnboardingMotionEasing
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.groupedSettingsShape
+import com.shine.auxi.skins.LocalSoundProfilePlayer
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.Primary
 internal val OnboardingOrbEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 @SuppressLint("UseOfNonLambdaOffsetOverload")
 @Composable
@@ -66,6 +70,7 @@ fun OnboardingWelcome(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
     val succession = remember { Animatable(0f) }
     var buttonsVisible by remember { mutableStateOf(false) }
     val animationColors = remember {
@@ -76,8 +81,8 @@ fun OnboardingWelcome(
             Color(0xFF43A66B)
         )
     }
-    val backgroundColor = MaterialTheme.colorScheme.background
-    val sparkleTint = MaterialTheme.colorScheme.primary
+    val backgroundColor = BackgroundColor
+    val sparkleTint = Primary
     LaunchedEffect(reduceMotion) {
         succession.snapTo(0f)
         succession.animateTo(
@@ -302,7 +307,7 @@ fun OnboardingWelcome(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
-                        onClick = onGetStarted,
+                        onClick = { playSoundProfile(SoundProfiles.BUTTON); onGetStarted() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
@@ -313,7 +318,7 @@ fun OnboardingWelcome(
                         Text("Get Started")
                     }
                     OutlinedButton(
-                        onClick = onSkip,
+                        onClick = { playSoundProfile(SoundProfiles.BUTTON); onSkip() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
