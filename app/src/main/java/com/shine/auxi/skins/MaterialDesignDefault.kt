@@ -1,23 +1,23 @@
 package com.shine.auxi.skins
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.view.SoundEffectConstants
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedToggleButtonDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -45,8 +44,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
@@ -65,29 +64,36 @@ import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.Correct
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import com.shine.auxi.ui.theme.JustWrong
+import com.shine.auxi.ui.theme.OnPrimaryColor
+import com.shine.auxi.ui.theme.OutlineColor
 import com.shine.auxi.ui.theme.PerchColor
 import com.shine.auxi.ui.theme.Primary
-import com.shine.auxi.ui.theme.PrimaryCont
 import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.Secondary
+import com.shine.auxi.ui.theme.SurfaceVariantColor
 import com.shine.auxi.ui.theme.Tertiary
+import com.shine.auxi.ui.theme.TextColor
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-import com.shine.auxi.ui.theme.IsAuxiDarkTheme
-import com.shine.auxi.ui.theme.OnPrimaryColor
-import com.shine.auxi.ui.theme.OutlineColor
-import com.shine.auxi.ui.theme.SurfaceVariantColor
+
 /** Material Design's visual and interaction implementation, exposed through Skins.kt. */
 internal object MaterialDesignSkinImplementation : AuxiSkin {
     override val id: String = "MaterialDesign"
     override val fadeEditableEntityContentsWhenIdle: Boolean = false
     @Composable
     override fun rememberWheelValueFeedback(state: VisualState): WheelValueFeedback = rememberMaterialWheelValueFeedback()
-    override fun delayMillis(state: VisualState, event: SkinEvent, suggestedMillis: Long): Long = suggestedMillis
-    override fun soundProfile(profile: SoundProfiles): SkinSoundDefinition = when (profile) {
+    override fun delayMillis(state: VisualState, event: SkinEvent, suggestedMillis: Long): Long = when (event) {
+        SkinEvent.SHAPE_HINT_INITIAL_DELAY -> 15_000L
+        SkinEvent.SHAPE_HINT_VISIBLE_DELAY, SkinEvent.SHAPE_HINT_HIDDEN_DELAY -> 5_000L
+        SkinEvent.SHAPE_HINT_STEP -> if (state.Spinning) 600L else 1_000L
+        SkinEvent.SHAPE_HINT_REVEAL -> if (state.Spinning) 450L else 0L
+        else -> suggestedMillis
+    }
+    override fun soundProfile(profile: SoundProfiles): SkinSoundDefinition? = when (profile) {
         SoundProfiles.SUBMISSION -> SkinSoundDefinition(
             notes = listOf(523.25f, 659.25f, 783.99f).map { frequency ->
                 SkinSoundNote(frequency, 115, gain = 0.74f, waveform = SkinSoundWaveform.CHIME)
@@ -107,17 +113,12 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
             gain = 0.20f,
             loops = true
         )
-        SoundProfiles.`10PSCORE` -> SkinSoundDefinition(
+        SoundProfiles.TENSCORE -> SkinSoundDefinition(
             notes = listOf(523.25f, 659.25f, 783.99f, 1046.5f).map { frequency ->
                 SkinSoundNote(frequency, 90, gain = 0.78f, waveform = SkinSoundWaveform.CHIME)
             }
         )
-        SoundProfiles.INCREMENT -> SkinSoundDefinition(
-            notes = listOf(SkinSoundNote(980f, 58, gain = 0.48f, waveform = SkinSoundWaveform.PLUCK))
-        )
-        SoundProfiles.DECREMENT -> SkinSoundDefinition(
-            notes = listOf(SkinSoundNote(640f, 68, gain = 0.48f, waveform = SkinSoundWaveform.PLUCK))
-        )
+        SoundProfiles.INCREMENT, SoundProfiles.DECREMENT -> null
         SoundProfiles.GACHAPULL -> SkinSoundDefinition(
             notes = listOf(
                 SkinSoundNote(
@@ -129,7 +130,12 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
                 )
             )
         )
-        SoundProfiles.`5STAR` -> SkinSoundDefinition(
+        SoundProfiles.GACHAPULLFINISH -> SkinSoundDefinition(
+            notes = listOf(784f, 1046.5f).map { frequency ->
+                SkinSoundNote(frequency, 90, gain = 0.72f, waveform = SkinSoundWaveform.CHIME)
+            }
+        )
+        SoundProfiles.FIVESTAR -> SkinSoundDefinition(
             notes = listOf(880f, 1108.73f, 1318.51f, 1760f).mapIndexed { index, frequency ->
                 SkinSoundNote(frequency, 150 + index * 26, gain = 0.78f, waveform = SkinSoundWaveform.CHIME)
             }
@@ -151,7 +157,7 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
         )
     }
     @Composable
-    override fun DrawExponentBaseBackground(rotationTicks: Int, modifier: Modifier) {
+    override fun DrawExponentBaseBackground(value: String, rotationTicks: Int, modifier: Modifier) {
         MaterialWheel(
             Ticks = rotationTicks,
             modifier = modifier,
@@ -160,10 +166,6 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
             RotationDurationMillis = 420,
             RotationEasing = OnboardingMotionEasing
         )
-    }
-    @Composable
-    override fun DrawEquationFrame(state: VisualState, modifier: Modifier, width: Dp, height: Dp) {
-        BlockBackground(modifier = modifier, State = state.NumberState, Width = width, Height = height)
     }
     @Composable
     override fun DrawGuideOrb(state: VisualState, modifier: Modifier) {
@@ -186,6 +188,24 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
         else -> SwitchDefaults.colors()
     }
     @Composable
+    override fun buttonColors(state: VisualState, variant: SkinButtonVariant): ButtonColors =
+        when (variant) {
+            SkinButtonVariant.FILLED -> ButtonDefaults.buttonColors()
+            SkinButtonVariant.OUTLINED -> ButtonDefaults.outlinedButtonColors()
+            SkinButtonVariant.TEXT -> ButtonDefaults.textButtonColors()
+        }
+    @Composable
+    override fun iconButtonColors(state: VisualState, filled: Boolean): IconButtonColors =
+        if (filled) IconButtonDefaults.filledIconButtonColors()
+        else IconButtonDefaults.iconButtonColors()
+    @Composable
+    override fun toggleButtonColors(state: VisualState) = OutlinedToggleButtonDefaults.colors(
+        containerColor = Primary.copy(alpha = 0.22f),
+        contentColor = TextColor,
+        checkedContainerColor = Tertiary,
+        checkedContentColor = Color.White
+    )
+    @Composable
     override fun ToggleNumberTextStyle(state: VisualState): TextStyle = when (state.Role) {
         BlockRole.TOGGLES -> MaterialTheme.typography.headlineSmall
         else -> MaterialTheme.typography.headlineSmall
@@ -195,7 +215,7 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
         val reduceMotion = LocalReduceMotion.current
         val wheelTicks = state.RotationTicks ?: state.ActiveIndex
         when (state.Role) {
-            BlockRole.NUMBER, BlockRole.ANSWER -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Tertiary)
+            BlockRole.NUMBER, BlockRole.EXPONENTVALUE, BlockRole.AVERAGECOUNT, BlockRole.TARGETANSWER, BlockRole.XNUMBER, BlockRole.YNUMBER, BlockRole.ANSWER, BlockRole.COERCEDANSWER -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Tertiary)
             BlockRole.NLOCKED -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Secondary)
             BlockRole.OPERATION, BlockRole.OPLOCKED -> {
                 val (polygon, rotation) = remember(state.Value) { operationWheelShape(state.Value) }
@@ -215,15 +235,19 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
                     modifier = modifier
                 )
             }
-            BlockRole.PRIMARYFOREGROUND -> Box(modifier = modifier, contentAlignment = BiasAlignment(2.3f, 0f)) {
-                MaterialWheel(
-                    modifier = Modifier.offset(y = (-60).dp).wrapContentSize(unbounded = true).size(300.dp),
-                    Rad = 8,
-                    Color = PrimaryCont,
-                    Continuous = state.Spinning
-                )
-            }
-            BlockRole.SECONDARYBACK -> {
+            BlockRole.SHAPEHINT -> MaterialOperationShapeBackground(
+                operationValue = state.Value.orEmpty(),
+                rotationTicks = wheelTicks,
+                modifier = modifier,
+                continuous = state.Spinning
+            )
+            BlockRole.SHAPECOERCED -> MaterialOperationShapeBackground(
+                operationValue = state.Value.orEmpty(),
+                rotationTicks = wheelTicks,
+                modifier = modifier,
+                continuous = state.Spinning
+            )
+            BlockRole.BLOCKBACKGROUND -> {
                 val response = when (state.NumberState) {
                     Anstate.VALID -> Correct
                     Anstate.PERCH -> PerchColor
@@ -234,16 +258,23 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
                     targetValue = response,
                     animationSpec = tween(
                         durationMillis = motionDuration(500, reduceMotion),
-                        delayMillis = motionDuration(1000, reduceMotion),
+                        delayMillis = motionDuration(100, reduceMotion),
                         easing = motionEasing(reduceMotion)
                     ),
                     label = "EquateBoxColorAnimation"
                 )
-                Box(modifier = modifier.background(color))
+                Box(
+                    modifier = modifier.border(
+                        width = 4.dp,
+                        color = color.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                )
             }
             BlockRole.SCORE -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 4, Color = Primary)
             BlockRole.APPBG -> LavaBackground(modifier = modifier, state = state.NumberState, CustomColor = state.Tint)
             BlockRole.TOGGLES -> Unit
+            BlockRole.BUTTONS -> Unit
             BlockRole.GUIDEORB -> DrawGuideOrb(state, modifier)
         }
     }
@@ -252,7 +283,8 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
 private fun MaterialOperationShapeBackground(
     operationValue: String,
     rotationTicks: Int,
-    modifier: Modifier
+    modifier: Modifier,
+    continuous: Boolean = false
 ) {
     val (polygon, _) = remember(operationValue) { operationWheelShape(operationValue) }
     MaterialWheel(
@@ -261,16 +293,24 @@ private fun MaterialOperationShapeBackground(
         Rad = 6,
         Color = Secondary.copy(alpha = 0.5f),
         Polygon = polygon,
-        PolygonRotationDegrees = 0f
+        PolygonRotationDegrees = 0f,
+        Continuous = continuous
     )
 }
 @Composable
 fun rememberMaterialWheelValueFeedback(): WheelValueFeedback {
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val playProfile = LocalSoundProfilePlayer.current
-    return remember(haptic, playProfile) {
+    return remember(haptic, view, playProfile) {
         WheelValueFeedback(
-            playSound = playProfile,
+            playSound = { profile ->
+                if (profile == SoundProfiles.INCREMENT || profile == SoundProfiles.DECREMENT) {
+                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                } else {
+                    playProfile(profile)
+                }
+            },
             vibrate = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
         )
     }
@@ -358,36 +398,6 @@ fun MaterialWheel(
                 path.transform(matrix)
                 onDrawBehind { drawPath(path = path, color = Color) }
             }
-    )
-}
-@Composable
-fun BlockBackground(
-    modifier: Modifier = Modifier,
-    State: Anstate = Anstate.INVALID,
-    Width: Dp = 350.dp,
-    Height: Dp = 130.dp
-) {
-    val reduceMotion = LocalReduceMotion.current
-    val ColorResponse = when (State) {
-        Anstate.VALID -> Correct
-        Anstate.PERCH -> PerchColor
-        Anstate.MATHERR, Anstate.INVALID -> JustWrong
-        Anstate.TRIVIAL -> SecCont
-    }
-    val BorderColor by animateColorAsState(
-        targetValue = ColorResponse,
-        animationSpec = tween(
-            durationMillis = motionDuration(500, reduceMotion),
-            delayMillis = motionDuration(100, reduceMotion),
-            easing = motionEasing(reduceMotion)
-        ),
-        label = "EquateBoxBorderColorAnimation"
-    )
-    Box(
-        modifier = modifier
-            .width(Width)
-            .height(Height)
-            .border(4.dp, BorderColor.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
     )
 }
 fun operationWheelShape(value: String?): Pair<RoundedPolygon, Float> =

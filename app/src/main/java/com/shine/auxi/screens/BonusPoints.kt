@@ -1,6 +1,5 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi.screens
+import com.shine.auxi.skins.SkinButtonColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +73,7 @@ data class BonusPoints(
                     color = TextColor
                 )
                 Button(
+                    colors = SkinButtonColors(),
                     onClick = {
                         playSoundProfile(SoundProfiles.BUTTON)
                         if (claim()) onEarnPoints(eventId, points.toFloat())

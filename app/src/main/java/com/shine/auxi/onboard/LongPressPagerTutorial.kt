@@ -42,10 +42,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
+import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.TextColor
 
 @Composable
 fun LongPressPagerTutorialOverlay(

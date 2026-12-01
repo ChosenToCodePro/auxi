@@ -19,7 +19,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedToggleButton
-import androidx.compose.material3.OutlinedToggleButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +47,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
+import com.shine.auxi.BlockRole
 import com.shine.auxi.AverageToggleAnswerLibrary
 import com.shine.auxi.AverageToggleCountItems
 import com.shine.auxi.AverageToggleSumItems
@@ -64,22 +64,25 @@ import com.shine.auxi.algorithms.prepareAverageToggleAssessment
 import com.shine.auxi.formatAverageToggleAverage
 import com.shine.auxi.settings.LocalAverageToggleFormatInstead
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.SkinToggleButtonColors
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.LocalSkinPageIndex
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
-import com.shine.auxi.ui.theme.PerchColor
-import com.shine.auxi.ui.theme.Primary
-import com.shine.auxi.ui.theme.SecCont
-import com.shine.auxi.ui.theme.TextColor
-import kotlinx.coroutines.delay
 import com.shine.auxi.ui.theme.OnPrimaryColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.OutlineColor
+import com.shine.auxi.ui.theme.PerchColor
+import com.shine.auxi.ui.theme.Primary
 import com.shine.auxi.ui.theme.PrimaryCont
+import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.SurfaceColor
 import com.shine.auxi.ui.theme.SurfaceVariantColor
-import com.shine.auxi.ui.theme.Tertiary
+import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 val LocalAverageToggleTapBoundsChanged = staticCompositionLocalOf<(AverageTogglePuzzle, Rect) -> Unit> {
     { _, _ -> }
@@ -263,21 +266,20 @@ private fun AverageTogglePuzzleContent(
         guidedDialPadNumbers.clear()
         for (number in 1..10) {
             guidedDialPadNumbers.add(number)
-            delay(36L)
+            delay(36L.milliseconds)
         }
         for (number in 1..10) {
             guidedDialPadNumbers.remove(number)
-            delay(24L)
+            delay(24L.milliseconds)
         }
         guidedDialPadNumbers.clear()
     }
 
     fun toggleNumberFromUser(value: Int) {
-        val previousSourceValues = Triple(BlockState.X.Value, BlockState.Y.Value, BlockState.Ans.Value)
+        val previousCoercedAnswerValue = BlockState.Ans.Value
         toggleAverageNumber(value, activeNumbers, BlockState)
-        val sourceValuesChanged = previousSourceValues !=
-            Triple(BlockState.X.Value, BlockState.Y.Value, BlockState.Ans.Value)
-        if (sourceValuesChanged && !Session.scoreAwarded && !Profile.isTimerRunning) {
+        val coercedAnswerChanged = previousCoercedAnswerValue != BlockState.Ans.Value
+        if (coercedAnswerChanged && !Session.scoreAwarded && !Profile.isTimerRunning) {
             Profile.startTimer()
             playSoundProfile(SoundProfiles.TIMERSTART)
         }
@@ -300,7 +302,7 @@ private fun AverageTogglePuzzleContent(
         }
         try {
             while (true) {
-                delay(250L)
+                delay(250L.milliseconds)
                 Profile.updateTimer()
             }
         } finally {
@@ -354,7 +356,7 @@ private fun AverageTogglePuzzleContent(
             ) {
                 theme.DrawEquationFrame(
                     state = com.shine.auxi.VisualState(
-                        Role = com.shine.auxi.BlockRole.SECONDARYBACK,
+                        Role = com.shine.auxi.BlockRole.BLOCKBACKGROUND,
                         ActiveIndex = 0,
                         NumberState = assessmentState
                     ),
@@ -368,6 +370,7 @@ private fun AverageTogglePuzzleContent(
                     LockedAverageValue(
                         Items = AverageToggleSumItems,
                         TargetItem = BlockState.X,
+                        Role = BlockRole.XNUMBER,
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
@@ -377,6 +380,7 @@ private fun AverageTogglePuzzleContent(
                     LockedAverageValue(
                         Items = AverageToggleCountItems,
                         TargetItem = BlockState.Y,
+                        Role = BlockRole.AVERAGECOUNT,
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
@@ -386,6 +390,7 @@ private fun AverageTogglePuzzleContent(
                     LockedAverageValue(
                         Items = AverageToggleAnswerLibrary,
                         TargetItem = BlockState.Ans,
+                        Role = BlockRole.COERCEDANSWER,
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
@@ -487,10 +492,19 @@ private fun AverageTogglePuzzleContent(
                         guidedNumbers = guidedDialPadNumbers,
                         assessmentState = assessmentState,
                         theme = theme,
+                        forceWhiteNumbers = theme.id == "RubyDung" &&
+                            !IsAuxiDarkTheme && LocalSkinPageIndex.current in 0..2,
                         isReadOnly = isReadOnly,
                         onBoundsChanged = { bounds -> reportTapBounds(Profile, bounds) },
                         onToggleNumber = { value ->
-                            playSoundProfile(SoundProfiles.BUTTON)
+                            val soundProfile = if (theme.id == "RubyDung") {
+                                if (value in activeNumbers) {
+                                    SoundProfiles.DECREMENT
+                                } else {
+                                    SoundProfiles.INCREMENT
+                                }
+                            } else SoundProfiles.BUTTON
+                            playSoundProfile(soundProfile)
                             toggleNumberFromUser(value)
                         }
                     )
@@ -506,6 +520,7 @@ private fun AverageToggleDialPad(
     guidedNumbers: List<Int>,
     assessmentState: Anstate,
     theme: com.shine.auxi.skins.AuxiTheme,
+    forceWhiteNumbers: Boolean,
     isReadOnly: Boolean,
     onBoundsChanged: (Rect) -> Unit,
     onToggleNumber: (Int) -> Unit
@@ -525,6 +540,7 @@ private fun AverageToggleDialPad(
                         active = value in activeNumbers || value in guidedNumbers,
                         assessmentState = assessmentState,
                         theme = theme,
+                        forceWhiteNumber = forceWhiteNumbers,
                         enabled = !isReadOnly
                     ) {
                         onToggleNumber(value)
@@ -541,6 +557,7 @@ private fun AverageToggleDialPad(
                 active = 10 in activeNumbers || 10 in guidedNumbers,
                 assessmentState = assessmentState,
                 theme = theme,
+                forceWhiteNumber = forceWhiteNumbers,
                 enabled = !isReadOnly
             ) {
                 onToggleNumber(10)
@@ -555,6 +572,7 @@ private fun AverageToggleDialKey(
     active: Boolean,
     assessmentState: Anstate,
     theme: com.shine.auxi.skins.AuxiTheme,
+    forceWhiteNumber: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
@@ -582,12 +600,7 @@ private fun AverageToggleDialKey(
             pressedShape = checkedShape,
             checkedShape = checkedShape
         ),
-        colors = OutlinedToggleButtonDefaults.colors(
-            containerColor = Primary.copy(alpha = 0.22f),
-            contentColor = TextColor,
-            checkedContainerColor = Tertiary,
-            checkedContentColor = Color.White
-        ),
+        colors = SkinToggleButtonColors(),
         border = if (active) null else BorderStroke(
             width = 3.dp,
             color = OutlineColor.copy(alpha = 0.5f)
@@ -598,7 +611,11 @@ private fun AverageToggleDialKey(
             text = value.toString(),
             style = theme.ToggleNumberTextStyle(visualState),
             fontWeight = if (active) FontWeight.Normal else FontWeight.Bold,
-            color = if (active) Color.White else TextColor
+            color = when {
+                active && theme.id == "RubyDung" && IsAuxiDarkTheme -> Color.Black
+                active || forceWhiteNumber -> Color.White
+                else -> TextColor
+            }
         )
     }
 }
@@ -607,6 +624,7 @@ private fun AverageToggleDialKey(
 private fun LockedAverageValue(
     Items: List<MathItemSource>,
     TargetItem: MathItemSource,
+    Role: BlockRole,
     BlockState: MathBlockState,
     Theme: com.shine.auxi.skins.AuxiTheme,
     AnswerState: Anstate,
@@ -616,11 +634,11 @@ private fun LockedAverageValue(
     EntityContainer(
         Items = Items,
         TargetItem = TargetItem,
-        Role = com.shine.auxi.BlockRole.NLOCKED,
+        Role = Role,
         CurrentValue = TargetItem.Value,
         AnswerState = AnswerState,
         ActiveTheme = Theme,
-        Width = 92.dp,
+        Width = 106.dp,
         Height = 140.dp,
         ItemHeight = 70.dp,
         State = listState,

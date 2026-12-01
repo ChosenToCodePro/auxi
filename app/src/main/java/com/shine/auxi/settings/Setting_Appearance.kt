@@ -25,6 +25,7 @@ import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 fun AppearancePage(
     settingsConfig: SettingsConfig,
     onOpenDarkMode: () -> Unit,
+    onOpenTheme: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by settingsConfig.current.collectAsState()
@@ -40,8 +41,8 @@ fun AppearancePage(
         AppearanceSettingRow(
             Icon = Icons.Default.Palette,
             Title = "Theme",
-            Subtitle = settings.auxiTheme,
-            OnClick = { },
+            Subtitle = if (settings.auxiTheme == "MaterialDesign") "Default" else settings.auxiTheme,
+            OnClick = onOpenTheme,
             shape = groupedSettingsShape(0, 4)
         ) {
             Text(

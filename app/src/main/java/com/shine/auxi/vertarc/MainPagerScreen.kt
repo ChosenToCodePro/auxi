@@ -1,6 +1,8 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi.vertarc
+import android.os.SystemClock
+import android.widget.Toast
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -60,7 +62,6 @@ import com.shine.auxi.GradeLevel
 import com.shine.auxi.LoadingOverlay
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
-import com.shine.auxi.onboard.OnboardingTutorial
 import com.shine.auxi.SoundProfiles
 import com.shine.auxi.SubmissionCompletionOverlay
 import com.shine.auxi.SubmissionReveal
@@ -71,6 +72,7 @@ import com.shine.auxi.centeredExpansionRect
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.onboard.OnboardingAccountSetup
+import com.shine.auxi.onboard.OnboardingTutorial
 import com.shine.auxi.onboard.OnboardingWelcome
 import com.shine.auxi.remote.AuthManager
 import com.shine.auxi.remote.NetworkStatus
@@ -93,13 +95,14 @@ import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SubmissionInteractionMode
 import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.toPoints
+import com.shine.auxi.ui.theme.BackgroundColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.BackgroundColor
 
 private fun List<Anstate>.completionOutcomeTitle(): String {
     val summaryState = when {
@@ -163,6 +166,7 @@ fun MainAppScreen(
     var isAccountSignedIn by remember { mutableStateOf(AuthManager.IsSignedIn()) }
     val reduceMotion = settings.reduceMotion
     val scope = rememberCoroutineScope()
+    var autoPagerLockJob by remember { mutableStateOf<Job?>(null) }
     val assessmentSessions = remember { mutableMapOf<Long, AssessmentSession>() }
     val submittedPagerIds = remember { mutableStateMapOf<Long, Boolean>() }
     val completionReveals = remember { mutableStateMapOf<Long, SubmissionReveal>() }
@@ -172,6 +176,9 @@ fun MainAppScreen(
     LaunchedEffect(currentPagerPage) { averageToggleTapBounds = null }
     var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
     var isPagerLocked by remember { mutableStateOf(false) }
+    var isPagerAutoLocked by remember { mutableStateOf(false) }
+    var pagerLockChipProgress by remember { mutableStateOf<Float?>(null) }
+    var pagerAutoLockProgress by remember { mutableStateOf<Float?>(null) }
     var showLongPressPagerTutorial by remember { mutableStateOf(false) }
     var awaitingLongPressPagerTutorial by remember { mutableStateOf(false) }
     var longPressTutorialPageAtDismiss by remember { mutableIntStateOf(0) }
@@ -204,12 +211,15 @@ fun MainAppScreen(
             awaitingLongPressPagerTutorial = true
         }
     }
-    LaunchedEffect(settings.longPressPagerLockEnabled) {
-        if (!settings.longPressPagerLockEnabled) isPagerLocked = false
-    }
-    LaunchedEffect(acceptedSubmissionVersion) {
-        if (acceptedSubmissionVersion > 0 && settings.autoUnlockPagerOnSubmit) {
+    LaunchedEffect(settings.longPressPagerLockEnabled, settings.autoLockPager) {
+        if (!settings.longPressPagerLockEnabled) {
+            autoPagerLockJob?.cancel()
+            pagerAutoLockProgress = null
             isPagerLocked = false
+            isPagerAutoLocked = false
+        } else if (!settings.autoLockPager) {
+            autoPagerLockJob?.cancel()
+            pagerAutoLockProgress = null
         }
     }
     LaunchedEffect(settingsLoaded) {
@@ -293,11 +303,6 @@ fun MainAppScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var pagerRefreshEventVersion by remember { mutableIntStateOf(0) }
     var pagerRefreshCompletedVersion by remember { mutableIntStateOf(0) }
-    LaunchedEffect(pagerRefreshEventVersion, isRefreshing) {
-        if (pagerRefreshEventVersion > pagerRefreshCompletedVersion && !isRefreshing) {
-            pagerRefreshCompletedVersion = pagerRefreshEventVersion
-        }
-    }
     var isCommitted by remember { mutableStateOf(false) }
     suspend fun runLoadingSequence(action: suspend () -> Unit): Boolean {
         isRefreshing = true
@@ -347,6 +352,7 @@ fun MainAppScreen(
             gachaManager.executePull()
             pointsUsed = (pointsBefore - gachaManager.totalPoints).coerceAtLeast(0f)
         }
+        playSoundProfile(SoundProfiles.GACHAPULLFINISH)
     }
     LaunchedEffect(settingsLoaded) {
         if (!settingsLoaded) return@LaunchedEffect
@@ -428,6 +434,21 @@ fun MainAppScreen(
         }
     }
     val deck = if (isDemoMode) DevPlayGround.deck else gachaManager.activeDeck
+    LaunchedEffect(acceptedSubmissionVersion) {
+        val currentProfile = deck.getOrNull(currentPagerPage)?.profile
+        val targetScreenMIsIncomplete =
+            currentProfile is TargetScreenMSubmission && !currentProfile.isTargetScreenMComplete
+        if (
+            acceptedSubmissionVersion > 0 &&
+            settings.autoUnlockPagerOnSubmit &&
+            !targetScreenMIsIncomplete
+        ) {
+            autoPagerLockJob?.cancel()
+            pagerAutoLockProgress = null
+            isPagerLocked = false
+            isPagerAutoLocked = false
+        }
+    }
     val totalPoints = gachaManager.totalPoints
     var lastSoundedScoreTens by remember { mutableIntStateOf(0) }
     var scoreSoundBaselineReady by remember { mutableStateOf(false) }
@@ -438,7 +459,7 @@ fun MainAppScreen(
             lastSoundedScoreTens = scoreTens
             scoreSoundBaselineReady = true
         } else if (scoreTens > lastSoundedScoreTens) {
-            playSoundProfile(SoundProfiles.`10PSCORE`)
+            playSoundProfile(SoundProfiles.TENSCORE)
             lastSoundedScoreTens = scoreTens
         } else {
             lastSoundedScoreTens = scoreTens
@@ -680,8 +701,22 @@ fun MainAppScreen(
                                 reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true
                         )),
         isPagerLocked = isPagerLocked,
+        pagerAutoLocked = isPagerAutoLocked,
+        onLockChipProgressChanged = { pagerLockChipProgress = it },
+        onLockedPagerSwipeAttempt = {
+            Toast.makeText(
+                context,
+                "Long Press to Unlock Pager",
+                Toast.LENGTH_SHORT
+            ).show()
+        },
         tutorialLockRequest = tutorialLockRequest,
-        onPagerLockChanged = { isPagerLocked = it },
+        onPagerLockChanged = {
+            autoPagerLockJob?.cancel()
+            pagerAutoLockProgress = null
+            isPagerLocked = it
+            if (!it) isPagerAutoLocked = false
+        },
         onOverlayVisibilityChanged = { isDoubleTapConfirmOverlayVisible = it },
         isDoubleTapExcluded = { position -> averageToggleTapBounds?.contains(position) == true },
         onDoubleTap = { submitPage(currentPagerPage) }
@@ -711,6 +746,31 @@ fun MainAppScreen(
                     },
                     ShowLongPressPagerTutorial = showLongPressPagerTutorial,
                     PagerLocked = isPagerLocked,
+                    PagerLockChipProgress = pagerLockChipProgress ?: pagerAutoLockProgress,
+                    AutoLockPager = settings.autoLockPager && settings.longPressPagerLockEnabled,
+                    onCancelAutoLockPager = {
+                        if (!isPagerLocked && autoPagerLockJob?.isActive == true) {
+                            autoPagerLockJob?.cancel()
+                            autoPagerLockJob = null
+                            pagerAutoLockProgress = null
+                            isPagerAutoLocked = false
+                        }
+                    },
+                    onAutoLockPager = {
+                        if (!isPagerLocked && autoPagerLockJob?.isActive != true) {
+                            autoPagerLockJob = scope.launch {
+                                delay(3_000L)
+                                pagerAutoLockProgress = 0f
+                                repeat(53) { step ->
+                                    delay(16L)
+                                    pagerAutoLockProgress = (step + 1) / 53f
+                                }
+                                isPagerLocked = true
+                                isPagerAutoLocked = true
+                                pagerAutoLockProgress = 1f
+                            }
+                        }
+                    },
                     onLongPressPagerTutorialDismissed = {
                         showLongPressPagerTutorial = false
                         awaitingLongPressPagerTutorial = false
@@ -898,6 +958,7 @@ fun MainAppScreen(
                         text = { Text("This will remove your progress and reset the timer.") },
                         confirmButton = {
                             Button(
+                                colors = SkinButtonColors(),
                                 onClick = {
                                     val pageToReset = averageToggleResetDialogPage
                                     averageToggleResetDialogPage = -1
@@ -911,6 +972,7 @@ fun MainAppScreen(
                         },
                         dismissButton = {
                             OutlinedButton(
+                                colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
                                 onClick = {
                                     averageToggleResetDialogPage = -1
                                     playSoundProfile(SoundProfiles.BUTTON)

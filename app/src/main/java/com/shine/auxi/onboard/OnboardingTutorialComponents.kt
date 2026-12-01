@@ -1,5 +1,7 @@
 package com.shine.auxi.onboard
 
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -73,11 +75,11 @@ import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.toPoints
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 
 @Composable
 internal fun OnboardingColorStatusRow(
@@ -492,7 +494,7 @@ private fun OnboardingExpressionSourceBlock(
     ) {
         Theme.DrawEquationFrame(
             state = VisualState(
-                Role = BlockRole.SECONDARYBACK,
+                Role = BlockRole.BLOCKBACKGROUND,
                 ActiveIndex = 0,
                 NumberState = CurrentState
             ),
@@ -632,6 +634,7 @@ internal fun LegacyOnboardingMorphButton(
             }
     if (outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = onClick,
             enabled = enabled,
             modifier = buttonModifier,
@@ -641,6 +644,7 @@ internal fun LegacyOnboardingMorphButton(
         ) { Text(label) }
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = onClick,
             enabled = enabled,
             modifier = buttonModifier,
@@ -669,6 +673,7 @@ internal fun OnboardingMorphButton(
     val buttonShapes = ButtonDefaults.shapesFor(buttonHeight)
     if (outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
@@ -677,6 +682,7 @@ internal fun OnboardingMorphButton(
         ) { Text(label) }
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,

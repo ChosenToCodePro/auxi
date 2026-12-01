@@ -62,12 +62,14 @@ import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.SkinEvent
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 val LocalAssessmentReviewMode = staticCompositionLocalOf { false }
 @Composable
@@ -96,22 +98,47 @@ fun ExpressionTargetBlock(
     EquationHeight: Dp = 130.dp,
     EquationTextSize: TextUnit = 30.sp
 ) {
+    val answerEntityWidth = if (Theme.id == "RubyDung") EntitySize + 20.dp else EntitySize
     val targetBlockCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val leftEntityCenter = remember { mutableStateOf<Offset?>(null) }
     val rightEntityCenter = remember { mutableStateOf<Offset?>(null) }
     val showTargetOperationHint = remember { mutableStateOf(false) }
     val targetHintOperation = remember { mutableStateOf<String?>(null) }
-    val targetHintRotationTicks = remember { mutableStateOf(0) }
     val targetHintRevealProgress = remember { Animatable(0f) }
     val reduceMotion = LocalReduceMotion.current
+    val hintSkinState = remember(reduceMotion) {
+        VisualState(
+            Role = BlockRole.SHAPEHINT,
+            ActiveIndex = 0,
+            Spinning = !reduceMotion
+        )
+    }
     LaunchedEffect(TargetAnswer.Value) {
         showTargetOperationHint.value = false
-        delay(15_000L)
+        delay(
+            Theme.delayMillis(
+                hintSkinState,
+                SkinEvent.SHAPE_HINT_INITIAL_DELAY,
+                suggestedMillis = 15_000L
+            ).milliseconds
+        )
         while (true) {
             showTargetOperationHint.value = true
-            delay(5_000L)
+            delay(
+                Theme.delayMillis(
+                    hintSkinState,
+                    SkinEvent.SHAPE_HINT_VISIBLE_DELAY,
+                    suggestedMillis = 5_000L
+                ).milliseconds
+            )
             showTargetOperationHint.value = false
-            delay(5_000L)
+            delay(
+                Theme.delayMillis(
+                    hintSkinState,
+                    SkinEvent.SHAPE_HINT_HIDDEN_DELAY,
+                    suggestedMillis = 5_000L
+                ).milliseconds
+            )
         }
     }
     LaunchedEffect(showTargetOperationHint.value, TargetHintOperations, reduceMotion) {
@@ -122,7 +149,14 @@ fun ExpressionTargetBlock(
         targetHintRevealProgress.animateTo(
             targetValue = if (shouldShow) 1f else 0f,
             animationSpec = tween(
-                durationMillis = motionDuration(450, reduceMotion),
+                durationMillis = motionDuration(
+                    Theme.delayMillis(
+                        hintSkinState,
+                        SkinEvent.SHAPE_HINT_REVEAL,
+                        suggestedMillis = 450L
+                    ).toInt(),
+                    reduceMotion
+                ),
                 easing = motionEasing(reduceMotion)
             )
         )
@@ -138,9 +172,14 @@ fun ExpressionTargetBlock(
         var operationIndex = 0
         while (true) {
             targetHintOperation.value = TargetHintOperations[operationIndex % TargetHintOperations.size]
-            targetHintRotationTicks.value += 3 // one 45-degree step
             operationIndex++
-            delay(if (reduceMotion) 1_000L else 600L)
+            delay(
+                Theme.delayMillis(
+                    hintSkinState,
+                    SkinEvent.SHAPE_HINT_STEP,
+                    suggestedMillis = if (reduceMotion) 1_000L else 600L
+                ).milliseconds
+            )
         }
     }
     Box(
@@ -149,7 +188,6 @@ fun ExpressionTargetBlock(
             .onGloballyPositioned { targetBlockCoordinates.value = it },
         contentAlignment = Alignment.Center
     ) {
-        // Independent centered shape layers sit behind the target entity row.
         OperationShapeOverlay(
             Theme = Theme,
             Operation = BlockState.OP.Value,
@@ -158,20 +196,32 @@ fun ExpressionTargetBlock(
             Size = EntitySize,
             ParentWidth = 350.dp,
             ParentHeight = BlockHeight,
-            RevealProgress = 1f
+            RevealProgress = 1f,
+            Role = BlockRole.SHAPECOERCED
         )
         targetHintOperation.value?.let { operation ->
             OperationShapeOverlay(
                 Theme = Theme,
                 Operation = operation,
-                RotationTicks = targetHintRotationTicks.value,
+                RotationTicks = 0,
                 Center = rightEntityCenter.value,
                 Size = EntitySize,
                 ParentWidth = 350.dp,
                 ParentHeight = BlockHeight,
-                RevealProgress = targetHintRevealProgress.value
+                RevealProgress = targetHintRevealProgress.value,
+                Role = BlockRole.SHAPEHINT,
+                Spinning = !reduceMotion
             )
         }
+        Theme.DrawEquationFrame(
+            state = VisualState(
+                Role = BlockRole.BLOCKBACKGROUND,
+                ActiveIndex = 0,
+                NumberState = CurrentState
+            ),
+            width = 350.dp,
+            height = EquationHeight
+        )
         Row(
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -179,7 +229,7 @@ fun ExpressionTargetBlock(
         ) {
             Box(
                 modifier = Modifier
-                    .size(EntitySize, EntityHeight)
+                    .size(answerEntityWidth, EntityHeight)
                     .onGloballyPositioned {
                         leftEntityCenter.value = targetBlockCoordinates.value?.localPositionOf(
                             sourceCoordinates = it,
@@ -194,18 +244,18 @@ fun ExpressionTargetBlock(
                     PagerState = AnsPagerState,
                     InitialRollPage = TargetOpIndex.coerceAtLeast(0),
                     IsHorizontalPaged = true,
-                    Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
+                    Role = BlockRole.COERCEDANSWER,
                     InitialRollDelayMillis = 660L,
                     AnswerState = CurrentState,
                     ActiveTheme = Theme,
-                    Width = EntitySize,
+                    Width = answerEntityWidth,
                     Height = EntityHeight,
                     ItemHeight = EntityItemHeight,
                     TextSize = TargetAnswerTextSize,
                     BackgroundSlot = { wheelState ->
                         Theme.DrawBackground(
-                            state = wheelState.copy(Role = BlockRole.ANSWER),
-                            modifier = Modifier.size(EntitySize)
+                            state = wheelState.copy(Role = BlockRole.COERCEDANSWER),
+                            modifier = Modifier.size(answerEntityWidth)
                         )
                     },
                     ValueShift = { BlockState.Ans = it },
@@ -234,7 +284,7 @@ fun ExpressionTargetBlock(
             }
             Box(
                 modifier = Modifier
-                    .size(EntitySize, EntityHeight)
+                    .size(answerEntityWidth, EntityHeight)
                     .onGloballyPositioned {
                         rightEntityCenter.value = targetBlockCoordinates.value?.localPositionOf(
                             sourceCoordinates = it,
@@ -245,14 +295,14 @@ fun ExpressionTargetBlock(
                 EntityContainer(
                     Items = TargetNumberItems,
                     TargetItem = BlockState.TargetValue,
-                    Role = BlockRole.NUMBER,
+                    Role = BlockRole.TARGETANSWER,
                     InitialRollDelayMillis = 700L,
                     ActiveTheme = Theme,
                     State = TargetListState,
                     ValueShift = { BlockState.TargetValue = it },
                     ResetVersion = BlockState.ResetVersion,
                     VertScrollEnabled = true,
-                    Width = EntitySize,
+                    Width = answerEntityWidth,
                     Height = EntityHeight,
                     ItemHeight = EntityItemHeight,
                     TextSize = EntityTextSize,
@@ -272,7 +322,9 @@ private fun BoxScope.OperationShapeOverlay(
     Size: Dp,
     ParentWidth: Dp,
     ParentHeight: Dp,
-    RevealProgress: Float
+    RevealProgress: Float,
+    Role: BlockRole = BlockRole.OPSHBG,
+    Spinning: Boolean = false
 ) {
     if (Center == null) return
     val shapeSize = Size * 1.4f
@@ -318,9 +370,14 @@ private fun BoxScope.OperationShapeOverlay(
                 }
             }
     ) {
-        Theme.DrawOperationShapeBackground(
-            operationValue = Operation,
-            rotationTicks = RotationTicks,
+        Theme.DrawBackground(
+            state = VisualState(
+                Role = Role,
+                ActiveIndex = RotationTicks,
+                Value = Operation,
+                RotationTicks = RotationTicks,
+                Spinning = Spinning
+            ),
             modifier = Modifier
                 .align(Alignment.Center)
                 .size(shapeSize)
@@ -376,7 +433,7 @@ fun ExpressionSourceBlock(
     YListState: LazyListState,
     OPListState: LazyListState,
     BlockHeight: Dp = 160.dp,
-    BackgroundHeight: Dp = 120.dp,
+    BackgroundHeight: Dp = 130.dp,
     WheelHeight: Dp = 140.dp,
     WheelItemHeight: Dp = 70.dp,
     NumberTextSize: TextUnit = MathEntityTextSize,
@@ -384,7 +441,7 @@ fun ExpressionSourceBlock(
     AnimateTargetChanges: Boolean = false,
     TouchInput: Boolean = true,
     BlockWidth: Dp = 350.dp,
-    BackgroundWidth: Dp = 360.dp,
+    BackgroundWidth: Dp = 350.dp,
     NumberEntityWidth: Dp = 120.dp,
     OperationEntityWidth: Dp = 100.dp,
     HorizontalSpacing: Dp = 1.dp
@@ -395,7 +452,7 @@ fun ExpressionSourceBlock(
         contentAlignment = Alignment.Center
     ) {
         Theme.DrawEquationFrame(
-            state = VisualState(Role = BlockRole.SECONDARYBACK, ActiveIndex = 0, NumberState = CurrentState),
+            state = VisualState(Role = BlockRole.BLOCKBACKGROUND, ActiveIndex = 0, NumberState = CurrentState),
             width = BackgroundWidth,
             height = BackgroundHeight
         )
@@ -407,7 +464,7 @@ fun ExpressionSourceBlock(
             EntityContainer(
                 Items = XNumberItems,
                 TargetItem = BlockState.X,
-                Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Role = if (XScrolling && TouchInput) BlockRole.XNUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 400L,
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
                 ActiveTheme = Theme,
@@ -443,7 +500,7 @@ fun ExpressionSourceBlock(
             EntityContainer(
                 Items = YNumberItems,
                 TargetItem = BlockState.Y,
-                Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Role = if (YScrolling && TouchInput) BlockRole.YNUMBER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 530L,
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
                 ActiveTheme = Theme,
@@ -762,8 +819,8 @@ private fun ExpressionBlockContent(
             val percent = currentPercent(xValue, yValue) ?: return@collect
             if (percent <= cap) return@collect
 
-            correctionJob = launch {
-                delay(InteractiveCoercionDelayMillis)
+            correctionJob = this@LaunchedEffect.launch {
+                delay(InteractiveCoercionDelayMillis.milliseconds)
                 val latestX = BlockState.X.Value
                 val latestY = BlockState.Y.Value
                 val latestPercent = currentPercent(latestX, latestY) ?: return@launch
@@ -776,7 +833,7 @@ private fun ExpressionBlockContent(
                     .minByOrNull { candidate ->
                         abs(
                             (candidate.Value.toFloatOrNull() ?: Float.POSITIVE_INFINITY) -
-                                (latestX.toFloatOrNull() ?: 0f)
+                                    (latestX.toFloatOrNull() ?: 0f)
                         )
                     } ?: return@launch
                 val targetIndex = SourceXNumberItems.indexOfFirst {
@@ -1000,8 +1057,8 @@ private fun ExpressionBlockContent(
                 YListState = YListState,
                 OPListState = OPListState,
                 TouchInput = !isReadOnlyReview,
-                BlockWidth = 330.dp,
-                BackgroundWidth = 330.dp,
+                BlockWidth = 350.dp,
+                BackgroundWidth = 350.dp,
                 NumberEntityWidth = 115.dp,
                 OperationEntityWidth = 90.dp,
                 HorizontalSpacing = 0.dp

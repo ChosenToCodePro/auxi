@@ -65,17 +65,18 @@ import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.skins.LocalAuxiSkin
-import com.shine.auxi.ui.theme.TextColor
-import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.time.Duration.Companion.milliseconds
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.PerchColor
 import com.shine.auxi.ui.theme.SecCont
+import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.time.Duration.Companion.milliseconds
+
 internal data class OnboardingColorStatus(
     val state: Anstate,
     val color: Color,
@@ -450,7 +451,7 @@ fun OnboardingTutorial(
                         1 -> Box(contentAlignment = Alignment.Center) {
                             LocalAuxiSkin.current.DrawEquationFrame(
                                 state = VisualState(
-                                    Role = BlockRole.SECONDARYBACK,
+                                    Role = BlockRole.BLOCKBACKGROUND,
                                     ActiveIndex = 0,
                                     NumberState = BalanceState
                                 ),

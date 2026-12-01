@@ -187,9 +187,7 @@ class TargetScreenM(
                 val x = numberItems.random()
                 val y = numberItems.random()
                 if (operation.Value == "/" && y.Value == "0") continue
-                val pairKey = listOf(x.Value.toFloat(), y.Value.toFloat())
-                    .sorted()
-                    .joinToString(":")
+                val pairKey = numberPairKey(operation.Value, x.Value, y.Value) ?: continue
                 if (pairKey in usedPairs) continue
                 if (MathEngine.IsTrivial(
                         x.Value.toFloat(), operation.Value, y.Value.toFloat()
@@ -278,9 +276,16 @@ class TargetScreenM(
         numberPairKey(block)?.let { it in recordedNumberPairs } == true
 
     private fun numberPairKey(block: MathBlockState): String? {
-        val x = block.X.Value.toFloatOrNull() ?: return null
-        val y = block.Y.Value.toFloatOrNull() ?: return null
-        return if (x <= y) "$x:$y" else "$y:$x"
+        return numberPairKey(block.OP.Value, block.X.Value, block.Y.Value)
+    }
+
+    private fun numberPairKey(operation: String, xValue: String, yValue: String): String? {
+        val x = xValue.toFloatOrNull() ?: return null
+        val y = yValue.toFloatOrNull() ?: return null
+        val operands = if (operation == "+" || operation == "*") {
+            if (x <= y) "$x:$y" else "$y:$x"
+        } else "$x:$y"
+        return "$operation:$operands"
     }
     override fun canResetTargetScreenM(session: AssessmentSession): Boolean =
         submittedPhase == 0 &&
@@ -572,6 +577,8 @@ private fun TargetScreenMTargetBlock(
         },
         TargetListState = targetState,
         CurrentState = block.Evaluate(true, compareTarget = true),
+        AnimateAnswerChanges = true,
+        AnswerChangeDirection = answerScrollDirection,
         BlockHeight = 150.dp,
         EntitySize = 120.dp,
         EntityHeight = 130.dp,
@@ -611,7 +618,7 @@ private fun TargetScreenMExpressionPage(
                         !profile.isTargetScreenMComplete,
                     answerLibraries = answerLibraries,
                     blockHeight = TargetScreenMSourceBlockHeight,
-                    backgroundHeight = 120.dp,
+                    backgroundHeight = 130.dp,
                     wheelHeight = 140.dp,
                     wheelItemHeight = 70.dp,
                     numberTextSize = MathEntityTextSize,
@@ -699,7 +706,7 @@ private fun TargetScreenMSourceExpression(
     LaunchedEffect(block.OP.Value, numberItems) {
         fun nearestAllowed(item: MathItemSource): MathItemSource =
             numberItems.minByOrNull { candidate ->
-                kotlin.math.abs(
+                abs(
                     (candidate.Value.toFloatOrNull() ?: 0f) -
                         (item.Value.toFloatOrNull() ?: 0f)
                 )
@@ -728,8 +735,8 @@ private fun TargetScreenMSourceExpression(
         OperationTextSize = operationTextSize,
         AnimateTargetChanges = true,
         TouchInput = !LocalAssessmentReviewMode.current,
-        BlockWidth = 330.dp,
-        BackgroundWidth = 330.dp,
+        BlockWidth = 350.dp,
+        BackgroundWidth = 350.dp,
         NumberEntityWidth = 115.dp,
         OperationEntityWidth = 90.dp,
         HorizontalSpacing = 0.dp

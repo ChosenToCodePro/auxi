@@ -1,7 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi
 
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinIconButtonColors
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,10 +41,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,12 +55,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,7 +80,10 @@ import com.shine.auxi.screens.LocalPageSettled
 import com.shine.auxi.screens.LocalPagerWheelGestureActive
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.LocalSkinPageIndex
 import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.vertarc.TopBar
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -87,6 +94,10 @@ fun ExpandingVerticalPager(
     ShowPagerDirectionTutorial: Boolean = false,
     ShowLongPressPagerTutorial: Boolean = false,
     PagerLocked: Boolean = false,
+    PagerLockChipProgress: Float? = null,
+    AutoLockPager: Boolean = false,
+    onAutoLockPager: () -> Unit = {},
+    onCancelAutoLockPager: () -> Unit = {},
     onPostOnboardingTutorialFinished: () -> Unit = {},
     onPagerDirectionTutorialFinished: () -> Unit = {},
     onLongPressPagerTutorialDismissed: () -> Unit = {},
@@ -147,6 +158,9 @@ fun ExpandingVerticalPager(
     val GestureExclusionWidthPx = with(LocalDensity.current) { 32.dp.toPx() }
     val deckPageIds = remember(deck) { deck.map { it.id } }
     val deckProfiles = remember(deck) { deck.map { it.profile } }
+    val currentIsRefreshing = rememberUpdatedState(isRefreshing)
+    val currentOnAutoLockPager = rememberUpdatedState(onAutoLockPager)
+    val currentOnCancelAutoLockPager = rememberUpdatedState(onCancelAutoLockPager)
     LaunchedEffect(isRefreshing, isCommitted, deckPageIds) {
         if (isRefreshing && isCommitted && deck.isNotEmpty()) {
             pagerState.scrollToPage(0)
@@ -157,6 +171,30 @@ fun ExpandingVerticalPager(
     }
     LaunchedEffect(pagerState.currentPage) {
         onCurrentPageChanged(pagerState.currentPage)
+    }
+    LaunchedEffect(pagerState, AutoLockPager) {
+        var previousRefreshing = currentIsRefreshing.value
+        var observedPagerScroll = false
+        snapshotFlow {
+            Triple(
+                pagerState.isScrollInProgress,
+                pagerState.settledPage,
+                currentIsRefreshing.value
+            )
+        }.collect { (scrolling, settledPage, refreshing) ->
+            if (scrolling && !observedPagerScroll) {
+                observedPagerScroll = true
+                currentOnCancelAutoLockPager.value()
+            }
+            val pagerHasSettled = observedPagerScroll && !scrolling
+            val refreshReturnedToFirstPage =
+                previousRefreshing && !refreshing && !scrolling && settledPage == 0
+            if (pagerHasSettled || refreshReturnedToFirstPage) {
+                if (AutoLockPager) currentOnAutoLockPager.value()
+                observedPagerScroll = false
+            }
+            previousRefreshing = refreshing
+        }
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var topBarHeightPx by remember { mutableIntStateOf(0) }
@@ -271,6 +309,7 @@ fun ExpandingVerticalPager(
                 ) {
                     EntityGuideHost {
                         CompositionLocalProvider(
+                            LocalSkinPageIndex provides PageIndex,
                             LocalPageBackgroundTopInset provides PageContentTopInset,
                             LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
                             LocalPagerWheelGestureActive provides onPagerWheelGestureActive,
@@ -278,7 +317,30 @@ fun ExpandingVerticalPager(
                                 PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
                             )
                         ) {
-                            pageContent(PageIndex)
+                            val pageForeground = LocalAuxiSkin.current.pageContentForeground(PageIndex)
+                            if (pageForeground != null) {
+                                val baseColors = MaterialTheme.colorScheme
+                                MaterialTheme(
+                                    colorScheme = baseColors.copy(
+                                        onBackground = pageForeground,
+                                        onSurface = pageForeground,
+                                        onSurfaceVariant = pageForeground,
+                                        onPrimary = pageForeground,
+                                        onPrimaryContainer = pageForeground,
+                                        onSecondary = pageForeground,
+                                        onSecondaryContainer = pageForeground,
+                                        onTertiary = pageForeground,
+                                        onTertiaryContainer = Color.Black,
+                                        onError = pageForeground
+                                    )
+                                ) {
+                                    CompositionLocalProvider(LocalContentColor provides pageForeground) {
+                                        pageContent(PageIndex)
+                                    }
+                                }
+                            } else {
+                                pageContent(PageIndex)
+                            }
                         }
                     }
                 }
@@ -421,6 +483,8 @@ fun ExpandingVerticalPager(
             averageTimerSeconds = AverageTimerSeconds,
             averageTimerRunning = AverageTimerRunning,
             pagerLocked = PagerLocked,
+            lockChipProgress = PagerLockChipProgress,
+            profileIconTint = LocalAuxiSkin.current.pageContentForeground(pagerState.settledPage),
             scoreListState = scoreListState,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -535,7 +599,7 @@ fun ExpandingVerticalPager(
                         onShufflingCompleteChange(true)
                     }
                 },
-                onEpicRarityShown = { playSoundProfile(SoundProfiles.`5STAR`) }
+                onEpicRarityShown = { playSoundProfile(SoundProfiles.FIVESTAR) }
             )
         }
     }
@@ -704,6 +768,7 @@ private fun BottomPagerControls(
                     ) {
                         if (showSubmitButton) {
                             Button(
+                                colors = SkinButtonColors(),
                                 onClick = {
                                     playSoundProfile(SoundProfiles.BUTTON)
                                     if (pagerState.currentPage == pageIndex &&
@@ -735,6 +800,7 @@ private fun BottomPagerControls(
                         }
                         Spacer(Modifier.width(8.dp))
                         FilledIconButton(
+                            colors = SkinIconButtonColors(filled = true),
                             onClick = {
                                 playSoundProfile(SoundProfiles.BUTTON)
                                 if (pagerState.currentPage == pageIndex &&
@@ -779,6 +845,7 @@ private fun HomePagerButtonSlot(
         contentAlignment = Alignment.Center
     ) {
         FilledIconButton(
+            colors = SkinIconButtonColors(filled = true),
             onClick = {
                 playSoundProfile(SoundProfiles.BUTTON)
                 onHome()

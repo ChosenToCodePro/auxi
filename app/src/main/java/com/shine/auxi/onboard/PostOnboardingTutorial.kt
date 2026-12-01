@@ -48,13 +48,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
+import com.shine.auxi.ui.theme.SurfaceColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.SurfaceColor
 
 @Composable
 fun PostOnboardingTutorial(

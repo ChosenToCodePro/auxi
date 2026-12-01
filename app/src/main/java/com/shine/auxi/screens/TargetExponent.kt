@@ -2,6 +2,8 @@ package com.shine.auxi.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +15,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,10 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -159,7 +160,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
     }
     val formulaStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = formulaTextSize,
-        color = TextColor
+        color = Color.White
     )
     val formulaPrefixes = remember(baseValue) {
         (1..ExponentItems.size).map { exponent ->
@@ -220,13 +221,14 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val answerWidth = if (theme.id == "RubyDung") 140.dp else 120.dp
                 EntityContainer(
                     Items = basePowers,
                     TargetItem = targetAnswer,
-                    Role = BlockRole.ANSWER,
+                    Role = BlockRole.COERCEDANSWER,
                     AnswerState = currentState,
                     ActiveTheme = theme,
-                    Width = 120.dp,
+                    Width = answerWidth,
                     Height = 130.dp,
                     ItemHeight = 65.dp,
                     State = answerState,
@@ -247,9 +249,9 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                 EntityContainer(
                     Items = targetItems,
                     TargetItem = BlockState.TargetValue,
-                    Role = BlockRole.NUMBER,
+                    Role = BlockRole.TARGETANSWER,
                     ActiveTheme = theme,
-                    Width = 120.dp,
+                    Width = answerWidth,
                     Height = 130.dp,
                     ItemHeight = 65.dp,
                     State = targetState,
@@ -268,6 +270,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                 contentAlignment = Alignment.Center
             ) {
                 theme.DrawExponentBaseBackground(
+                    value = BlockState.X.Value,
                     rotationTicks = bigNumberRotationTicks,
                     modifier = Modifier.size(220.dp)
                 )
@@ -284,7 +287,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                     },
                     style = MaterialTheme.typography.displaySmall,
                     fontSize = 90.sp,
-                    color = TextColor,
+                    color = Color.White,
                     textAlign = TextAlign.Center
                 )
                 Box(
@@ -296,7 +299,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                     EntityContainer(
                         Items = ExponentItems,
                         TargetItem = BlockState.Y,
-                        Role = BlockRole.NUMBER,
+                        Role = BlockRole.EXPONENTVALUE,
                         ActiveTheme = theme,
                         Width = 132.dp,
                         Height = 168.dp,
@@ -308,6 +311,12 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                         TouchInput = !isReadOnly,
                         LoopingEnabled = !isReadOnly,
                         PlayInitialRoll = false,
+                        BackgroundSlot = { exponentState ->
+                            theme.DrawExponentValueBackground(
+                                state = exponentState,
+                                modifier = Modifier.size(132.dp)
+                            )
+                        },
                         TextSize = 52.sp
                     )
                 }

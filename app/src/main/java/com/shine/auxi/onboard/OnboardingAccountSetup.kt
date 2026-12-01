@@ -1,4 +1,6 @@
 package com.shine.auxi.onboard
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -61,15 +63,15 @@ import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.ErrorColor
 import com.shine.auxi.ui.theme.OnPrimaryColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.TextColor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun OnboardingAccountSetup(
@@ -401,6 +403,7 @@ private fun LegacyOnboardingAccountMorphButton(
     }
     if (outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = onClick,
             enabled = enabled,
             modifier = AnimatedModifier,
@@ -410,6 +413,7 @@ private fun LegacyOnboardingAccountMorphButton(
         )
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = onClick,
             enabled = enabled,
             modifier = AnimatedModifier,
@@ -447,6 +451,7 @@ private fun OnboardingAccountMorphButton(
     val buttonModifier = modifier.graphicsLayer { translationY = neighborOffset.toPx() }
     if (outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,
@@ -456,6 +461,7 @@ private fun OnboardingAccountMorphButton(
         )
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = { playSound(SoundProfiles.BUTTON); onClick() },
             enabled = enabled,
             modifier = buttonModifier,

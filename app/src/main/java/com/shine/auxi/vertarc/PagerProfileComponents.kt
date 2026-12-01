@@ -1,7 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi
 
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -129,6 +129,7 @@ internal fun LegacyProfileMorphButton(
     val EffectiveShape = ButtonShape ?: RoundedCornerShape(percent = CornerPercent)
     if (Outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = OnClick,
             enabled = Enabled,
             modifier = AnimatedButtonModifier,
@@ -139,6 +140,7 @@ internal fun LegacyProfileMorphButton(
         }
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = OnClick,
             enabled = Enabled,
             modifier = AnimatedButtonModifier,
@@ -192,6 +194,7 @@ internal fun ProfileMorphButton(
     val ButtonShapes = ButtonDefaults.shapes(shape = ButtonShape)
     if (Outlined) {
         OutlinedButton(
+            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
             onClick = { playSound(SoundProfiles.BUTTON); OnClick() },
             enabled = Enabled,
             modifier = ButtonModifier,
@@ -200,6 +203,7 @@ internal fun ProfileMorphButton(
         ) { Text(Label) }
     } else {
         Button(
+            colors = SkinButtonColors(),
             onClick = { playSound(SoundProfiles.BUTTON); OnClick() },
             enabled = Enabled,
             modifier = ButtonModifier,

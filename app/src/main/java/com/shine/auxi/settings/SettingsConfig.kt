@@ -31,6 +31,7 @@ data class SettingsValues(
     val submissionInteractionMode: SubmissionInteractionMode = SubmissionInteractionMode.BOTH,
     val longPressPagerLockEnabled: Boolean = true,
     val autoUnlockPagerOnSubmit: Boolean = true,
+    val autoLockPager: Boolean = true,
     val demoModeEnabled: Boolean = false,
     val averageToggleFormatInstead: Boolean = false,
     val onboardingEveryRestart: Boolean = false,
@@ -53,6 +54,7 @@ enum class SubmissionInteractionMode {
 private val Context.settingsDataStore by preferencesDataStore("auxiliary_settings")
 private val Context.onboardingDataStore by preferencesDataStore("auxiliary_onboarding")
 private val DARK_MODE = stringPreferencesKey("dark_mode")
+private val AUXI_THEME = stringPreferencesKey("auxi_theme")
 private val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
 private val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
 private val HORIZONTAL_PAGER_ENABLED = booleanPreferencesKey("horizontal_pager_enabled")
@@ -65,6 +67,7 @@ private val DOUBLE_TAP_TO_CONFIRM_ENABLED = booleanPreferencesKey("double_tap_to
 private val SUBMISSION_INTERACTION_MODE = stringPreferencesKey("submission_interaction_mode")
 private val LONG_PRESS_PAGER_LOCK_ENABLED = booleanPreferencesKey("long_press_pager_lock_enabled")
 private val AUTO_UNLOCK_PAGER_ON_SUBMIT = booleanPreferencesKey("auto_unlock_pager_on_submit")
+private val AUTO_LOCK_PAGER = booleanPreferencesKey("auto_lock_pager")
 private val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
 private val AVERAGE_TOGGLE_FORMAT_INSTEAD = booleanPreferencesKey("average_toggle_format_instead")
 private val ONBOARDING_EVERY_RESTART = booleanPreferencesKey("onboarding_every_restart")
@@ -103,6 +106,8 @@ class SettingsConfig(
     @Volatile
     private var autoUnlockPagerOnSubmitWasUpdated = false
     @Volatile
+    private var autoLockPagerWasUpdated = false
+    @Volatile
     private var demoModeWasUpdated = false
     @Volatile
     private var averageToggleFormatInsteadWasUpdated = false
@@ -126,6 +131,7 @@ class SettingsConfig(
                             )
                         }.getOrDefault(DarkModeSetting.SYSTEM)
                     },
+                    auxiTheme = savedSettings[AUXI_THEME] ?: current.auxiTheme,
                     useSystemFont = if (useSystemFontWasUpdated) current.useSystemFont
                     else savedSettings[USE_SYSTEM_FONT] ?: false,
                     HorizontalPagerEnabled = if (horizontalPagerWasUpdated) {
@@ -167,6 +173,8 @@ class SettingsConfig(
                     autoUnlockPagerOnSubmit = if (autoUnlockPagerOnSubmitWasUpdated) {
                         current.autoUnlockPagerOnSubmit
                     } else savedSettings[AUTO_UNLOCK_PAGER_ON_SUBMIT] ?: true,
+                    autoLockPager = if (autoLockPagerWasUpdated) current.autoLockPager
+                    else savedSettings[AUTO_LOCK_PAGER] ?: true,
                     demoModeEnabled = if (demoModeWasUpdated) current.demoModeEnabled
                     else savedSettings[DEMO_MODE_ENABLED] ?: false,
                     averageToggleFormatInstead = if (averageToggleFormatInsteadWasUpdated) {
@@ -226,6 +234,7 @@ class SettingsConfig(
         if (updated.autoUnlockPagerOnSubmit != _current.value.autoUnlockPagerOnSubmit) {
             autoUnlockPagerOnSubmitWasUpdated = true
         }
+        if (updated.autoLockPager != _current.value.autoLockPager) autoLockPagerWasUpdated = true
         if (updated.demoModeEnabled != _current.value.demoModeEnabled) {
             demoModeWasUpdated = true
         }
@@ -240,6 +249,7 @@ class SettingsConfig(
             runCatching {
                 appContext.settingsDataStore.edit { preferences ->
                     preferences[DARK_MODE] = updated.darkMode.name
+                    preferences[AUXI_THEME] = updated.auxiTheme
                     preferences[USE_SYSTEM_FONT] = updated.useSystemFont
                     preferences[HORIZONTAL_PAGER_ENABLED] = updated.HorizontalPagerEnabled
                     preferences[DISABLE_PAGER_BACK_GESTURE] = updated.DisablePagerBackGesture
@@ -252,6 +262,7 @@ class SettingsConfig(
                         updated.submissionInteractionMode.name
                     preferences[LONG_PRESS_PAGER_LOCK_ENABLED] = updated.longPressPagerLockEnabled
                     preferences[AUTO_UNLOCK_PAGER_ON_SUBMIT] = updated.autoUnlockPagerOnSubmit
+                    preferences[AUTO_LOCK_PAGER] = updated.autoLockPager
                     preferences[DEMO_MODE_ENABLED] = updated.demoModeEnabled
                     preferences[AVERAGE_TOGGLE_FORMAT_INSTEAD] = updated.averageToggleFormatInstead
                     preferences[ONBOARDING_EVERY_RESTART] = updated.onboardingEveryRestart

@@ -1,5 +1,7 @@
 package com.shine.auxi.vertarc
 
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinIconButtonColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -63,6 +65,9 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.ui.theme.ErrorColor
+import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.Primary
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -73,9 +78,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.ErrorColor
-import com.shine.auxi.ui.theme.OnSurfaceVariantColor
-import com.shine.auxi.ui.theme.Primary
 
 private enum class ProfileView {
     HOME,
@@ -215,10 +217,8 @@ internal fun ProfileAccountCard(
         NicknameDraft = PendingNickname ?: Nickname
         NicknameSynced = CachedNickname != null && PendingNickname == null
         NicknameHasPendingSync = PendingNickname != null
-        if (lastSuccessfulSyncAt > 0L &&
-            System.currentTimeMillis() - lastSuccessfulSyncAt < 20 * 60 * 1000L
-        ) return true
-        return try {
+        return lastSuccessfulSyncAt > 0L &&
+                System.currentTimeMillis() - lastSuccessfulSyncAt < 20 * 60 * 1000L || try {
             val profile = withContext(Dispatchers.IO) {
                 Receive.accountNickname()
             }
@@ -524,6 +524,7 @@ internal fun ProfileAccountCard(
             ) {
                 Spacer(Modifier.weight(1f))
                 IconButton(
+                    colors = SkinIconButtonColors(filled = false),
                     onClick = { playSoundProfile(SoundProfiles.BUTTON); onDismiss() },
                     shapes = IconButtonDefaults.shapes()
                 ) {

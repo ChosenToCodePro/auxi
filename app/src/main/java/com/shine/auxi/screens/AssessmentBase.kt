@@ -1,6 +1,5 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi.screens
+import com.shine.auxi.skins.SkinButtonColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -417,7 +416,7 @@ fun EquationBlock(
     ) {
         activeTheme.DrawEquationFrame(
             state = VisualState(
-                Role = BlockRole.SECONDARYBACK,
+                Role = BlockRole.BLOCKBACKGROUND,
                 ActiveIndex = 0,
                 NumberState = CurrentState
             ),
@@ -489,7 +488,7 @@ fun EquationBlock(
                 PagerState = AnsPagerState,
                 InitialRollPage = TargetOpIndex.coerceAtLeast(0),
                 IsHorizontalPaged = true,
-                Role = if (AnsScrolling) BlockRole.ANSWER else BlockRole.NLOCKED,
+                Role = if (AnsScrolling) BlockRole.COERCEDANSWER else BlockRole.NLOCKED,
                 InitialRollDelayMillis = 660L,
                 AnswerState = CurrentState,
                 ActiveTheme = activeTheme,
@@ -548,6 +547,7 @@ private fun EquationPage(
                 )
             }
             Button(
+                colors = SkinButtonColors(),
                 onClick = { playSoundProfile(SoundProfiles.BUTTON); OnNextClicked() },
                 enabled = !IsEvaluating,
                 shapes = ButtonDefaults.shapesFor(52.dp),

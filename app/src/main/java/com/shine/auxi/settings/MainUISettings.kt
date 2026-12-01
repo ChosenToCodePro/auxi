@@ -1,6 +1,6 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi.settings
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinIconButtonColors
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,12 +62,12 @@ import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.SecCont
-import com.shine.auxi.ui.theme.TextColor
 import com.shine.auxi.ui.theme.OnSecondaryContainerColor
 import com.shine.auxi.ui.theme.OnSurfaceColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.OutlineColor
+import com.shine.auxi.ui.theme.SecCont
+import com.shine.auxi.ui.theme.TextColor
 
 data class MainSettingItem(
     val title: String,
@@ -79,6 +79,7 @@ object SettingsItems {
     const val HOME = "settings_home"
     const val APPEARANCE = "settings_appearance"
     const val DARK_MODE = "settings_dark_mode"
+    const val THEME = "settings_theme"
     const val INTERACTION = "settings_interaction"
     const val SUBMISSION_MODE = "settings_submission_mode"
     const val PAGER_LOCK = "settings_pager_lock"
@@ -272,8 +273,17 @@ fun MainSettingsUI(
             ) {
                 AppearancePage(
                     settingsConfig = settingsConfig,
-                    onOpenDarkMode = { navController.navigate(SettingsItems.DARK_MODE) }
+                    onOpenDarkMode = { navController.navigate(SettingsItems.DARK_MODE) },
+                    onOpenTheme = { navController.navigate(SettingsItems.THEME) }
                 )
+            }
+        }
+        composable(SettingsItems.THEME) {
+            SettingsPageLayout(
+                title = "Theme",
+                onBack = { navController.popBackStack() }
+            ) {
+                ThemeSettingsPage(settingsConfig)
             }
         }
         composable(SettingsItems.DARK_MODE) {
@@ -472,6 +482,7 @@ fun SettingsPageLayout(
             .padding(horizontal = 24.dp)
     ) {
         IconButton(
+            colors = SkinIconButtonColors(filled = false),
             onClick = { playSoundProfile(SoundProfiles.BUTTON); onBack() },
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.padding(top = 8.dp)

@@ -41,20 +41,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,8 +63,6 @@ import com.shine.auxi.AssessmentHistory
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathEngine
 import com.shine.auxi.MathItemSource
-import com.shine.auxi.motionDuration
-import com.shine.auxi.motionEasing
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
@@ -73,6 +71,8 @@ import com.shine.auxi.R
 import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.ProblemGenerator
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.LocalSoundEnabled
 import com.shine.auxi.settings.LocalVibrationEnabled
@@ -81,9 +81,10 @@ import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.skins.SkinEvent
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.collections.emptyList
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -164,9 +165,9 @@ class MathBlockState(
         val inputPercent = sourceAnswer * 100f
         val targetNumber = TargetSecondaryValue?.Value?.toFloatOrNull() ?: return Anstate.INVALID
         val inputNumber = Y.Value.toFloatOrNull() ?: return Anstate.INVALID
-        val percentDifference = kotlin.math.abs(inputPercent - targetPercent)
+        val percentDifference = abs(inputPercent - targetPercent)
         return when {
-            percentDifference < 0.001f && kotlin.math.abs(inputNumber - targetNumber) < 0.001f ->
+            percentDifference < 0.001f && abs(inputNumber - targetNumber) < 0.001f ->
                 Anstate.VALID
             percentDifference < 0.001f -> Anstate.TRIVIAL
             percentDifference <= 2f -> Anstate.PERCH
@@ -354,6 +355,14 @@ fun EntityContainer(
     val resolvedTheme = ActiveTheme ?: LocalAuxiSkin.current
     val fadeEditableContent = FadeContentWhenIdle
         ?: resolvedTheme.fadeEditableEntityContentsWhenIdle
+    val semanticItems = (Items + PagedItems.flatten()).distinctBy { it.Value }
+    val itemsForDisplay = resolvedTheme.entityItems(Role, Items) ?: Items
+    val pagedItemsForDisplay = PagedItems.map { pageItems ->
+        resolvedTheme.entityItems(Role, pageItems) ?: pageItems
+    }
+    val onDisplayValueShift: (MathItemSource) -> Unit = { displayItem ->
+        ValueShift(semanticItems.firstOrNull { it.Value == displayItem.Value } ?: displayItem)
+    }
     if (IsHorizontalPaged && PagedItems.isNotEmpty()) {
         HorizontalPager(
             state = PagerState,
@@ -362,7 +371,7 @@ fun EntityContainer(
                 .width(Width)
                 .height(Height)
         ) { PageIndex ->
-            val TargetItems = PagedItems.getOrElse(PageIndex) { emptyList() }
+            val TargetItems = pagedItemsForDisplay.getOrElse(PageIndex) { emptyList() }
             val TargetState = PagedStates.getOrElse(PageIndex) { rememberLazyListState() }
             SingleNumberColumn(
                 Items = TargetItems,
@@ -376,7 +385,7 @@ fun EntityContainer(
                 ItemHeight = ItemHeight,
                 State = TargetState,
                 BackgroundSlot = BackgroundSlot,
-                ValueShift = ValueShift,
+                ValueShift = onDisplayValueShift,
                 ResetVersion = ResetVersion,
                 VertScrollEnabled = VertScrollEnabled,
                 TouchInput = TouchInput,
@@ -395,7 +404,7 @@ fun EntityContainer(
         }
     } else {
         SingleNumberColumn(
-            Items = Items,
+            Items = itemsForDisplay,
             TargetItem = TargetItem,
             Role = Role,
             CurrentValue = CurrentValue,
@@ -406,7 +415,7 @@ fun EntityContainer(
             ItemHeight = ItemHeight,
             State = State,
             BackgroundSlot = BackgroundSlot,
-            ValueShift = ValueShift,
+            ValueShift = onDisplayValueShift,
             ResetVersion = ResetVersion,
             VertScrollEnabled = VertScrollEnabled,
             TouchInput = TouchInput,
@@ -474,9 +483,10 @@ private fun SingleNumberColumn(
     val guideTravelPx = with(density) {
         (Height - guideOrbSize).coerceAtLeast(0.dp).toPx()
     }
-    val guideTopStartYPx = guideOrbRadiusPx
     val guideBottomStartYPx = guideOrbRadiusPx + guideTravelPx
-    val fadeEditableNumbers = FadeContentWhenIdle && TouchInput && VertScrollEnabled
+    val isEditableNumberRole = Role == BlockRole.XNUMBER || Role == BlockRole.YNUMBER
+    val fadeEditableNumbers =
+        FadeContentWhenIdle && TouchInput && VertScrollEnabled && isEditableNumberRole
     var scrollActivityVersion by remember(State) { mutableIntStateOf(0) }
     var lastTapGuideAtMillis by remember(State) { mutableLongStateOf(0L) }
     val idleContentAlpha = remember(State) { Animatable(1f) }
@@ -498,7 +508,7 @@ private fun SingleNumberColumn(
     ) {
         idleContentAlpha.snapTo(1f)
         if (!fadeEditableNumbers) return@LaunchedEffect
-        delay(2_000L)
+        delay(2_000L.milliseconds)
         if (!State.isScrollInProgress && guideAlpha.value == 0f) {
             idleContentAlpha.animateTo(
                 0f,
@@ -600,7 +610,13 @@ private fun SingleNumberColumn(
             Value = CurrentValue
         )
     )
-    val VisualState = remember(Role, ActiveIndex, AnswerState, CurrentValue, RotationTickCount) {
+    val VisualState = remember(
+        Role,
+        ActiveIndex,
+        AnswerState,
+        CurrentValue,
+        RotationTickCount
+    ) {
         VisualState(
             Role = Role,
             ActiveIndex = ActiveIndex,
@@ -628,7 +644,7 @@ private fun SingleNumberColumn(
         reduceMotion
     ) {
         if (!IsPageSettled) return@LaunchedEffect
-        val targetIndex = Items.indexOfFirst { it == TargetItem }
+        val targetIndex = Items.indexOfFirst { it.Value == TargetItem?.Value }
         if (targetIndex < 0 || Items.isEmpty()) return@LaunchedEffect
         val settledDestination = if (IsLooping) {
             nearestWheelIndex(targetIndex, State.firstVisibleItemIndex, Items.size)
@@ -748,13 +764,21 @@ private fun SingleNumberColumn(
         if (Items.isEmpty()) return@LaunchedEffect
         val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
         val CurrentValue = Items[SafeIndex].Display
-        val IsAutoCoercedAnswer = Role == BlockRole.ANSWER && !TouchInput
+        val IsAutoCoercedAnswer =
+            (Role == BlockRole.COERCEDANSWER || Role == BlockRole.ANSWER) && !TouchInput
         val IsAtCoercedTarget = !IsAutoCoercedAnswer ||
                 Items[SafeIndex].Value == TargetItem?.Value
         val currentWheelIndex = State.firstVisibleItemIndex
         val direction = (currentWheelIndex - PreviousWheelIndex).compareTo(0)
         val valueChanged = PreviousValue != null && PreviousValue != CurrentValue
-        if (valueChanged && IsSoundEnabled && TouchInput && direction != 0) {
+        if (
+            valueChanged &&
+            IsSoundEnabled &&
+            TouchInput &&
+            Role != BlockRole.ANSWER &&
+            Role != BlockRole.COERCEDANSWER &&
+            direction != 0
+        ) {
             WheelValueFeedback.playSound(
                 if (direction > 0) SoundProfiles.INCREMENT else SoundProfiles.DECREMENT
             )
@@ -797,8 +821,8 @@ private fun SingleNumberColumn(
                                 val displacement = change.position - down.position
                                 maximumDisplacement = maxOf(
                                     maximumDisplacement,
-                                    kotlin.math.abs(displacement.x),
-                                    kotlin.math.abs(displacement.y)
+                                    abs(displacement.x),
+                                    abs(displacement.y)
                                 )
                                 releasedAtMillis = change.uptimeMillis
                                 stillPressed = change.pressed
@@ -895,15 +919,44 @@ private fun SingleNumberColumn(
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = Items[Index].Display,
-                        modifier = Modifier.graphicsLayer { alpha = idleContentAlpha.value },
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = TextSize,
-                            lineHeight = TextSize * 1.15f
-                        ),
-                        color = Items[Index].TextColor ?: BackgroundColor
+                    val item = Items[Index]
+                    val itemVisualState = VisualState(
+                        Role = Role,
+                        ActiveIndex = Index,
+                        NumberState = AnswerState,
+                        Value = item.Value,
+                        RotationTicks = RotationTickCount
                     )
+                    ActiveTheme.DrawEntityItemBackground(
+                        state = itemVisualState,
+                        item = item,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (ActiveTheme.entityItemTextVisible(itemVisualState, item)) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = ActiveTheme.entityItemTextAlignment(itemVisualState, item)
+                        ) {
+                            Text(
+                                text = item.Display,
+                                modifier = Modifier
+                                    .then(ActiveTheme.entityItemTextModifier(itemVisualState, item, Modifier))
+                                    .padding(ActiveTheme.entityItemTextPadding(itemVisualState, item))
+                                    .graphicsLayer {
+                                        alpha = if (fadeEditableNumbers) 0f else idleContentAlpha.value
+                                    },
+                                style = ActiveTheme.entityItemTextStyle(
+                                    itemVisualState,
+                                    item,
+                                    MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = TextSize,
+                                        lineHeight = TextSize * 1.15f
+                                    )
+                                ),
+                                color = item.TextColor ?: BackgroundColor
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -920,7 +973,7 @@ private fun SingleNumberColumn(
         }
         if (canPlayGuide && guideAlpha.value > 0f) {
             val alpha = guideAlpha.value.coerceIn(0f, 1f)
-            val trailStartY = if (guideDirection < 0) guideBottomStartYPx else guideTopStartYPx
+            val trailStartY = if (guideDirection < 0) guideBottomStartYPx else guideOrbRadiusPx
             val currentOrbY = trailStartY + guideDirection * guideTravelPx * guideProgress.value
             val movingTrailTailY = trailStartY +
                 guideDirection * guideTravelPx * guideTrailProgress.value
@@ -929,7 +982,7 @@ private fun SingleNumberColumn(
                     .matchParentSize()
                     .graphicsLayer { clip = false }
             ) {
-                if (kotlin.math.abs(currentOrbY - movingTrailTailY) > 1f) {
+                if (abs(currentOrbY - movingTrailTailY) > 1f) {
                     val trailStart = Offset(size.width / 2f, movingTrailTailY)
                     val trailEnd = Offset(size.width / 2f, currentOrbY)
                     val trailBrush = Brush.linearGradient(

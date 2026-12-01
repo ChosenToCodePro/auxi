@@ -141,7 +141,7 @@ fun PagerLockSettingsPage(settingsConfig: SettingsConfig) {
                 it.copy(longPressPagerLockEnabled = !it.longPressPagerLockEnabled)
             }
         },
-        shape = groupedSettingsShape(0, 2)
+        shape = groupedSettingsShape(0, 3)
     ) {
         Switch(
             checked = Settings.longPressPagerLockEnabled,
@@ -161,13 +161,32 @@ fun PagerLockSettingsPage(settingsConfig: SettingsConfig) {
                 }
             }
         } else null,
-        shape = groupedSettingsShape(1, 2)
+        shape = groupedSettingsShape(1, 3)
     ) {
         Switch(
             checked = Settings.autoUnlockPagerOnSubmit,
             enabled = Settings.longPressPagerLockEnabled,
             onCheckedChange = { Enabled ->
                 settingsConfig.update { it.copy(autoUnlockPagerOnSubmit = Enabled) }
+            }
+        )
+    }
+    AppearanceSettingRow(
+        Icon = Icons.Outlined.TouchApp,
+        Title = "Auto Lock the Pager",
+        Subtitle = "Turning this off will require manual long press to lock the pager.",
+        OnClick = if (Settings.longPressPagerLockEnabled) {
+            {
+                settingsConfig.update { it.copy(autoLockPager = !it.autoLockPager) }
+            }
+        } else null,
+        shape = groupedSettingsShape(2, 3)
+    ) {
+        Switch(
+            checked = Settings.autoLockPager,
+            enabled = Settings.longPressPagerLockEnabled,
+            onCheckedChange = { enabled ->
+                settingsConfig.update { it.copy(autoLockPager = enabled) }
             }
         )
     }

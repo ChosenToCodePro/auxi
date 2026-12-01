@@ -192,15 +192,23 @@ fun Anstate.toPoints(): Float = when (this) {
 }
 enum class BlockRole{
     NUMBER,
+    EXPONENTVALUE,
+    AVERAGECOUNT,
+    TARGETANSWER,
+    XNUMBER,
+    YNUMBER,
     NLOCKED,
     OPLOCKED,
     OPERATION,
     ANSWER,
+    COERCEDANSWER,
     SCORE,
-    PRIMARYFOREGROUND,
-    SECONDARYBACK,
+    BLOCKBACKGROUND,
     APPBG,
     OPSHBG,
+    SHAPEHINT,
+    SHAPECOERCED,
+    BUTTONS,
     TOGGLES,
     GUIDEORB
 }
@@ -208,11 +216,12 @@ enum class SoundProfiles {
     SUBMISSION,
     TIMERSTART,
     BGMUSIC,
-    `10PSCORE`,
+    TENSCORE,
     INCREMENT,
     DECREMENT,
     GACHAPULL,
-    `5STAR`,
+    GACHAPULLFINISH,
+    FIVESTAR,
     BUTTON
 }
 data class VisualState(

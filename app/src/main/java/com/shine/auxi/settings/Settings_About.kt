@@ -31,8 +31,8 @@ import com.shine.auxi.BlockRole
 import com.shine.auxi.VisualState
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.TextColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
+import com.shine.auxi.ui.theme.TextColor
 
 @Composable
 fun AboutAuxiliaryEntry(

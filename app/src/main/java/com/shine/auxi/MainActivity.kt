@@ -34,6 +34,7 @@ import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.skins.SkinRegistry
 import com.shine.auxi.skins.SkinSoundEngine
 import com.shine.auxi.ui.theme.AuxiTheme
+import com.shine.auxi.ui.theme.auxiTypography
 import com.shine.auxi.vertarc.MainAppScreen
 
 class MainActivity : ComponentActivity() {
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
             val settings by ordination.activeSettings.collectAsState()
             val activeSkin = remember(settings.auxiTheme) { SkinRegistry.resolve(settings.auxiTheme) }
             val soundEngine = remember(activeSkin) {
-                SkinSoundEngine(activeSkin)
+                SkinSoundEngine(activeSkin, context)
             }
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(soundEngine, lifecycleOwner) {
@@ -110,7 +111,9 @@ class MainActivity : ComponentActivity() {
             AuxiTheme(
                 darkTheme = useDarkTheme,
                 dynamicColor = settings.materialYou,
-                useSystemFont = settings.useSystemFont
+                useSystemFont = settings.useSystemFont,
+                typography = activeSkin.typography(auxiTypography(settings.useSystemFont)),
+                fontScaleMultiplier = activeSkin.fontScaleMultiplier
             ) {
                 CompositionLocalProvider(
                     LocalAuxiSkin provides activeSkin,

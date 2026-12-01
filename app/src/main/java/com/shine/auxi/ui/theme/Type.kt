@@ -1,7 +1,6 @@
 package com.shine.auxi.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -10,7 +9,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.R
 
-@OptIn(ExperimentalTextApi::class)
 private val GoogleSansFlexFamily = FontFamily(
     Font(
         resId = R.font.google_sans_flex_variable,

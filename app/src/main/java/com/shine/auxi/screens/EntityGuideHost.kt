@@ -2,8 +2,8 @@ package com.shine.auxi.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.staticCompositionLocalOf
 
 /** Routes a guide request to each editable entity's own in-place guide animation. */
 internal class EntityGuideRegistry {

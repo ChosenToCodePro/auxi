@@ -26,12 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,13 +46,16 @@ import com.shine.auxi.motionEasing
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.IsAuxiDarkTheme
+
 @Composable
 internal fun DoubleTapConfirmHost(
     enabled: Boolean,
     gestureEnabled: Boolean,
     longPressEnabled: Boolean,
     isPagerLocked: Boolean,
+    pagerAutoLocked: Boolean = false,
+    onLockChipProgressChanged: (Float?) -> Unit = {},
+    onLockedPagerSwipeAttempt: () -> Unit = {},
     tutorialLockRequest: Int,
     submissionVersion: Int,
     reduceMotion: Boolean,
@@ -66,7 +69,10 @@ internal fun DoubleTapConfirmHost(
     var trigger by remember { mutableIntStateOf(0) }
     val progress = remember { Animatable(0f) }
     var pagerLockHoldProgress by remember { mutableFloatStateOf(0f) }
+    var isPagerLockHoldTracking by remember { mutableStateOf(false) }
+    var isPagerLockHoldUnlock by remember { mutableStateOf(false) }
     val pagerLockReveal = remember { Animatable(0f) }
+    val pagerLockBorder = remember { Animatable(0f) }
     val pagerLockOutro = remember { Animatable(0f) }
     val pagerLockTextOutro = remember { Animatable(0f) }
     var showPagerLockedOverlay by remember { mutableStateOf(false) }
@@ -80,11 +86,36 @@ internal fun DoubleTapConfirmHost(
     val currentOnPagerLockChanged = rememberUpdatedState(onPagerLockChanged)
     val currentPagerLocked = rememberUpdatedState(isPagerLocked)
     val currentDoubleTapExclusion = rememberUpdatedState(isDoubleTapExcluded)
+    val currentLockChipProgressChanged = rememberUpdatedState(onLockChipProgressChanged)
+    val currentLockedPagerSwipeAttempt = rememberUpdatedState(onLockedPagerSwipeAttempt)
     var hostRootPosition by remember { mutableStateOf(Offset.Zero) }
     val currentHostRootPosition = rememberUpdatedState(hostRootPosition)
 
     LaunchedEffect(showOverlay) {
         onOverlayVisibilityChanged(showOverlay)
+    }
+    LaunchedEffect(
+        pagerLockBorder,
+        isPagerLocked,
+        pagerAutoLocked,
+        pagerUnlockOverlayRequest,
+        handledPagerUnlockOverlayRequest,
+        isPagerLockHoldUnlock
+    ) {
+        snapshotFlow {
+            Triple(pagerLockBorder.value, isPagerLockHoldTracking, pagerLockHoldProgress)
+        }.collect { (borderProgress, isTracking, holdProgress) ->
+            val chipProgress = when {
+                isTracking && isPagerLockHoldUnlock -> -(1f - holdProgress)
+                !isPagerLocked && pagerUnlockOverlayRequest > handledPagerUnlockOverlayRequest -> null
+                pagerAutoLocked || isPagerLocked -> 1f
+                borderProgress > 0f -> -borderProgress
+                isTracking -> holdProgress
+                borderProgress > 0f -> borderProgress
+                else -> null
+            }
+            currentLockChipProgressChanged.value(chipProgress)
+        }
     }
 
     LaunchedEffect(trigger, enabled) {
@@ -124,6 +155,22 @@ internal fun DoubleTapConfirmHost(
     LaunchedEffect(isPagerLocked, pagerUnlockOverlayRequest, reduceMotion) {
         val showUnlockMessage = !isPagerLocked &&
             pagerUnlockOverlayRequest > handledPagerUnlockOverlayRequest
+        if (showUnlockMessage) {
+            // The long press already retracted the edge alongside its hold progress.
+            pagerLockBorder.snapTo(0f)
+        } else {
+            pagerLockBorder.animateTo(
+                if (isPagerLocked) 1f else 0f,
+                tween(
+                    motionDuration(if (isPagerLocked) 260 else 850, reduceMotion),
+                    easing = motionEasing(reduceMotion)
+                )
+            )
+        }
+        if (pagerAutoLocked) {
+            showPagerLockedOverlay = false
+            return@LaunchedEffect
+        }
         if (!isPagerLocked && !showUnlockMessage) {
             showPagerLockedOverlay = false
             pagerLockReveal.snapTo(0f)
@@ -171,10 +218,18 @@ internal fun DoubleTapConfirmHost(
         if (tutorialLockRequest == 0) return@LaunchedEffect
         pagerLockHoldProgress = 0f
         val startedAt = SystemClock.uptimeMillis()
-        while (SystemClock.uptimeMillis() - startedAt < 850L) {
+        val tutorialLockStartDelayMillis = 1_100L
+        val tutorialLockProgressDurationMillis = 850L
+        while (SystemClock.uptimeMillis() - startedAt <
+            tutorialLockStartDelayMillis + tutorialLockProgressDurationMillis
+        ) {
             delay(16L.milliseconds)
-            pagerLockHoldProgress =
-                ((SystemClock.uptimeMillis() - startedAt) / 850f).coerceIn(0f, 1f)
+            val heldForMillis = SystemClock.uptimeMillis() - startedAt
+            isPagerLockHoldTracking = heldForMillis >= tutorialLockStartDelayMillis
+            pagerLockHoldProgress = (
+                (heldForMillis - tutorialLockStartDelayMillis) /
+                    tutorialLockProgressDurationMillis.toFloat()
+                ).coerceIn(0f, 1f)
         }
         pagerLockHoldProgress = 1f
         currentOnPagerLockChanged.value(true)
@@ -188,7 +243,7 @@ internal fun DoubleTapConfirmHost(
                 if (!gestureEnabled && !longPressEnabled) return@pointerInput
                 val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
                 val touchSlop = viewConfiguration.touchSlop
-                val lockIndicatorDelayMillis = 350L
+                val lockIndicatorDelayMillis = 1_100L
                 val lockIndicatorDurationMillis = 850L
                 var previousTapTime = 0L
                 var previousTapPosition = Offset.Zero
@@ -200,8 +255,13 @@ internal fun DoubleTapConfirmHost(
                     var isTap = true
                     var upPosition = down.position
                     var holdCompleted = false
+                    var reportedLockedSwipeAttempt = false
                     val downTime = SystemClock.uptimeMillis()
-                    if (longPressEnabled) pagerLockHoldProgress = 0f
+                    if (longPressEnabled) {
+                        pagerLockHoldProgress = 0f
+                        isPagerLockHoldTracking = false
+                        isPagerLockHoldUnlock = currentPagerLocked.value
+                    }
                     do {
                         val event = withTimeoutOrNull(16L) {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -210,6 +270,7 @@ internal fun DoubleTapConfirmHost(
                             if (event.changes.size > 1) {
                                 isTap = false
                                 pagerLockHoldProgress = 0f
+                                isPagerLockHoldTracking = false
                             }
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: break
@@ -217,19 +278,33 @@ internal fun DoubleTapConfirmHost(
                             if ((upPosition - down.position).getDistance() > touchSlop) {
                                 isTap = false
                                 pagerLockHoldProgress = 0f
+                                isPagerLockHoldTracking = false
+                                if (
+                                    currentPagerLocked.value &&
+                                    !reportedLockedSwipeAttempt
+                                ) {
+                                    reportedLockedSwipeAttempt = true
+                                    currentLockedPagerSwipeAttempt.value()
+                                }
                             }
                         }
                         val heldForMillis = SystemClock.uptimeMillis() - downTime
                         if (longPressEnabled && isTap && !holdCompleted) {
-                            pagerLockHoldProgress =
+                            isPagerLockHoldTracking = heldForMillis >= lockIndicatorDelayMillis
+                            pagerLockHoldProgress = if (isPagerLockHoldTracking) {
                                 ((heldForMillis - lockIndicatorDelayMillis).toFloat() /
                                     lockIndicatorDurationMillis.toFloat()).coerceIn(0f, 1f)
+                            } else 0f
                             if (heldForMillis >=
                                 lockIndicatorDelayMillis + lockIndicatorDurationMillis
                             ) {
                                 holdCompleted = true
                                 val wasLocked = currentPagerLocked.value
-                                if (wasLocked) pagerUnlockOverlayRequest++
+                                if (wasLocked) {
+                                    isPagerLockHoldTracking = false
+                                    pagerLockHoldProgress = 0f
+                                    pagerUnlockOverlayRequest++
+                                }
                                 currentOnPagerLockChanged.value(!wasLocked)
                                 pagerLockHoldProgress = 0f
                             }
@@ -239,7 +314,12 @@ internal fun DoubleTapConfirmHost(
                         }
                     } while (event?.changes?.any { it.pressed } != false)
 
-                    if (!holdCompleted) pagerLockHoldProgress = 0f
+                    if (!holdCompleted) {
+                        pagerLockHoldProgress = 0f
+                        isPagerLockHoldTracking = false
+                    } else {
+                        isPagerLockHoldTracking = false
+                    }
                     val isExcludedFromDoubleTap = currentDoubleTapExclusion.value(
                         currentHostRootPosition.value + down.position
                     )
@@ -262,42 +342,6 @@ internal fun DoubleTapConfirmHost(
             }
     ) {
         content()
-        if (pagerLockHoldProgress > 0f) {
-            val holdIndicatorColor = if (!IsAuxiDarkTheme) {
-                Color(0xFF202124)
-            } else Color.White
-            Canvas(Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val holdProgress = pagerLockHoldProgress.coerceIn(0f, 1f)
-                if (holdProgress > 0f) {
-                    val startRadius = hypot(size.width.toDouble(), size.height.toDouble())
-                        .toFloat() / 2f + 24.dp.toPx()
-                    val radius = startRadius * (1f - holdProgress)
-                    val edgeProgress = (
-                        (startRadius - size.minDimension / 2f) / startRadius
-                    ).coerceIn(0f, 1f)
-                    val opacity = if (holdProgress <= edgeProgress) {
-                        0.25f * (holdProgress / edgeProgress.coerceAtLeast(0.001f))
-                    } else {
-                        0.25f + 0.75f *
-                            ((holdProgress - edgeProgress) / (1f - edgeProgress).coerceAtLeast(0.001f))
-                    }.coerceIn(0f, 1f)
-                    if (radius > 0f) {
-                        drawCircle(
-                            holdIndicatorColor.copy(alpha = 0.20f * opacity),
-                            radius,
-                            center
-                        )
-                        drawCircle(
-                            holdIndicatorColor.copy(alpha = 0.75f * opacity),
-                            radius,
-                            center,
-                            style = Stroke(width = 3.dp.toPx())
-                        )
-                    }
-                }
-            }
-        }
         if (showPagerLockedOverlay) {
             Box(
                 modifier = Modifier

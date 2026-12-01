@@ -1,8 +1,10 @@
 package com.shine.auxi.skins
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import com.shine.auxi.SoundProfiles
@@ -15,11 +17,14 @@ import kotlin.random.Random
 
 /** Plays only the sound definitions supplied by the currently active skin. */
 class SkinSoundEngine(
-    private val skin: AuxiSkin
+    private val skin: AuxiSkin,
+    context: Context
 ) {
+    private val context = context.applicationContext
     private val lock = Any()
     private val callbackHandler = Handler(Looper.getMainLooper())
     private val activeEffects = mutableMapOf<SoundProfiles, AudioTrack>()
+    private val activeMediaEffects = mutableMapOf<SoundProfiles, MediaPlayer>()
     private var backgroundTrack: AudioTrack? = null
     private var enabled = false
     private var foreground = false
@@ -43,7 +48,18 @@ class SkinSoundEngine(
         if (profile == SoundProfiles.DECREMENT) stopEffectLocked(SoundProfiles.INCREMENT)
         val existing = activeEffects[profile]
         if (existing?.playState == AudioTrack.PLAYSTATE_PLAYING) return
+        val existingMedia = activeMediaEffects[profile]
+        if (existingMedia?.isPlaying == true) return
+        if (existingMedia != null) {
+            activeMediaEffects.remove(profile)
+            runCatching { existingMedia.release() }
+        }
         existing?.release()
+
+        definition.rawResourceId?.let { resourceId ->
+            playResourceLocked(profile, resourceId, definition.gain)
+            return
+        }
 
         val samples = synthesize(definition)
         if (samples.isEmpty()) return
@@ -93,15 +109,41 @@ class SkinSoundEngine(
         val configuredGain = baseGain
             ?: skin.soundProfile(SoundProfiles.BGMUSIC)?.gain
             ?: return
-        val ducking = if (activeEffects.isEmpty()) 1f else 0.24f
+        val ducking = if (activeEffects.isEmpty() && activeMediaEffects.isEmpty()) 1f else 0.24f
         runCatching { track.setVolume((configuredGain * ducking).coerceIn(0f, 1f)) }
     }
 
     private fun stopEffectLocked(profile: SoundProfiles) {
-        val track = activeEffects.remove(profile) ?: return
-        runCatching { track.stop() }
-        runCatching { track.release() }
+        activeEffects.remove(profile)?.let { track ->
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+        activeMediaEffects.remove(profile)?.let { player ->
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
         updateBackgroundVolumeLocked()
+    }
+
+    private fun playResourceLocked(profile: SoundProfiles, resourceId: Int, gain: Float) {
+        val player = runCatching { MediaPlayer.create(context, resourceId) }.getOrNull() ?: return
+        player.setVolume(gain.coerceIn(0f, 1f), gain.coerceIn(0f, 1f))
+        activeMediaEffects[profile] = player
+        updateBackgroundVolumeLocked()
+        player.setOnCompletionListener { completedPlayer ->
+            synchronized(lock) {
+                if (activeMediaEffects[profile] === completedPlayer) {
+                    activeMediaEffects.remove(profile)
+                    runCatching { completedPlayer.release() }
+                    updateBackgroundVolumeLocked()
+                }
+            }
+        }
+        runCatching { player.start() }.onFailure {
+            activeMediaEffects.remove(profile)
+            runCatching { player.release() }
+            updateBackgroundVolumeLocked()
+        }
     }
 
     private fun stopAllLocked() {
@@ -110,6 +152,11 @@ class SkinSoundEngine(
             runCatching { track.release() }
         }
         activeEffects.clear()
+        activeMediaEffects.values.toList().forEach { player ->
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
+        activeMediaEffects.clear()
         backgroundTrack?.let { track ->
             runCatching { track.stop() }
             runCatching { track.release() }

@@ -1,7 +1,6 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.shine.auxi
 
+import com.shine.auxi.skins.SkinButtonColors
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -490,6 +489,7 @@ internal fun SubmissionCompletionOverlay(
                     )
                 }
                 Button(
+                    colors = SkinButtonColors(),
                     enabled = !isReviewing,
                     onClick = {
                         playSoundProfile(SoundProfiles.BUTTON)

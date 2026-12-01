@@ -1,4 +1,6 @@
 package com.shine.auxi.onboard
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -54,13 +56,14 @@ import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.Primary
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
-import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.Primary
+
 internal val OnboardingOrbEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 @SuppressLint("UseOfNonLambdaOffsetOverload")
 @Composable
@@ -307,6 +310,7 @@ fun OnboardingWelcome(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
+                        colors = SkinButtonColors(),
                         onClick = { playSoundProfile(SoundProfiles.BUTTON); onGetStarted() },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -318,6 +322,7 @@ fun OnboardingWelcome(
                         Text("Get Started")
                     }
                     OutlinedButton(
+                        colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
                         onClick = { playSoundProfile(SoundProfiles.BUTTON); onSkip() },
                         modifier = Modifier
                             .fillMaxWidth()
