@@ -96,7 +96,8 @@ internal fun ProfileAccountCard(
     onSignedOut: suspend () -> Unit,
     scope: CoroutineScope,
     nicknameSyncJob: MutableState<Job?>,
-    online: Boolean
+    online: Boolean,
+    compactLandscape: Boolean = false
 ) {
     val playSoundProfile = LocalSoundProfilePlayer.current
     val context = LocalContext.current
@@ -507,15 +508,15 @@ internal fun ProfileAccountCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(28.dp)
+            .padding(vertical = if (compactLandscape) 2.dp else 5.dp),
+        shape = RoundedCornerShape(if (compactLandscape) 22.dp else 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(horizontal = if (compactLandscape) 14.dp else 24.dp, vertical = if (compactLandscape) 10.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 2.dp else 5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -536,7 +537,7 @@ internal fun ProfileAccountCard(
             Icon(
                 painter = painterResource(R.drawable.account_circle),
                 contentDescription = "Profile avatar",
-                modifier = Modifier.size(64.dp)
+                modifier = Modifier.size(if (compactLandscape) 48.dp else 64.dp)
             )
             ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
                 AnimatedVisibility(
@@ -773,7 +774,7 @@ internal fun ProfileAccountCard(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ProfileStat(
@@ -797,7 +798,7 @@ internal fun ProfileAccountCard(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 60.dp),
+                            .heightIn(min = if (compactLandscape) 46.dp else 60.dp),
                         Outlined = false,
                         ButtonShape = groupedSettingsShape(0, 3),
                         MorphShape = false,
@@ -811,7 +812,7 @@ internal fun ProfileAccountCard(
                             status = ""
                             view = ProfileView.SIGN_UP
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (compactLandscape) 46.dp else 60.dp),
                         Outlined = false,
                         ButtonShape = groupedSettingsShape(1, 3),
                         MorphShape = false,
@@ -825,7 +826,7 @@ internal fun ProfileAccountCard(
                         Label = "Sign out",
                         Enabled = false,
                         Outlined = true,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (compactLandscape) 46.dp else 60.dp),
                         ButtonShape = groupedSettingsShape(0, 2),
                         MorphShape = false,
                         PressedNeighborOffsetY = if (IsProfileSettingsActionPressed) (-3).dp else 0.dp,
@@ -875,7 +876,7 @@ internal fun ProfileAccountCard(
                     Outlined = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp),
+                        .heightIn(min = if (compactLandscape) 46.dp else 60.dp),
                     ButtonShape = groupedSettingsShape(
                         if (signedIn) 1 else 2,
                         if (signedIn) 2 else 3

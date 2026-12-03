@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -74,6 +77,7 @@ import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
 import com.shine.auxi.skins.SkinIconButtonColors
 import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import com.shine.auxi.ui.theme.TextColor
@@ -280,6 +284,8 @@ fun TopBar(
     pagerLocked: Boolean = false,
     lockChipProgress: Float? = null,
     profileIconTint: Color? = null,
+    rightHandedLayout: Boolean = true,
+    onToggleHandedness: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
     onAccountSignIn: suspend () -> Unit,
@@ -322,8 +328,13 @@ fun TopBar(
     var openSettingsAfterClose by remember { mutableStateOf(false) }
     var profileIconCenter by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var profileCardSize by remember { mutableStateOf(IntSize.Zero) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var scoreBounds by remember { mutableStateOf(Rect.Zero) }
+    val tabletLandscape = with(LocalDensity.current) {
+        rootSize.width > rootSize.height && rootSize.width.toDp() >= 600.dp
+    }
+    val profileCardEdgePadding = if (tabletLandscape) 12.dp else 20.dp
     suspend fun dockOfflineDot() {
         dockedOffline = true
         offlineDotProgress.snapTo(0f)
@@ -702,6 +713,20 @@ fun TopBar(
             }
             Spacer(Modifier.weight(1f))
             val playSoundProfile = LocalSoundProfilePlayer.current
+            if (tabletLandscape) {
+                Button(
+                    colors = SkinButtonColors(),
+                    shapes = ButtonDefaults.shapes(),
+                    onClick = {
+                        playSoundProfile(SoundProfiles.BUTTON)
+                        onToggleHandedness()
+                    }
+                ) {
+                    Text(
+                        if (rightHandedLayout) "Switch to Left Hand" else "Switch to Right Hand"
+                    )
+                }
+            }
             IconButton(
                 colors = SkinIconButtonColors(filled = false),
                 onClick = { playSoundProfile(SoundProfiles.BUTTON); isProfileExpanded = true },
@@ -731,18 +756,21 @@ fun TopBar(
             )
             Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(20.dp)
-                    .widthIn(max = 420.dp)
+                    .align(if (tabletLandscape) Alignment.CenterEnd else Alignment.Center)
+                    .padding(if (tabletLandscape) 12.dp else 20.dp)
+                    .widthIn(max = if (tabletLandscape) 360.dp else 420.dp)
+                    .onSizeChanged { profileCardSize = it }
                     .graphicsLayer {
                         val progress = profileProgress.value
                         val scale = 0.06f + 0.94f * progress
                         scaleX = scale
                         scaleY = scale
-                        translationX =
-                            (profileIconCenter.x - rootSize.width / 2f) * (1f - progress)
-                        translationY =
-                            (profileIconCenter.y - rootSize.height / 2f) * (1f - progress)
+                        val targetCenterX = if (tabletLandscape) {
+                            rootOrigin.x + rootSize.width - profileCardEdgePadding.toPx() - profileCardSize.width / 2f
+                        } else rootOrigin.x + rootSize.width / 2f
+                        val targetCenterY = rootOrigin.y + rootSize.height / 2f
+                        translationX = (profileIconCenter.x - targetCenterX) * (1f - progress)
+                        translationY = (profileIconCenter.y - targetCenterY) * (1f - progress)
                         alpha = progress
                     }
             ) {
@@ -755,7 +783,8 @@ fun TopBar(
                     onSignedOut = onSignedOut,
                     scope = profileCoroutineScope,
                     nicknameSyncJob = accountNicknameSyncJob,
-                    online = online
+                    online = online,
+                    compactLandscape = tabletLandscape
                 )
             }
         }

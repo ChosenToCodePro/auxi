@@ -208,11 +208,23 @@ private fun ThemePreviewWindow(themeId: String) {
                             ItemHeight = 80.dp,
                             State = operationState,
                             BackgroundSlot = { visualState ->
-                                activeTheme.DrawOperationShapeBackground(
-                                    operationValue = visualState.Value.orEmpty(),
-                                    rotationTicks = visualState.RotationTicks ?: visualState.ActiveIndex,
-                                    modifier = Modifier.size(196.dp)
-                                )
+                                val rotationTicks =
+                                    visualState.RotationTicks ?: visualState.ActiveIndex
+                                if (activeTheme.id == "RubyDung") {
+                                    activeTheme.DrawBackground(
+                                        state = visualState.copy(
+                                            Role = BlockRole.SHAPECOERCED,
+                                            RotationTicks = rotationTicks
+                                        ),
+                                        modifier = Modifier.size(196.dp)
+                                    )
+                                } else {
+                                    activeTheme.DrawOperationShapeBackground(
+                                        operationValue = visualState.Value.orEmpty(),
+                                        rotationTicks = rotationTicks,
+                                        modifier = Modifier.size(196.dp)
+                                    )
+                                }
                             },
                             VertScrollEnabled = true,
                             TouchInput = false,

@@ -278,6 +278,7 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
             }
             BlockRole.SCORE -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 4, Color = Primary)
             BlockRole.APPBG -> LavaBackground(modifier = modifier, state = state.NumberState, CustomColor = state.Tint)
+            BlockRole.INFOCONTAINER -> Unit
             BlockRole.TOGGLES -> Unit
             BlockRole.BUTTONS -> Unit
             BlockRole.GUIDEORB -> DrawGuideOrb(state, modifier)
@@ -484,7 +485,8 @@ fun LavaBackground(
     state: Anstate = Anstate.INVALID,
     CustomColor: Color? = null,
     speedMultiplier: Float = 1f,
-    waxAlpha: Float = 0.20f
+    waxAlpha: Float = 0.20f,
+    blobScale: Float = 1f
 ) {
     val reduceMotion = LocalReduceMotion.current
     val backgroundTopInset = LocalPageBackgroundTopInset.current
@@ -562,7 +564,8 @@ fun LavaBackground(
         blobs.update(
             t = time.value,
             size = size,
-            density = density
+            density = density,
+            scale = blobScale
         )
         if (lava != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             drawRect(lava.brushFor(blobs, StateColors, waxAlpha))
@@ -576,7 +579,7 @@ private class LavaBlobs {
     val y = FloatArray(BLOB_COUNT)
     val radius = FloatArray(BLOB_COUNT)
     val stretch = FloatArray(BLOB_COUNT)
-    fun update(t: Float, size: Size, density: Float) {
+    fun update(t: Float, size: Size, density: Float, scale: Float) {
         val twoPi = 2f * PI.toFloat()
         val timeMillis = t * 1000f
         LAVA_BLOBS.forEachIndexed { i, blob ->
@@ -586,7 +589,7 @@ private class LavaBlobs {
 
             x[i] = (blob.x + 0.05f * sway) * size.width
             y[i] = (0.5f - blob.travel * sin(climb)) * size.height
-            radius[i] = blob.radius * density * (1f + 0.09f * breath)
+            radius[i] = blob.radius * density * scale * (1f + 0.16f * breath)
             stretch[i] = 1f + 0.4f * abs(cos(climb))
         }
     }

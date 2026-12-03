@@ -6,11 +6,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -46,10 +49,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import com.shine.auxi.Anstate
 import com.shine.auxi.BlockRole
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ScreenRarity
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
@@ -266,6 +271,14 @@ fun GridPuzzleScreen(
         mutableIntStateOf(profile.ResetGeneration)
     }
     val gameIsComplete = isWon || turnsLeft <= 0
+    val playSoundProfile = com.shine.auxi.skins.LocalSoundProfilePlayer.current
+
+    LaunchedEffect(isWon, Reveal, isIntroComplete) {
+        if (isWon && Reveal == null && isIntroComplete) {
+            delay(motionDuration(250, ReduceMotion).toLong().milliseconds)
+            playSoundProfile(SoundProfiles.SUBMISSION)
+        }
+    }
 
     LaunchedEffect(profile) {
         IntroProgress.snapTo(0f)
@@ -388,21 +401,24 @@ fun GridPuzzleScreen(
             )
         }
         AdaptivePageContent {
+        val tabletLandscape = LocalAdaptiveWindowProfile.current.supports(
+            AdaptiveContentProfile.TabletLandscape
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = 16.dp,
+                    start = if (tabletLandscape) 0.dp else 16.dp,
                     top = 16.dp,
-                    end = 16.dp,
+                    end = if (tabletLandscape) 0.dp else 16.dp,
                     bottom = ColorPickerBottomPadding + 64.dp + 12.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            val infoPanel: @Composable () -> Unit = { InfoContainer(
+                state = if (isWon) Anstate.VALID else Anstate.INVALID,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 SpecialDifficultyPill()
                 Text(
@@ -415,24 +431,21 @@ fun GridPuzzleScreen(
                             )
                         }
                     },
-                    color = TextColor,
-                    style = MaterialTheme.typography.displaySmall,
+                    style = AdaptiveTitleStyle(),
                     textAlign = TextAlign.Center
                 )
                 Text(
                     text = "Turns Left: $turnsLeft",
-                    color = TextColor,
                     style = MaterialTheme.typography.bodyLarge
                 )
                 Text(
                     text = "Resets Left: ${profile.resetsRemaining}",
-                    color = TextColor,
                     style = MaterialTheme.typography.bodyLarge
                 )
-            }
+            } }
 
+            val puzzleGrid: @Composable () -> Unit = {
             Spacer(Modifier.size(16.dp))
-
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -539,7 +552,7 @@ fun GridPuzzleScreen(
                     Text(
                         text = if (isWon) "VICTORY!" else "FAILED",
                         color = if (isWon) Color(0xFF4CAF50) else Color(0xFFF44336),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = AdaptiveTitleStyle(),
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .offset(y = CompletionOffset.value.dp)
@@ -549,8 +562,9 @@ fun GridPuzzleScreen(
             }
 
             Spacer(Modifier.size(16.dp))
+            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val colorPicker: @Composable () -> Unit = { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColorType.entries.forEach { colorType ->
                     val isSelected = selectedColor == colorType
                     Box(
@@ -567,6 +581,52 @@ fun GridPuzzleScreen(
                             }
                     )
                 }
+            } }
+            if (tabletLandscape) {
+                HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val sidePadding = maxWidth * 0.05f
+                    val infoAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                    val puzzleAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(infoAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = infoAlignment
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            infoPanel()
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(puzzleAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            puzzleGrid()
+                            colorPicker()
+                        }
+                    }
+                }
+                }
+            } else {
+                infoPanel()
+                puzzleGrid()
+                colorPicker()
             }
         }
         }

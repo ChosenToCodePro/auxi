@@ -17,8 +17,10 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.OnboardingMotionEasing
+import com.shine.auxi.Anstate
+import com.shine.auxi.screens.InfoContainer
+import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.groupedSettingsShape
@@ -97,7 +102,11 @@ fun OnboardingWelcome(
         )
         buttonsVisible = true
     }
-    Box(modifier = modifier.fillMaxSize().background(backgroundColor)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(backgroundColor)) {
+        val tabletLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        val actionButtonWidth = if (tabletLandscape) {
+            (maxWidth * 0.5f - 40.dp).coerceAtMost(320.dp)
+        } else (maxWidth - 56.dp).coerceAtLeast(0.dp)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val progress = succession.value
             val colorPhaseCount = 4f
@@ -242,25 +251,41 @@ fun OnboardingWelcome(
                 }
             }
         }
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .widthIn(350.dp)
-                .padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            OnboardingFloatingText(
-                text = "Auxiliary",
-                style = MaterialTheme.typography.displaySmall,
-                progress = titleProgress
-            )
-            Spacer(Modifier.height(8.dp))
-            OnboardingFloatingText(
-                text = "Coding Logic Back to Us",
-                style = MaterialTheme.typography.titleMedium,
-                progress = subtitleProgress
-            )
+        val titleContent: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                OnboardingFloatingText(
+                    text = "Auxiliary",
+                    style = MaterialTheme.typography.displaySmall,
+                    progress = titleProgress
+                )
+                Spacer(Modifier.height(8.dp))
+                OnboardingFloatingText(
+                    text = "Coding Logic Back to Us",
+                    style = MaterialTheme.typography.titleMedium,
+                    progress = subtitleProgress
+                )
+            }
+        }
+        if (tabletLandscape) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart).fillMaxWidth(0.5f).fillMaxHeight()
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (LocalAuxiSkin.current.id == "RubyDung") {
+                    if (titleProgress > 0f) {
+                        InfoContainer(state = Anstate.INVALID) { titleContent() }
+                    }
+                } else titleContent()
+            }
+        } else {
+            Box(
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) { titleContent() }
         }
         val GetStartedInteraction = remember { MutableInteractionSource() }
         val SkipInteraction = remember { MutableInteractionSource() }
@@ -285,10 +310,10 @@ fun OnboardingWelcome(
         AnimatedVisibility(
             visible = buttonsVisible,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(if (tabletLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                .fillMaxWidth(if (tabletLandscape) 0.5f else 1f)
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp)
+                .padding(horizontal = if (tabletLandscape) 20.dp else 28.dp)
                 .padding(bottom = 12.dp),
             enter = slideInVertically(
                 animationSpec = tween(
@@ -307,13 +332,13 @@ fun OnboardingWelcome(
                     modifier = Modifier
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = if (tabletLandscape) Alignment.End else Alignment.CenterHorizontally
                 ) {
                     Button(
                         colors = SkinButtonColors(),
                         onClick = { playSoundProfile(SoundProfiles.BUTTON); onGetStarted() },
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(actionButtonWidth)
                             .heightIn(min = 60.dp)
                             .offset(y = GetStartedNeighborOffset),
                         shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(0, 2)),
@@ -325,7 +350,7 @@ fun OnboardingWelcome(
                         colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
                         onClick = { playSoundProfile(SoundProfiles.BUTTON); onSkip() },
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(actionButtonWidth)
                             .heightIn(min = 60.dp)
                             .offset(y = SkipNeighborOffset),
                         shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(1, 2)),

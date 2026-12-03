@@ -5,11 +5,13 @@ import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -362,36 +364,41 @@ private fun AverageTogglePuzzleContent(
             modifier = Modifier.fillMaxSize()
         )
         AdaptivePageContent {
+        val tabletLandscape = LocalAdaptiveWindowProfile.current.supports(
+            AdaptiveContentProfile.TabletLandscape
+        )
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(top = 20.dp)
-                .padding(
-                    bottom = if (useToggleFormatInstead) 20.dp else submitFooterClearance
-                ),
+                .then(if (tabletLandscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .then(if (tabletLandscape) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(top = if (tabletLandscape) 0.dp else 20.dp)
+                .padding(bottom = if (useToggleFormatInstead) 20.dp else submitFooterClearance),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            DifficultyChip(
-                state = assessmentState
-            )
-            Text(
-                text = "Target Average: ${targetAverage.Display}",
-                style = MaterialTheme.typography.headlineMedium,
-                color = TextColor,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "With ${targetCount.Display} ${if (targetCount.Value == "1") "number" else "numbers"} on.",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextColor,
-                textAlign = TextAlign.Center
-            )
+            val targetInfo: @Composable () -> Unit = { InfoContainer(
+                state = assessmentState,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                DifficultyChip(
+                    state = assessmentState,
+                    useDayNightTextColor = true
+                )
+                Text(
+                    text = "Target Average: ${targetAverage.Display}",
+                    style = AdaptiveTitleStyle(),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "With ${targetCount.Display} ${if (targetCount.Value == "1") "number" else "numbers"} on.",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center
+                )
+            } }
 
-            Box(
+            val targetBlock: @Composable () -> Unit = { Box(
                 modifier = Modifier
                     .requiredWidth(targetBlockWidth)
                     .height(targetEquationHeight),
@@ -445,9 +452,9 @@ private fun AverageTogglePuzzleContent(
                         }.coerceAtLeast(0)
                     )
                 }
-            }
+            } }
 
-            Column(
+            val dialPad: @Composable () -> Unit = { Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
@@ -555,6 +562,48 @@ private fun AverageTogglePuzzleContent(
                         }
                     )
                 }
+            } }
+            if (tabletLandscape) {
+                HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val sidePadding = maxWidth * 0.05f
+                    val targetAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                    val sourceAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(targetAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = targetAlignment
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            targetInfo()
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                targetBlock()
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(sourceAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        dialPad()
+                    }
+                }
+                }
+            } else {
+                targetInfo()
+                targetBlock()
+                dialPad()
             }
         }
         }

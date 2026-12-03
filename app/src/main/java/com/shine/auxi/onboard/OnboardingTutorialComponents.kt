@@ -1,9 +1,17 @@
 package com.shine.auxi.onboard
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -13,11 +21,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -45,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.Anstate
@@ -64,6 +75,9 @@ import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.ExpressionTargetBlock
+import com.shine.auxi.screens.InfoContainer
+import com.shine.auxi.screens.HandednessSwapLayout
+import com.shine.auxi.screens.LocalRightHandedLayout
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.rememberWheelRotationTicks
@@ -80,6 +94,45 @@ import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+
+@Composable
+internal fun OnboardingHandednessControl(
+    modifier: Modifier = Modifier,
+    rightHanded: Boolean,
+    onToggleHandedness: () -> Unit
+) {
+    val playSoundProfile = LocalSoundProfilePlayer.current
+    val buttonWidth by animateDpAsState(
+        targetValue = if (rightHanded) 210.dp else 250.dp,
+        animationSpec = tween(300),
+        label = "onboardingHandednessButtonWidth"
+    )
+    Box(
+        modifier = modifier.animateContentSize(),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Button(
+            colors = SkinButtonColors(),
+            shapes = ButtonDefaults.shapes(),
+            onClick = {
+                playSoundProfile(SoundProfiles.BUTTON)
+                onToggleHandedness()
+            },
+            modifier = Modifier.width(buttonWidth)
+        ) {
+            AnimatedContent(
+                targetState = rightHanded,
+                transitionSpec = {
+                    slideInHorizontally { if (targetState) -it / 3 else it / 3 } + fadeIn() togetherWith
+                        slideOutHorizontally { if (targetState) it / 3 else -it / 3 } + fadeOut()
+                },
+                label = "onboardingHandednessLabel"
+            ) { isRightHanded ->
+                Text(if (isRightHanded) "Switch to Left Hand" else "Switch to Right Hand")
+            }
+        }
+    }
+}
 
 @Composable
 internal fun OnboardingColorStatusRow(
@@ -193,7 +246,10 @@ internal fun OnboardingExpressionBlock(
     YTouchInput: Boolean,
     OPTouchInput: Boolean,
     Config: ProbGenConf,
-    Theme: AuxiTheme? = null
+    Theme: AuxiTheme? = null,
+    infoTitle: String? = null,
+    infoSubtitle: String? = null,
+    infoSupportingText: String? = null
 ) {
     val activeTheme = Theme ?: LocalAuxiSkin.current
     val EffectiveNumberItems = remember(Config.NumberRange) {
@@ -222,7 +278,10 @@ internal fun OnboardingExpressionBlock(
         OPTouchInput = OPTouchInput,
         NumberItems = EffectiveNumberItems,
         AnswerLibraries = DisplayAnswerLibraries,
-        TargetAType = Config.TargetAType
+        TargetAType = Config.TargetAType,
+        infoTitle = infoTitle,
+        infoSubtitle = infoSubtitle,
+        infoSupportingText = infoSupportingText
     )
 }
 
@@ -242,7 +301,10 @@ private fun OnboardingExpressionBlockContent(
     OPTouchInput: Boolean,
     NumberItems: List<MathItemSource>,
     AnswerLibraries: List<List<MathItemSource>>,
-    TargetAType: AssessmentType
+    TargetAType: AssessmentType,
+    infoTitle: String?,
+    infoSubtitle: String?,
+    infoSupportingText: String?
 ) {
     val reduceMotion = LocalReduceMotion.current
     val InitX = remember(BlockState, XScrolling, NumberItems, BlockState.HasXInitialRollCompleted) {
@@ -391,24 +453,29 @@ private fun OnboardingExpressionBlockContent(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val tabletLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        val targetInfo: @Composable () -> Unit = { InfoContainer(state = CurrentState, modifier = Modifier.fillMaxWidth()) {
+            infoTitle?.let { Text(it, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center) }
+            infoSubtitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
+            infoSupportingText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
             Text(
                 text = "Target Number:",
                 style = MaterialTheme.typography.displaySmall,
-                color = TextColor,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = BlockState.TargetValue.Display,
                 style = MaterialTheme.typography.displayLarge,
-                color = TextColor,
                 textAlign = TextAlign.Center
             )
-            ExpressionTargetBlock(
+        } }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val targetBlock: @Composable () -> Unit = { ExpressionTargetBlock(
                 Theme = Theme,
                 AnsScrolling = AnsScrolling,
                 BlockState = BlockState,
@@ -426,8 +493,8 @@ private fun OnboardingExpressionBlockContent(
                 TargetListState = TargetListState,
                 CurrentState = CurrentState,
                 CoercionActivity = answerCoercionActivity
-            )
-            OnboardingExpressionSourceBlock(
+            ) }
+            val sourceBlock: @Composable () -> Unit = { OnboardingExpressionSourceBlock(
                 Theme = Theme,
                 CurrentState = CurrentState,
                 XScrolling = XScrolling,
@@ -441,7 +508,39 @@ private fun OnboardingExpressionBlockContent(
                 XListState = XListState,
                 YListState = YListState,
                 OPListState = OPListState
-            )
+            ) }
+            if (tabletLandscape) {
+                HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val sidePadding = maxWidth * 0.05f
+                        val targetAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                        val sourceAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                        Box(
+                            Modifier.fillMaxWidth(0.5f).fillMaxHeight().align(targetAlignment)
+                                .padding(horizontal = sidePadding),
+                            contentAlignment = targetAlignment
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(top = 56.dp),
+                                horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                targetInfo()
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { targetBlock() }
+                            }
+                        }
+                        Box(
+                            Modifier.fillMaxWidth(0.5f).fillMaxHeight().align(sourceAlignment)
+                                .padding(horizontal = sidePadding),
+                            contentAlignment = Alignment.Center
+                        ) { sourceBlock() }
+                    }
+                }
+            } else {
+                targetInfo()
+                targetBlock()
+                sourceBlock()
+            }
         }
     }
 }
@@ -639,7 +738,8 @@ internal fun OnboardingMorphButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    outlined: Boolean = false
+    outlined: Boolean = false,
+    labelTextStyle: TextStyle? = null
 ) {
     val playSound = LocalSoundProfilePlayer.current
     val buttonHeight = if (compact) 42.dp else 60.dp
@@ -653,7 +753,9 @@ internal fun OnboardingMorphButton(
             modifier = buttonModifier,
             shapes = buttonShapes,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        ) { Text(label) }
+        ) {
+            if (labelTextStyle == null) Text(label) else Text(label, style = labelTextStyle)
+        }
     } else {
         Button(
             colors = SkinButtonColors(),
@@ -663,7 +765,9 @@ internal fun OnboardingMorphButton(
             shapes = buttonShapes,
             contentPadding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 else ButtonDefaults.contentPaddingFor(buttonHeight)
-        ) { Text(label) }
+        ) {
+            if (labelTextStyle == null) Text(label) else Text(label, style = labelTextStyle)
+        }
     }
 }
 

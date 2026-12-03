@@ -130,7 +130,7 @@ data class TargetScreenE(
             ?: error("Target assessment has no generated problem state.")
         ExpressionBlock(
             GradeContent = { state, interactionKey ->
-                DifficultyChip(state)
+                DifficultyChip(state, useDayNightTextColor = true)
             },
             BlockState = blockState,
             NumberItems = assessment.numberItems,

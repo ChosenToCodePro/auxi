@@ -241,7 +241,7 @@ fun MathAssessment(
                 if (TextProgress > 0f) {
                     Text(
                         text = "Complete!",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = AdaptiveTitleStyle(),
                         color = TextColor,
                         modifier = Modifier
                             .padding(16.dp)
@@ -516,19 +516,20 @@ private fun EquationPage(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            InfoContainer(state = combinedState, modifier = Modifier.fillMaxWidth()) {
             DifficultyChip(
-                state = combinedState
+                state = combinedState,
+                useDayNightTextColor = true
             )
             Text(
                 text = "Balance the Equation",
-                style = MaterialTheme.typography.displaySmall,
-                color = TextColor
+                style = AdaptiveTitleStyle(),
             )
             Text(
                 text = "Stage ${PageIndex + 1} of $PageCount",
-                style = MaterialTheme.typography.titleLarge,
-                color = TextColor
+                style = MaterialTheme.typography.titleLarge
             )
+            }
             BlockStates.forEach { BlockState ->
                 EquationBlock(
                     BlockState = BlockState,

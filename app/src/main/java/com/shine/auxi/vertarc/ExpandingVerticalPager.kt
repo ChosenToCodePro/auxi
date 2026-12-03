@@ -10,10 +10,12 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -111,7 +113,7 @@ fun ExpandingVerticalPager(
     onLongPressPagerTutorialLock: () -> Unit = {},
     deck: List<DeckEntry> = emptyList(),
     pageCount: Int = deck.size,
-    HorizontalPagerEnabled: Boolean = true,
+    HorizontalPagerEnabled: Boolean = false,
     DemoModeEnabled: Boolean = false,
     Online: Boolean = false,
     IsSyncing: Boolean = false,
@@ -145,6 +147,8 @@ fun ExpandingVerticalPager(
     onSignOut: suspend () -> Unit,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
+    rightHandedLayout: Boolean = true,
+    onToggleHandedness: () -> Unit = {},
     pageOverlayContent: @Composable (
         pageIndex: Int,
         isCurrentPage: Boolean,
@@ -530,12 +534,14 @@ fun ExpandingVerticalPager(
             pagerLocked = PagerLocked,
             lockChipProgress = PagerLockChipProgress,
             profileIconTint = LocalAuxiSkin.current.pageContentForeground(pagerState.settledPage),
+            rightHandedLayout = rightHandedLayout,
             scoreListState = scoreListState,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { topBarHeightPx = it.height },
             onSettingsClick = onSettingsClick,
             onProfileCardVisibilityChanged = onProfileCardVisibilityChanged,
+            onToggleHandedness = onToggleHandedness,
             onAccountSignIn = onAccountSignIn,
             onSignedOut = onSignOut
         )
@@ -546,6 +552,7 @@ fun ExpandingVerticalPager(
             horizontalPagerEnabled = HorizontalPagerEnabled,
             homeButtonRefreshEnabled = HomeButtonRefreshEnabled,
             showSubmitButton = ShowSubmitButton,
+            rightHandedLayout = rightHandedLayout,
             onSubmitEnabled = isSubmitEnabled,
             onSubmit = onSubmitCurrentPage,
             onResetEnabled = isResetEnabled,
@@ -659,6 +666,7 @@ private fun BottomPagerControls(
     horizontalPagerEnabled: Boolean,
     homeButtonRefreshEnabled: Boolean,
     showSubmitButton: Boolean,
+    rightHandedLayout: Boolean,
     onSubmitEnabled: (Int) -> Boolean,
     onSubmit: (Int) -> Unit,
     onResetEnabled: (Int) -> Boolean,
@@ -693,9 +701,10 @@ private fun BottomPagerControls(
         label = "SubmitButtonSidePush"
     )
 
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    val tabletLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
     Row(
-        modifier = modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = bottomControlPadding)
             .height(64.dp),
@@ -786,7 +795,46 @@ private fun BottomPagerControls(
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (showSubmitButton) {
+                        if (showSubmitButton && tabletLandscape) {
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                                val submitButtonWidth = maxWidth * 0.58f
+                                val submitButtonOffset by animateDpAsState(
+                                    targetValue = if (rightHandedLayout) {
+                                        maxWidth - submitButtonWidth
+                                    } else 0.dp,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(320, reduceMotion),
+                                        easing = motionEasing(reduceMotion)
+                                    ),
+                                    label = "landscapeSubmitHandednessPosition"
+                                )
+                                Button(
+                                    colors = SkinButtonColors(),
+                                    onClick = {
+                                        playSoundProfile(SoundProfiles.BUTTON)
+                                        if (pagerState.currentPage == pageIndex &&
+                                            !pagerState.isScrollInProgress
+                                        ) {
+                                            onSubmit(pageIndex)
+                                        }
+                                    },
+                                    enabled = submitAvailable,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .offset(x = submitButtonOffset)
+                                        .width(submitButtonWidth)
+                                        .padding(horizontal = submitHomeSqueeze + submitResetSqueeze)
+                                        .height(56.dp)
+                                        .graphicsLayer {
+                                            scaleY = submitPressScale
+                                            alpha = submitAlpha
+                                        },
+                                    interactionSource = submitInteractionSource
+                                ) {
+                                    Text("Submit", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        } else if (showSubmitButton) {
                             Button(
                                 colors = SkinButtonColors(),
                                 onClick = {
@@ -849,6 +897,7 @@ private fun BottomPagerControls(
                 }
             }
         }
+    }
     }
 }
 

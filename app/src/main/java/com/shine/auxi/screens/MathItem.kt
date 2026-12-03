@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1080,7 +1081,11 @@ private fun SingleNumberColumn(
                                         lineHeight = TextSize * 1.15f
                                     )
                                 ),
-                                color = item.TextColor ?: BackgroundColor
+                                color = if (LocalInfoContainerActive.current) {
+                                    LocalContentColor.current
+                                } else {
+                                    item.TextColor ?: BackgroundColor
+                                }
                             )
                         }
                     }

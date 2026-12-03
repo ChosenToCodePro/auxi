@@ -58,6 +58,7 @@ data class AnswerPosition(
     val HorizontalIndex: Int,
     val VerticalIndex: Int
 )
+// Critical Parts of System, Modification is Highly Discouraged and Permission to adjust this is Necessary as well as comprehensibly breaking down the old behavior and the replacing or rectifying change.
 object MathEngine {
     fun IsTrivial(V1: Float, OpVal: String, V2: Float): Boolean {
         return when (OpVal) {
@@ -316,6 +317,7 @@ enum class BlockRole{
     SCORE,
     BLOCKBACKGROUND,
     APPBG,
+    INFOCONTAINER,
     OPSHBG,
     SHAPEHINT,
     SHAPECOERCED,
@@ -345,6 +347,7 @@ data class VisualState(
     val RotationTicks: Int? = null,
     val EntityDisplayValue: String? = null
 )
+// Critical Parts of System, Modification is Highly Discouraged and Permission to adjust this is Necessary as well as comprehensibly breaking down the old behavior and the replacing or rectifying change.
 data class MathItemSource(
     val Display : String,
     val Value  : String,

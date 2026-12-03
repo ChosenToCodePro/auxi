@@ -6,9 +6,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -58,7 +60,6 @@ import com.shine.auxi.algorithms.prepareExponentiationAssessment
 import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalAuxiSkin
-import com.shine.auxi.ui.theme.TextColor
 import com.shine.auxi.vertarc.DifficultyChip
 import kotlin.math.roundToInt
 
@@ -227,21 +228,15 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
             modifier = Modifier.fillMaxSize()
         )
         AdaptivePageContent {
+        val tabletLandscape = LocalAdaptiveWindowProfile.current.supports(
+            AdaptiveContentProfile.TabletLandscape
+        )
         Column(
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            DifficultyChip(
-                state = currentState
-            )
-            Text(
-                text = "Target Number:",
-                style = MaterialTheme.typography.displaySmall,
-                color = TextColor,
-                textAlign = TextAlign.Center
-            )
-
-            Row(
+            val targetBlock: @Composable () -> Unit = { Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -267,8 +262,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                 )
                 Text(
                     text = "=",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextColor
+                    style = MaterialTheme.typography.headlineMedium
                 )
                 EntityContainer(
                     Items = targetItems,
@@ -287,8 +281,28 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                     PlayInitialRoll = false,
                     TextSize = resultTextSize
                 )
+            } }
+            val targetInfo: @Composable () -> Unit = {
+                InfoContainer(state = currentState) {
+                    DifficultyChip(
+                        state = currentState,
+                        useDayNightTextColor = true
+                    )
+                    Text(
+                        text = "Target Number:",
+                        style = AdaptiveTitleStyle(),
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = BlockState.TargetValue.Display,
+                        style = MaterialTheme.typography.displayLarge,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
+            val sourceBlock: @Composable () -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier.size(220.dp),
                 contentAlignment = Alignment.Center
@@ -381,6 +395,52 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                     maxLines = 1,
                     overflow = TextOverflow.Clip
                 )
+            }
+            }
+            }
+            if (tabletLandscape) {
+                HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val sidePadding = maxWidth * 0.05f
+                    val targetAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                    val sourceAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(targetAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = targetAlignment
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            targetInfo()
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                targetBlock()
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(sourceAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.offset(y = (-24).dp)) {
+                            sourceBlock()
+                        }
+                    }
+                }
+                }
+            } else {
+                targetInfo()
+                targetBlock()
+                sourceBlock()
             }
         }
         }

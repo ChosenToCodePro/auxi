@@ -126,9 +126,9 @@ private fun Modifier.rubyDungStackCounterSurface(): Modifier =
         .padding(horizontal = 4.dp, vertical = 1.dp)
 
 private val RubyDungFontFamily = FontFamily(
-    Font(R.font.mojangles_32x_typehography, weight = FontWeight.Normal),
-    Font(R.font.mojangles_32x_typehography, weight = FontWeight.Medium),
-    Font(R.font.mojangles_32x_typehography, weight = FontWeight.Bold)
+    Font(R.font.mojangles_32x_typography, weight = FontWeight.Normal),
+    Font(R.font.mojangles_32x_typography, weight = FontWeight.Medium),
+    Font(R.font.mojangles_32x_typography, weight = FontWeight.Bold)
 )
 
 private fun Typography.withRubyDungFont(): Typography = copy(
@@ -265,6 +265,24 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
 
     @Composable
     override fun DrawBackground(state: VisualState, modifier: Modifier) {
+        if (state.Role == BlockRole.INFOCONTAINER) {
+            Box(modifier = modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                )
+                LavaBackground(
+                    modifier = Modifier.fillMaxSize(),
+                    state = state.NumberState,
+                    CustomColor = state.Tint,
+                    waxAlpha = 1f,
+                    speedMultiplier = 3f,
+                    blobScale = 0.58f
+                )
+            }
+            return
+        }
         if (state.Role == BlockRole.OPSHBG ||
             state.Role == BlockRole.SHAPECOERCED ||
             state.Role == BlockRole.SHAPEHINT

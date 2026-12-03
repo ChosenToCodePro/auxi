@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -142,18 +143,90 @@ fun MainSettingsUI(
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
-    LaunchedEffect(currentRoute) {
-        if (currentRoute != null) {
-            onHomeChanged(currentRoute == SettingsItems.HOME)
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().background(BackgroundColor)
+    ) {
+    val tabletLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+    fun backFromSettingsPage() {
+        if (tabletLandscape && navController.previousBackStackEntry == null) {
+            onClose()
+        } else {
+            navController.popBackStack()
         }
     }
-    NavHost(
+    LaunchedEffect(currentRoute, tabletLandscape) {
+        if (currentRoute != null) {
+            onHomeChanged(
+                if (tabletLandscape) {
+                    currentRoute !in setOf(
+                        SettingsItems.THEME,
+                        SettingsItems.DARK_MODE,
+                        SettingsItems.SUBMISSION_MODE,
+                        SettingsItems.PAGER_LOCK
+                    )
+                } else currentRoute == SettingsItems.HOME
+            )
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
+        if (tabletLandscape) {
+            val visibleItems = SettingsItems.main.filter { item ->
+                item.route != SettingsItems.DEVELOPER || developerOptionsRevealed
+            }
+            val selectedSection = when (currentRoute) {
+                SettingsItems.THEME, SettingsItems.DARK_MODE -> SettingsItems.APPEARANCE
+                SettingsItems.SUBMISSION_MODE, SettingsItems.PAGER_LOCK -> SettingsItems.INTERACTION
+                else -> currentRoute
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = OnSurfaceColor,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                visibleItems.forEachIndexed { index, item ->
+                    val isSelected = selectedSection == item.route
+                    val openItem = {
+                        navController.navigate(item.route) {
+                            popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                    if (item.route == SettingsItems.ABOUT) {
+                        AboutAuxiliaryEntry(
+                            shape = groupedSettingsShape(index, visibleItems.size),
+                            selected = isSelected,
+                            onClick = openItem
+                        )
+                    } else {
+                        SettingsOptionCard(
+                            icon = item.icon,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            shape = groupedSettingsShape(index, visibleItems.size),
+                            selected = isSelected,
+                            onClick = openItem
+                        )
+                    }
+                }
+            }
+        }
+        NavHost(
         navController = navController,
-        startDestination = SettingsItems.HOME,
-        modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundColor)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        startDestination = if (tabletLandscape) SettingsItems.ACCESSIBILITY else SettingsItems.HOME,
+        modifier = Modifier
+            .weight(if (tabletLandscape) 2f else 1f)
+            .fillMaxSize(),
         enterTransition = {
             slideInHorizontally(
                 animationSpec = tween(
@@ -257,7 +330,7 @@ fun MainSettingsUI(
         composable(SettingsItems.ABOUT) {
             SettingsPageLayout(
                 title = "About Auxiliary",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 AboutAuxiliaryPage(
                     developerOptionsRevealed = developerOptionsRevealed,
@@ -268,7 +341,7 @@ fun MainSettingsUI(
         composable(SettingsItems.APPEARANCE) {
             SettingsPageLayout(
                 title = "Appearance",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 AppearancePage(
                     settingsConfig = settingsConfig,
@@ -280,7 +353,7 @@ fun MainSettingsUI(
         composable(SettingsItems.THEME) {
             SettingsPageLayout(
                 title = "Theme",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 ThemeSettingsPage(settingsConfig)
             }
@@ -288,7 +361,7 @@ fun MainSettingsUI(
         composable(SettingsItems.DARK_MODE) {
             SettingsPageLayout(
                 title = "Dark Mode",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 DarkModePage(settingsConfig)
             }
@@ -296,7 +369,7 @@ fun MainSettingsUI(
         composable(SettingsItems.ACCESSIBILITY) {
             SettingsPageLayout(
                 title = "Accessibility",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 AccessibilityPage(
                     settingsConfig = settingsConfig
@@ -306,7 +379,7 @@ fun MainSettingsUI(
         composable(SettingsItems.INTERACTION) {
             SettingsPageLayout(
                 title = "Interaction",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 InteractionPage(
                     settingsConfig = settingsConfig,
@@ -322,7 +395,7 @@ fun MainSettingsUI(
         composable(SettingsItems.PAGER_LOCK) {
             SettingsPageLayout(
                 title = "Long Press to Lock the pager",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 PagerLockSettingsPage(settingsConfig = settingsConfig)
             }
@@ -330,7 +403,7 @@ fun MainSettingsUI(
         composable(SettingsItems.SUBMISSION_MODE) {
             SettingsPageLayout(
                 title = "Submit Action",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 SubmissionModePage(settingsConfig = settingsConfig)
             }
@@ -338,7 +411,7 @@ fun MainSettingsUI(
         composable(SettingsItems.DEVELOPER) {
             SettingsPageLayout(
                 title = "Developer Settings",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 DevPlayGroundSettings(
                     isDemoMode = isDemoMode,
@@ -357,7 +430,7 @@ fun MainSettingsUI(
         composable(SettingsItems.MISCELLANEOUS) {
             SettingsPageLayout(
                 title = "Miscellaneous",
-                onBack = { navController.popBackStack() }
+                onBack = { backFromSettingsPage() }
             ) {
                 MiscellaneousSettingsPage(
                     onOpenOnboarding = onOpenOnboarding
@@ -365,6 +438,8 @@ fun MainSettingsUI(
             }
         }
     }
+    }
+}
 }
 @Composable
 fun SettingsOptionCard(
@@ -374,6 +449,7 @@ fun SettingsOptionCard(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     onClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {
         Icon(
@@ -393,7 +469,7 @@ fun SettingsOptionCard(
                 shape = shape
             ),
         shape = shape,
-        color = Color.Transparent
+        color = if (selected) Color.Black.copy(alpha = 0.10f) else Color.Transparent
     ) {
         Row(
             modifier = Modifier

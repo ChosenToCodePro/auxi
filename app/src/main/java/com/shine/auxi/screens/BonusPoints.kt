@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
@@ -27,7 +32,6 @@ import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.skins.SkinButtonColors
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.ui.theme.TextColor
 import java.util.UUID
 import kotlin.random.Random
 
@@ -58,23 +62,25 @@ data class BonusPoints(
             contentAlignment = Alignment.Center
         ) {
             AdaptivePageContent(contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier.padding(32.dp),
+            val landscape = LocalAdaptiveWindowProfile.current.width > LocalAdaptiveWindowProfile.current.height
+            val contentTextColor = if (BackgroundColor.luminance() < 0.5f) Color.White else Color.Black
+            val details: @Composable () -> Unit = { Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = "Here's Free Points",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = TextColor,
+                    style = AdaptiveTitleStyle(),
+                    color = contentTextColor,
                     textAlign = TextAlign.Center
                 )
                 Text(
                     text = "+$points Points",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = TextColor
+                    style = AdaptiveTitleStyle(),
+                    color = contentTextColor
                 )
-                Button(
+            } }
+            val claimButton: @Composable () -> Unit = { Button(
                     colors = SkinButtonColors(),
                     onClick = {
                         playSoundProfile(SoundProfiles.BUTTON)
@@ -84,6 +90,24 @@ data class BonusPoints(
                     shapes = ButtonDefaults.shapes()
                 ) {
                     Text(if (isClaimed) "Claimed" else "Claim $points Points")
+                } }
+            if (landscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.widthIn(max = 560.dp)) { details() }
+                    claimButton()
+                }
+            } else {
+                Column(
+                    modifier = Modifier.padding(32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    details()
+                    claimButton()
                 }
             }
             }

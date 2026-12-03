@@ -15,8 +15,8 @@ android {
         applicationId = "com.shine.auxi"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "AUX_RC 0.8"
+        versionCode = 7
+        versionName = "AUX_RC 0.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

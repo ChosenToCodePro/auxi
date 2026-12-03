@@ -47,8 +47,8 @@ fun InteractionPage(
     )
     SettingsOptionCard(
         icon = Icons.Outlined.Swipe,
-        title = "Vertical pager",
-        subtitle = "Swipe up and down to move between problem screens.",
+        title = "Horizontal pager",
+        subtitle = "Turn on to swipe left and right between problem screens. By default, swipe up and down.",
         shape = groupedSettingsShape(index = 2, itemCount = 6),
         onClick = {
             settingsConfig.update {
@@ -57,10 +57,10 @@ fun InteractionPage(
         },
         trailingContent = {
             Switch(
-                checked = !Settings.HorizontalPagerEnabled,
+                checked = Settings.HorizontalPagerEnabled,
                 onCheckedChange = { Enabled ->
                     settingsConfig.update {
-                        it.copy(HorizontalPagerEnabled = !Enabled)
+                        it.copy(HorizontalPagerEnabled = Enabled)
                     }
                 }
             )

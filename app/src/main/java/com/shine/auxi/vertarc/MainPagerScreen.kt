@@ -82,6 +82,7 @@ import com.shine.auxi.screens.EntityGuideHost
 import com.shine.auxi.screens.LocalAssessmentReviewMode
 import com.shine.auxi.screens.LocalAverageToggleTapBoundsChanged
 import com.shine.auxi.screens.LocalPagerSwipeEntityBoundsChanged
+import com.shine.auxi.screens.LocalRightHandedLayout
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.TargetScreenMSubmission
@@ -264,6 +265,7 @@ fun MainAppScreen(
     var tutorialRefreshRequested by remember { mutableStateOf(false) }
     val onboardingOutroProgress = remember { Animatable(0f) }
     var isProfileCardOpen by remember { mutableStateOf(false) }
+    var rightHandedLayout by remember { mutableStateOf(true) }
     var isDoubleTapConfirmOverlayVisible by remember { mutableStateOf(false) }
     val reviewedPageIds = remember { mutableStateMapOf<Long, Boolean>() }
     var settingsIsHome by remember { mutableStateOf(true) }
@@ -591,8 +593,14 @@ fun MainAppScreen(
                 if (Profile.isTargetScreenMComplete) {
                     val TargetBlocks = Session.pageStates.firstOrNull().orEmpty()
                     val ResultBlocks = TargetBlocks.take(2)
-                    val ResultStates = ResultBlocks.map { Block ->
-                        Block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+                    val TargetMStepTwoResult =
+                        (Profile as? TargetScreenMSubmission)?.targetScreenMStageTwoResult
+                    val ResultStates = ResultBlocks.mapIndexed { index, Block ->
+                        if (index == 1 && TargetMStepTwoResult != null) {
+                            TargetMStepTwoResult
+                        } else {
+                            Block.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+                        }
                     }
                     val Reveal = SubmissionReveal(
                         key = "${Entry.id}:$acceptedSubmissionVersion",
@@ -736,6 +744,7 @@ fun MainAppScreen(
             LocalSoundEnabled provides settings.soundEnabled,
             LocalVibrationEnabled provides settings.vibrationEnabled,
             LocalAverageToggleFormatInstead provides settings.averageToggleFormatInstead,
+            LocalRightHandedLayout provides rightHandedLayout,
             LocalAverageToggleTapBoundsChanged provides { profile, bounds ->
                 if (deck.getOrNull(currentPagerPage)?.profile === profile) {
                     averageToggleTapBounds = bounds
@@ -908,6 +917,8 @@ fun MainAppScreen(
                         }
                     },
                     onProfileCardVisibilityChanged = { isProfileCardOpen = it },
+                    rightHandedLayout = rightHandedLayout,
+                    onToggleHandedness = { rightHandedLayout = !rightHandedLayout },
                     pageOverlayContent = { pageIndex, isCurrentPage, autoAdvanceEnabled, onAutoAdvance ->
                         val entry = deck.getOrNull(pageIndex)
                         if (entry != null) {
@@ -1345,6 +1356,8 @@ fun MainAppScreen(
                                 EntityGuideHost {
                                     OnboardingTutorial(
                                     reduceMotion = reduceMotion,
+                                    rightHanded = rightHandedLayout,
+                                    onToggleHandedness = { rightHandedLayout = !rightHandedLayout },
                                     onBackAtFirstPage = {
                                         onboardingFlowPage = OnboardingFlowPage.WELCOME
                                     },

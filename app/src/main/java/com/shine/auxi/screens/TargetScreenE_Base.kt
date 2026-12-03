@@ -3,10 +3,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -977,41 +980,41 @@ private fun ExpressionBlockContent(
             modifier = Modifier.fillMaxSize()
         )
         AdaptivePageContent {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            GradeContent(
-                CurrentState,
-                listOf(
-                    BlockState.X.Value,
-                    BlockState.OP.Value,
-                    BlockState.Y.Value,
-                    BlockState.Ans.Value,
-                    BlockState.TargetValue.Value
+        val tabletLandscape = LocalAdaptiveWindowProfile.current.supports(
+            AdaptiveContentProfile.TabletLandscape
+        )
+        val targetInfo: @Composable () -> Unit = {
+            InfoContainer(state = CurrentState, modifier = Modifier.fillMaxWidth()) {
+                GradeContent(
+                    CurrentState,
+                    listOf(
+                        BlockState.X.Value,
+                        BlockState.OP.Value,
+                        BlockState.Y.Value,
+                        BlockState.Ans.Value,
+                        BlockState.TargetValue.Value
+                    )
                 )
-            )
-            Text(
-                text = Title,
-                style = MaterialTheme.typography.displaySmall,
-                color = TextColor,
-                textAlign = TextAlign.Center
-            )
-            Subtitle?.invoke(BlockState)?.takeIf { it.isNotBlank() }?.let { subtitle ->
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextColor,
+                    text = Title,
+                    style = AdaptiveTitleStyle(),
+                    textAlign = TextAlign.Center
+                )
+                Subtitle?.invoke(BlockState)?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Text(
+                    text = TargetDescription?.invoke(BlockState) ?: BlockState.TargetValue.Display,
+                    style = MaterialTheme.typography.displayLarge,
                     textAlign = TextAlign.Center
                 )
             }
-            Text(
-                text = TargetDescription?.invoke(BlockState) ?: BlockState.TargetValue.Display,
-                style = MaterialTheme.typography.displayLarge,
-                color = TextColor,
-                textAlign = TextAlign.Center
-            )
-            ExpressionTargetBlock(
+        }
+        val targetBlock: @Composable () -> Unit = { ExpressionTargetBlock(
                 Theme = Theme,
                 AnsScrolling = AnsScrolling,
                 BlockState = BlockState,
@@ -1028,8 +1031,8 @@ private fun ExpressionBlockContent(
                 OperationRotationTicks = operationRotationTicks,
                 CurrentState = CurrentState,
                 CoercionActivity = answerCoercionActivity
-            )
-            ExpressionSourceBlock(
+        ) }
+        val sourceBlock: @Composable () -> Unit = { ExpressionSourceBlock(
                 Theme = Theme,
                 CurrentState = CurrentState,
                 XScrolling = XScrolling,
@@ -1048,7 +1051,53 @@ private fun ExpressionBlockContent(
                 NumberEntityWidth = 115.dp,
                 OperationEntityWidth = 90.dp,
                 HorizontalSpacing = 0.dp
-            )
+        ) }
+        if (tabletLandscape) {
+            HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val sidePadding = maxWidth * 0.05f
+                val targetAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                val sourceAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.5f)
+                        .fillMaxHeight()
+                        .align(targetAlignment)
+                        .padding(horizontal = sidePadding),
+                    contentAlignment = targetAlignment
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        targetInfo()
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            targetBlock()
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.5f)
+                        .fillMaxHeight()
+                        .align(sourceAlignment)
+                        .padding(horizontal = sidePadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    sourceBlock()
+                }
+            }
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                targetInfo()
+                targetBlock()
+                sourceBlock()
+            }
         }
         }
     }

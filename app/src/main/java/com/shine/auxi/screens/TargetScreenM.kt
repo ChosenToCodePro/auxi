@@ -6,10 +6,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -86,6 +88,7 @@ interface TargetScreenMPreparation : CustomAssessmentPreparation {
 interface TargetScreenMSubmission {
     val isTargetScreenMComplete: Boolean
     val pointsEarnedThisScreen: Float
+    val targetScreenMStageTwoResult: Anstate?
     fun canSubmitTargetScreenM(): Boolean
     fun submitTargetScreenM(
         session: AssessmentSession,
@@ -166,6 +169,8 @@ class TargetScreenM(
     var submittedPhase by mutableIntStateOf(0)
         private set
     override var isTargetScreenMComplete by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    override var targetScreenMStageTwoResult by androidx.compose.runtime.mutableStateOf<Anstate?>(null)
         private set
     private val recordedNumberPairs = mutableStateListOf<String>()
     private val answerScrollDirections = mutableStateMapOf<MathBlockState, Int>()
@@ -253,11 +258,16 @@ class TargetScreenM(
             }
             1 -> {
                 val secondBlock = blocks.getOrNull(1) ?: return false
-                if (isNumberPairRecorded(secondBlock)) return false
+                val isDuplicate = isNumberPairRecorded(secondBlock)
                 secondBlock.coerceTargetScreenMAnswer()
-                if (secondBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
-                if (!recordNumberPairUponSubmission(secondBlock)) return false
-                val points = secondBlock.Evaluate(true, compareTarget = true).toPoints()
+                val result = if (isDuplicate) {
+                    Anstate.INVALID
+                } else {
+                    secondBlock.Evaluate(true, compareTarget = true)
+                }
+                targetScreenMStageTwoResult = result
+                if (!isDuplicate) recordNumberPairUponSubmission(secondBlock)
+                val points = result.toPoints()
                 onEarnPoints("${session.id}:target-m:second-stage", points)
                 pointsEarnedThisScreen += points
                 isTargetScreenMComplete = true
@@ -301,6 +311,7 @@ class TargetScreenM(
         submittedPhase = 0
         pointsEarnedThisScreen = 0f
         isTargetScreenMComplete = false
+        targetScreenMStageTwoResult = null
     }
     @Composable
     override fun Content(
@@ -376,32 +387,34 @@ private fun TargetScreenMContent(
             )
         }
         AdaptivePageContent {
+        val tabletLandscape = LocalAdaptiveWindowProfile.current.supports(
+            AdaptiveContentProfile.TabletLandscape
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = if (tabletLandscape) 0.dp else 12.dp)
                 .padding(bottom = navigationBarBottomInset + 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            val targetInfo: @Composable () -> Unit = { InfoContainer(
+                state = activeBlockState,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 DifficultyChip(
-                    state = activeBlockState
+                    state = activeBlockState,
+                    useDayNightTextColor = true
                 )
                 Text(
                     text = "Target Number:",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = TextColor,
+                    style = AdaptiveTitleStyle(),
                     textAlign = TextAlign.Center
                 )
                 activeAssessmentBlock?.let {
                     Text(
                         text = it.TargetValue.Display,
                         style = MaterialTheme.typography.displayLarge,
-                        color = TextColor,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -409,19 +422,19 @@ private fun TargetScreenMContent(
                     Text(
                         text = "Find another way to match the number above",
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-            activeAssessmentBlock?.let {
+            } }
+            val targetBlock: @Composable () -> Unit = { activeAssessmentBlock?.let {
                 TargetScreenMTargetBlock(
                     profile = profile,
                     block = it,
                     answerLibraries = answerLibraries
                 )
-            }
+            } }
+            val sourceBlocks: @Composable () -> Unit = {
             if (expressionPagerIsHorizontal) {
                 HorizontalPager(
                     state = expressionPager,
@@ -446,7 +459,11 @@ private fun TargetScreenMContent(
             } else {
                 Row(
                     modifier = Modifier
-                        .weight(1f),
+                        .then(
+                            if (tabletLandscape) {
+                                Modifier.height(TargetScreenMExpressionPagerHeight)
+                            } else Modifier.weight(1f)
+                        ),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -469,6 +486,49 @@ private fun TargetScreenMContent(
                         }
                     }
                 }
+            }
+            }
+            if (tabletLandscape) {
+                HandednessSwapLayout(Modifier.fillMaxSize(), LocalRightHandedLayout.current) { rightHanded ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val sidePadding = maxWidth * 0.05f
+                    val targetAlignment = if (rightHanded) Alignment.TopStart else Alignment.TopEnd
+                    val sourceAlignment = if (rightHanded) Alignment.TopEnd else Alignment.TopStart
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(targetAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = targetAlignment
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (rightHanded) Alignment.Start else Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            targetInfo()
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                targetBlock()
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .fillMaxHeight()
+                            .align(sourceAlignment)
+                            .padding(horizontal = sidePadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        sourceBlocks()
+                    }
+                }
+                }
+            } else {
+                targetInfo()
+                targetBlock()
+                sourceBlocks()
             }
         }
         }

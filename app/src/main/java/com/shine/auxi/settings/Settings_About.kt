@@ -39,6 +39,7 @@ import com.shine.auxi.ui.theme.TextColor
 @Composable
 fun AboutAuxiliaryEntry(
     shape: RoundedCornerShape,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
     SettingsOptionCard(
@@ -46,6 +47,7 @@ fun AboutAuxiliaryEntry(
         title = "About Auxiliary",
         subtitle = "About this app",
         shape = shape,
+        selected = selected,
         onClick = onClick,
         leadingContent = {
             AuxiliaryNumberWheel(

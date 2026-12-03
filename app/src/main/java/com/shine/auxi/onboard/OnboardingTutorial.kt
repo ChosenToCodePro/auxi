@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -65,6 +67,7 @@ import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
 import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.skins.LocalAuxiSkin
+import com.shine.auxi.skins.MaterialDesignDefault
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.Correct
 import com.shine.auxi.ui.theme.JustWrong
@@ -116,6 +119,8 @@ fun OnboardingTutorial(
     reduceMotion: Boolean,
     onFinishWithRefresh: suspend () -> Boolean,
     onBackAtFirstPage: () -> Unit,
+    rightHanded: Boolean = true,
+    onToggleHandedness: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableIntStateOf(0) }
@@ -291,12 +296,16 @@ fun OnboardingTutorial(
         }
     } else Modifier
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundColor)
             .then(DoubleTapModifier)
     ) {
+        val tabletLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        val actionButtonWidth = if (tabletLandscape) {
+            (maxWidth * 0.5f - 40.dp).coerceAtMost(320.dp)
+        } else (maxWidth - 56.dp).coerceAtLeast(0.dp)
         val TutorialBackgroundState = when (page) {
             0 -> Anstate.TRIVIAL
             1 -> BalanceState
@@ -305,7 +314,14 @@ fun OnboardingTutorial(
             4 -> colorStatuses[HighlightedColorStatus].state
             else -> Anstate.INVALID
         }
-        LocalAuxiSkin.current.DrawBackground(
+        // Keep the state color lesson and final double-tap tutorial on the lava background
+        // so their meaning stays clear even when RubyDung is the selected skin.
+        val TutorialBackgroundSkin = if (page == 4 || page == 5) {
+            MaterialDesignDefault
+        } else {
+            LocalAuxiSkin.current
+        }
+        TutorialBackgroundSkin.DrawBackground(
             state = VisualState(
                 Role = BlockRole.APPBG,
                 ActiveIndex = 0,
@@ -337,7 +353,57 @@ fun OnboardingTutorial(
             },
             label = "OnboardingTutorialPageTransition"
         ) { tutorialPage ->
-        if (tutorialPage == 5) {
+        if (tabletLandscape && tutorialPage in 2..3) {
+            Box(Modifier.fillMaxSize()) {
+                if (tutorialPage == 2) {
+                    OnboardingExpressionBlock(
+                        BlockState = VariablePracticeState,
+                        Theme = LocalAuxiSkin.current,
+                        HCEnabled = true,
+                        VCEnabled = true,
+                        IsAutoEvalEnabled = true,
+                        XScrolling = true,
+                        YScrolling = true,
+                        OPScrolling = false,
+                        AnsScrolling = true,
+                        Config = VariablePracticeConfig,
+                        XTouchInput = true,
+                        YTouchInput = true,
+                        OPTouchInput = false,
+                        infoTitle = "Balance Copper",
+                        infoSubtitle = "Has to be the same numbers",
+                        infoSupportingText = "The two numbers on the bottom represent X and Y. They change the number in the left so you can match it with the right."
+                    )
+                } else {
+                    OnboardingExpressionBlock(
+                        BlockState = FixedOperationState,
+                        Theme = LocalAuxiSkin.current,
+                        HCEnabled = true,
+                        VCEnabled = true,
+                        IsAutoEvalEnabled = true,
+                        XScrolling = false,
+                        YScrolling = false,
+                        OPScrolling = true,
+                        AnsScrolling = true,
+                        Config = FixedOperationConfig,
+                        XTouchInput = false,
+                        YTouchInput = false,
+                        OPTouchInput = true,
+                        infoTitle = "Change Operation",
+                        infoSubtitle = "Change the operation instead. Maybe that's all you have to do."
+                    )
+                }
+                OnboardingMorphButton(
+                    label = "Next",
+                    enabled = tutorialPage != 3 || FixedOperationIsMatched,
+                    reduceMotion = reduceMotion,
+                    onClick = { page = (tutorialPage + 1).coerceAtMost(5) },
+                    modifier = Modifier.align(Alignment.BottomEnd).width(actionButtonWidth)
+                        .padding(end = 20.dp, bottom = 16.dp),
+                    labelTextStyle = MaterialTheme.typography.titleLarge
+                )
+            }
+        } else if (tutorialPage == 5) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -372,13 +438,13 @@ fun OnboardingTutorial(
                         subtitle = "...a lot."
                     )
                     2 -> OnboardingTutorialHeader(
-                        title = "So close",
-                        subtitle = "Yet So Far",
+                        title = "Balance Copper",
+                        subtitle = "Has to be the same numbers",
                         supportingText = "The two numbers on the bottom represent X and Y. " +
                                 "They change the number in the left so you can match it with the right."
                     )
                     3 -> OnboardingTutorialHeader(
-                        title = "Swap Perspectives",
+                        title = "Change Operation",
                         subtitle = "Change the operation instead. Maybe that's all you have to do."
                     )
                     4 -> OnboardingTutorialHeader(
@@ -519,7 +585,10 @@ fun OnboardingTutorial(
                             Config = VariablePracticeConfig,
                             XTouchInput = true,
                             YTouchInput = true,
-                            OPTouchInput = false
+                        OPTouchInput = false,
+                        infoTitle = "Balance Copper",
+                        infoSubtitle = "Has to be the same numbers",
+                        infoSupportingText = "The two numbers on the bottom represent X and Y. They change the number in the left so you can match it with the right."
                         )
                         3 -> OnboardingExpressionBlock(
                             BlockState = FixedOperationState,
@@ -534,7 +603,9 @@ fun OnboardingTutorial(
                             Config = FixedOperationConfig,
                             XTouchInput = false,
                             YTouchInput = false,
-                            OPTouchInput = true
+                        OPTouchInput = true,
+                        infoTitle = "Change Operation",
+                        infoSubtitle = "Change the operation instead. Maybe that's all you have to do."
                         )
                         4 -> Column(
                             modifier = Modifier
@@ -576,11 +647,20 @@ fun OnboardingTutorial(
                     reduceMotion = reduceMotion,
                     onClick = { page = (tutorialPage + 1).coerceAtMost(5) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
+                        .then(if (tabletLandscape) Modifier.width(actionButtonWidth).align(Alignment.End) else Modifier.width(actionButtonWidth).align(Alignment.CenterHorizontally))
+                        .padding(bottom = 8.dp),
+                    labelTextStyle = if (tabletLandscape) MaterialTheme.typography.titleLarge else null
                 )
             }
         }
+        }
+        if (tabletLandscape) {
+            OnboardingHandednessControl(
+                modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.5f)
+                    .statusBarsPadding().padding(end = 20.dp),
+                rightHanded = rightHanded,
+                onToggleHandedness = onToggleHandedness
+            )
         }
         if (showConfirmation) {
             OnboardingDoubleTapConfirmation(progress = confirmationProgress.value)

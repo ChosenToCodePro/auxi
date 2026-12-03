@@ -39,6 +39,7 @@ private const val DifficultyChipTransitionMillis = 140
 @Composable
 fun DifficultyChip(
     state: Anstate? = null,
+    useDayNightTextColor: Boolean = false,
     @SuppressLint("ModifierParameter") modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -92,11 +93,15 @@ fun DifficultyChip(
         Anstate.INVALID, Anstate.MATHERR -> Color(0xFFC62828)
         null -> TertiaryCont
     }
-    val stateTextColor = lerp(
-        chipColor,
-        if (IsAuxiDarkTheme) Color.White else Color.Black,
-        0.45f
-    )
+    val stateTextColor = if (useDayNightTextColor) {
+        if (IsAuxiDarkTheme) Color.White else Color.Black
+    } else {
+        lerp(
+            chipColor,
+            if (IsAuxiDarkTheme) Color.White else Color.Black,
+            0.45f
+        )
+    }
     val animatedChipColor by animateColorAsState(
         targetValue = if (displayedState == null) TertiaryCont else chipColor.copy(alpha = 0.5f),
         animationSpec = tween(
@@ -116,7 +121,9 @@ fun DifficultyChip(
         Surface(
             shape = CircleShape,
             color = animatedChipColor,
-            contentColor = if (displayedState == null) OnTertiaryContainerColor else stateTextColor,
+            contentColor = if (displayedState == null && !useDayNightTextColor) {
+                OnTertiaryContainerColor
+            } else stateTextColor,
             modifier = Modifier.matchParentSize()
         ) {
             Box(

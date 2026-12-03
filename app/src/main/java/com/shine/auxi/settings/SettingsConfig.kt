@@ -20,7 +20,7 @@ data class SettingsValues(
     val darkMode: DarkModeSetting = DarkModeSetting.SYSTEM,
     val materialYou: Boolean = true,
     val useSystemFont: Boolean = false,
-    val HorizontalPagerEnabled: Boolean = true,
+    val HorizontalPagerEnabled: Boolean = false,
     val DisablePagerBackGesture: Boolean = false,
     val HomeButtonRefreshEnabled: Boolean = true,
     val pullToRefreshEnabled: Boolean = true,
@@ -136,7 +136,7 @@ class SettingsConfig(
                     else savedSettings[USE_SYSTEM_FONT] ?: false,
                     HorizontalPagerEnabled = if (horizontalPagerWasUpdated) {
                         current.HorizontalPagerEnabled
-                    } else savedSettings[HORIZONTAL_PAGER_ENABLED] ?: true,
+                    } else savedSettings[HORIZONTAL_PAGER_ENABLED] ?: false,
                     DisablePagerBackGesture = if (disablePagerBackGestureWasUpdated) {
                         current.DisablePagerBackGesture
                     } else savedSettings[DISABLE_PAGER_BACK_GESTURE] ?: false,
