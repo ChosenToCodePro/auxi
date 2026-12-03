@@ -1,5 +1,4 @@
 package com.shine.auxi.screens
-import com.shine.auxi.skins.SkinButtonColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,10 +25,12 @@ import com.shine.auxi.SoundProfiles
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import java.util.UUID
 import kotlin.random.Random
+
 data class BonusPoints(
     override val displayShape: RoundedPolygon = GACHA_SHAPE_POOL.random(),
     val points: Int = rollBonusPoints(),
@@ -56,6 +57,7 @@ data class BonusPoints(
             modifier = Modifier.fillMaxSize().background(BackgroundColor),
             contentAlignment = Alignment.Center
         ) {
+            AdaptivePageContent(contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier.padding(32.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -83,6 +85,7 @@ data class BonusPoints(
                 ) {
                     Text(if (isClaimed) "Claimed" else "Claim $points Points")
                 }
+            }
             }
         }
     }

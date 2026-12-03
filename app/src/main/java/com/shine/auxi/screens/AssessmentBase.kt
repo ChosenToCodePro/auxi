@@ -1,5 +1,4 @@
 package com.shine.auxi.screens
-import com.shine.auxi.skins.SkinButtonColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -45,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathEngine
@@ -52,6 +52,7 @@ import com.shine.auxi.MathItemSource
 import com.shine.auxi.NumberList
 import com.shine.auxi.OperationLibraries
 import com.shine.auxi.OperationList
+import com.shine.auxi.ReflectCoercionEffect
 import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
@@ -63,14 +64,17 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.vertarc.DifficultyChip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+
 fun List<List<MathBlockState>>.calculateTotalPoints(): Float {
     return this.flatten().sumOf { blockState ->
         blockState.Evaluate(isAutomaticEnabled = true).toPoints().toDouble()
@@ -310,6 +314,7 @@ fun EquationBlock(
     }
     val TargetOpIndex = TargetPosition.HorizontalIndex
     val AnsPagerState = rememberPagerState(initialPage = TargetOpIndex.coerceAtLeast(0)) { DisplayAnswerLibraries.size }
+    val answerCoercionActivity = remember(AnsPagerState) { mutableStateOf(false) }
     val TargetAnswer = remember(
         BlockState.Ans,
         TargetPosition,
@@ -335,9 +340,6 @@ fun EquationBlock(
             }
         rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     }
-    val PreviousVariableWheelIndices = remember(XListState, YListState) {
-        intArrayOf(XListState.firstVisibleItemIndex, YListState.firstVisibleItemIndex)
-    }
     LaunchedEffect(TargetOpIndex, HCEnabled, DisplayAnswerLibraries, reduceMotion) {
         if (!HCEnabled || TargetOpIndex !in DisplayAnswerLibraries.indices) return@LaunchedEffect
 
@@ -356,41 +358,17 @@ fun EquationBlock(
             )
         }
     }
-    LaunchedEffect(
-        BlockState.X.Value,
-        BlockState.Y.Value,
-        BlockState.OP.Value,
-        VCEnabled,
-        DisplayAnswerLibraries,
-        AnsScrolling,
-        reduceMotion
-    ) {
-        if (!VCEnabled) return@LaunchedEffect
-        val variableScrollDirection = updateVariableWheelDirection(
-            PreviousVariableWheelIndices,
-            XListState.firstVisibleItemIndex,
-            YListState.firstVisibleItemIndex,
-            BlockState.OP.Value
-        )
-        val operationIndex = TargetPosition.HorizontalIndex
-        val targetAnswerIndex = TargetPosition.VerticalIndex
-        if (operationIndex in DisplayAnswerLibraries.indices &&
-            targetAnswerIndex in DisplayAnswerLibraries[operationIndex].indices
-        ) {
-            val listState = AnsListStates[operationIndex]
-            val scrollDestination = if (AnsScrolling) {
-                directionalWheelIndex(
-                    targetAnswerIndex,
-                    listState.firstVisibleItemIndex,
-                    DisplayAnswerLibraries[operationIndex].size,
-                    variableScrollDirection
-                )
-            } else targetAnswerIndex
-            BlockState.Ans = DisplayAnswerLibraries[operationIndex][targetAnswerIndex]
-            if (reduceMotion) listState.scrollToItem(scrollDestination)
-            else listState.animateScrollToItem(scrollDestination)
-        }
-    }
+    ReflectCoercionEffect(
+        blockState = BlockState,
+        targetPosition = TargetPosition,
+        answerLibraries = DisplayAnswerLibraries,
+        answerListStates = AnsListStates,
+        xListState = XListState,
+        yListState = YListState,
+        answerScrolling = AnsScrolling,
+        enabled = VCEnabled,
+        activityState = answerCoercionActivity
+    )
     LaunchedEffect(AnsPagerState.settledPage, HCEnabled) {
         if (!HCEnabled) return@LaunchedEffect
         if (AnsPagerState.settledPage in OperationList.indices) {
@@ -432,6 +410,7 @@ fun EquationBlock(
                 Items = NumberItems,
                 TargetItem = BlockState.X,
                 Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                BackgroundRole = BlockRole.NUMBER,
                 InitialRollDelayMillis = 400L,
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
                 ActiveTheme = activeTheme,
@@ -450,6 +429,7 @@ fun EquationBlock(
                 InitialRollDelayMillis = 0L,
                 ActiveTheme = activeTheme,
                 State = OPListState,
+                FadeContentWhenIdle = false,
                 ValueShift = { BlockState.OP = it },
                 ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = OPScrolling,
@@ -459,6 +439,7 @@ fun EquationBlock(
                 Items = NumberItems,
                 TargetItem = BlockState.Y,
                 Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                BackgroundRole = BlockRole.NUMBER,
                 InitialRollDelayMillis = 530L,
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
                 ActiveTheme = activeTheme,
@@ -489,9 +470,11 @@ fun EquationBlock(
                 InitialRollPage = TargetOpIndex.coerceAtLeast(0),
                 IsHorizontalPaged = true,
                 Role = if (AnsScrolling) BlockRole.COERCEDANSWER else BlockRole.NLOCKED,
+                BackgroundRole = BlockRole.COERCEDANSWER,
                 InitialRollDelayMillis = 660L,
                 AnswerState = CurrentState,
                 ActiveTheme = activeTheme,
+                ExternalActivity = answerCoercionActivity,
                 ValueShift = { BlockState.Ans = it },
                 ResetVersion = BlockState.ResetVersion,
                 VertScrollEnabled = AnsScrolling,
@@ -513,16 +496,29 @@ private fun EquationPage(
 ) {
     val playSoundProfile = LocalSoundProfilePlayer.current
     val isLastPage = PageIndex == PageCount - 1
+    val blockStates = BlockStates.map { it.Evaluate(isAutomaticEnabled = true) }
+    val combinedState = when {
+        blockStates.any { it == Anstate.INVALID || it == Anstate.MATHERR } -> Anstate.INVALID
+        blockStates.any { it == Anstate.PERCH } -> Anstate.PERCH
+        blockStates.any { it == Anstate.TRIVIAL } -> Anstate.TRIVIAL
+        else -> Anstate.VALID
+    }
+    val interactionKey = BlockStates.map { block ->
+        listOf(block.X.Value, block.OP.Value, block.Y.Value, block.Ans.Value)
+    }
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        AdaptivePageContent {
         Column(
             modifier = Modifier.padding(30.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            GradePill(grade = Grade)
+            DifficultyChip(
+                state = combinedState
+            )
             Text(
                 text = "Balance the Equation",
                 style = MaterialTheme.typography.displaySmall,
@@ -564,6 +560,7 @@ private fun EquationPage(
                     style = MaterialTheme.typography.titleMedium
                 )
             }
+        }
         }
     }
 }

@@ -1,11 +1,8 @@
-package com.shine.auxi
+package com.shine.auxi.vertarc
 
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinIconButtonColors
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,13 +37,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,24 +65,34 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.shine.auxi.LoadIndicator
+import com.shine.auxi.LoadingOverlay
+import com.shine.auxi.ScoreLibrary
+import com.shine.auxi.SoundProfiles
 import com.shine.auxi.algorithms.DeckEntry
+import com.shine.auxi.motionDuration
+import com.shine.auxi.motionEasing
 import com.shine.auxi.onboard.LongPressPagerTutorialOverlay
 import com.shine.auxi.onboard.PostOnboardingTutorial
 import com.shine.auxi.screens.EntityGuideHost
+import com.shine.auxi.screens.LocalAutoLockExemptWheelGestureActive
 import com.shine.auxi.screens.LocalOuterPagerIsHorizontal
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
 import com.shine.auxi.screens.LocalPageSettled
 import com.shine.auxi.screens.LocalPagerWheelGestureActive
 import com.shine.auxi.settings.LocalReduceMotion
-import com.shine.auxi.skins.LocalSoundProfilePlayer
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.skins.LocalSkinPageIndex
+import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinIconButtonColors
 import com.shine.auxi.ui.theme.BackgroundColor
-import com.shine.auxi.vertarc.TopBar
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sign
 
 @Composable
 fun ExpandingVerticalPager(
@@ -112,12 +119,12 @@ fun ExpandingVerticalPager(
     RefreshEventVersion: Int = 0,
     RefreshCompletedVersion: Int = 0,
     AverageTimerSeconds: Int? = null,
-    AverageTimerRunning: Boolean = false,
     HomeButtonRefreshEnabled: Boolean = true,
     ShowLoadingOverlay: Boolean = true,
     PullToRefreshEnabled: Boolean = true,
     PagerGestureExclusionEnabled: Boolean = false,
     ShowSubmitButton: Boolean = true,
+    AutoAdvanceOnSubmit: Boolean = false,
     totalPoints: Float = 0f,
     lifetimePoints: Float = 0f,
     isRefreshing: Boolean,
@@ -138,12 +145,18 @@ fun ExpandingVerticalPager(
     onSignOut: suspend () -> Unit,
     onSettingsClick: () -> Unit = {},
     onProfileCardVisibilityChanged: (Boolean) -> Unit = {},
-    pageOverlayContent: @Composable (pageIndex: Int) -> Unit = {},
+    pageOverlayContent: @Composable (
+        pageIndex: Int,
+        isCurrentPage: Boolean,
+        autoAdvanceEnabled: Boolean,
+        onAutoAdvance: () -> Unit
+    ) -> Unit = { _, _, _, _ -> },
     pageContent: @Composable (pageIndex: Int) -> Unit
 )  {
     val playSoundProfile = LocalSoundProfilePlayer.current
     val refreshState = rememberPullToRefreshState()
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    var autoLockExemptWheelGestureActive by remember { mutableStateOf(false) }
     val pullDownRefreshThresholdPx = with(LocalDensity.current) { 80.dp.toPx() }
     val HomeButtonScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
@@ -179,10 +192,15 @@ fun ExpandingVerticalPager(
             Triple(
                 pagerState.isScrollInProgress,
                 pagerState.settledPage,
-                currentIsRefreshing.value
+                currentIsRefreshing.value to autoLockExemptWheelGestureActive
             )
-        }.collect { (scrolling, settledPage, refreshing) ->
-            if (scrolling && !observedPagerScroll) {
+        }.collect { flowState ->
+            val scrolling = flowState.first
+            val settledPage = flowState.second
+            val refreshing = flowState.third.first
+            val wheelGestureExempt = flowState.third.second
+            if (wheelGestureExempt) observedPagerScroll = false
+            if (scrolling && !observedPagerScroll && !wheelGestureExempt) {
                 observedPagerScroll = true
                 currentOnCancelAutoLockPager.value()
             }
@@ -251,7 +269,7 @@ fun ExpandingVerticalPager(
                     val StartX = (TotalWidth + CurrentWidthPx) / 2f
                     val StartY = (TotalHeight + CurrentHeightPx) / 2f
                     val CurrentOffsetX = if (HorizontalPagerEnabled && IsIncomingPage) {
-                        kotlin.math.sign(PageOffset) * StartX * (1f - LevitationProgress)
+                        sign(PageOffset) * StartX * (1f - LevitationProgress)
                     } else 0f
                     val CurrentOffsetY = if (!HorizontalPagerEnabled && IsIncomingPage) {
                         StartY * (1f - LevitationProgress)
@@ -313,6 +331,9 @@ fun ExpandingVerticalPager(
                             LocalPageBackgroundTopInset provides PageContentTopInset,
                             LocalOuterPagerIsHorizontal provides HorizontalPagerEnabled,
                             LocalPagerWheelGestureActive provides onPagerWheelGestureActive,
+                            LocalAutoLockExemptWheelGestureActive provides { active ->
+                                autoLockExemptWheelGestureActive = active
+                            },
                             LocalPageSettled provides (
                                 PageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
                             )
@@ -345,7 +366,31 @@ fun ExpandingVerticalPager(
                     }
                 }
             }
-            pageOverlayContent(PageIndex)
+            pageOverlayContent(
+                PageIndex,
+                PageIndex == pagerState.currentPage,
+                AutoAdvanceOnSubmit
+            ) {
+                if (PageIndex == pagerState.currentPage && !pagerState.isScrollInProgress) {
+                    if (PageIndex == pageCount - 1) {
+                        currentOnRefresh.value()
+                    } else {
+                        HomeButtonScope.launch {
+                            if (reduceMotion) {
+                                pagerState.scrollToPage(PageIndex + 1)
+                            } else {
+                                pagerState.animateScrollToPage(
+                                    PageIndex + 1,
+                                    animationSpec = tween(
+                                        durationMillis = motionDuration(500, false),
+                                        easing = motionEasing(false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     Box(
@@ -393,9 +438,9 @@ fun ExpandingVerticalPager(
                 }
             )
             .then(
-                if (HorizontalPagerEnabled && PullToRefreshEnabled) {
-                    Modifier.pointerInput(isRefreshing, PullToRefreshEnabled) {
-                        if (isRefreshing) return@pointerInput
+                if (HorizontalPagerEnabled && PullToRefreshEnabled && !PagerLocked) {
+                    Modifier.pointerInput(isRefreshing, true, false) {
+                        if (isRefreshing || PagerLocked) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(
                                 requireUnconsumed = false,
@@ -455,11 +500,12 @@ fun ExpandingVerticalPager(
                 ) { PageIndex -> RenderPage(PageIndex) }
             }
         }
+        // Keep this wrapper mounted while the lock changes so page state is not disposed.
         if (PullToRefreshEnabled && !HorizontalPagerEnabled) {
             PullToRefreshBox(
                 state = refreshState,
                 isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
+                onRefresh = { if (!PagerLocked) onRefresh() },
                 modifier = Modifier.fillMaxSize(),
                 indicator = {}
             ) {
@@ -481,7 +527,6 @@ fun ExpandingVerticalPager(
             refreshEventVersion = RefreshEventVersion,
             refreshCompletedVersion = RefreshCompletedVersion,
             averageTimerSeconds = AverageTimerSeconds,
-            averageTimerRunning = AverageTimerRunning,
             pagerLocked = PagerLocked,
             lockChipProgress = PagerLockChipProgress,
             profileIconTint = LocalAuxiSkin.current.pageContentForeground(pagerState.settledPage),
@@ -629,24 +674,8 @@ private fun BottomPagerControls(
         if (navigationBarBottomInset >= 32.dp) 20.dp else 8.dp
     val homeInteractionSource = remember { MutableInteractionSource() }
     val homeIsPressed by homeInteractionSource.collectIsPressedAsState()
-    val homeCornerPercent by animateIntAsState(
-        targetValue = if (homeIsPressed) 24 else 50,
-        animationSpec = tween(
-            durationMillis = motionDuration(120, reduceMotion),
-            easing = motionEasing(reduceMotion)
-        ),
-        label = "HomeButtonShapeMorph"
-    )
     val submitInteractionSource = remember { MutableInteractionSource() }
     val submitIsPressed by submitInteractionSource.collectIsPressedAsState()
-    val submitCornerPercent by animateIntAsState(
-        targetValue = if (submitIsPressed) 26 else 50,
-        animationSpec = tween(
-            durationMillis = motionDuration(150, reduceMotion),
-            easing = motionEasing(reduceMotion)
-        ),
-        label = "SubmitButtonShapeMorph"
-    )
     val submitPressScale by animateFloatAsState(
         targetValue = if (submitIsPressed) 0.96f else 1f,
         animationSpec = tween(
@@ -674,7 +703,6 @@ private fun BottomPagerControls(
     ) {
         HomePagerButtonSlot(
             sidePush = sidePush,
-            cornerPercent = homeCornerPercent,
             interactionSource = homeInteractionSource,
             homeButtonRefreshEnabled = homeButtonRefreshEnabled,
             onHome = onHome
@@ -712,14 +740,6 @@ private fun BottomPagerControls(
                         MutableInteractionSource()
                     }
                     val resetIsPressed by resetInteractionSource.collectIsPressedAsState()
-                    val resetCornerPercent by animateIntAsState(
-                        targetValue = if (resetIsPressed) 24 else 50,
-                        animationSpec = tween(
-                            durationMillis = motionDuration(120, reduceMotion),
-                            easing = motionEasing(reduceMotion)
-                        ),
-                        label = "ResetButtonShapeMorph$pageIndex"
-                    )
                     val submitHomeSqueeze by animateDpAsState(
                         targetValue = if (homeIsPressed) 6.dp else 0.dp,
                         animationSpec = tween(
@@ -792,7 +812,8 @@ private fun BottomPagerControls(
                             ) {
                                 Text(
                                     "Submit",
-                                    modifier = Modifier.offset(x = submitLabelOffset)
+                                    modifier = Modifier.offset(x = submitLabelOffset),
+                                    style = MaterialTheme.typography.bodyLarge
                                 )
                             }
                         } else {
@@ -833,8 +854,7 @@ private fun BottomPagerControls(
 
 @Composable
 private fun HomePagerButtonSlot(
-    sidePush: androidx.compose.ui.unit.Dp,
-    cornerPercent: Int,
+    sidePush: Dp,
     interactionSource: MutableInteractionSource,
     homeButtonRefreshEnabled: Boolean,
     onHome: () -> Unit

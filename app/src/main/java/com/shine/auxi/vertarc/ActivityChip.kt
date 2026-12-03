@@ -1,16 +1,13 @@
 package com.shine.auxi.vertarc
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,11 +22,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,12 +43,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,9 +58,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shine.auxi.BlockRole
@@ -82,11 +80,11 @@ import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -118,21 +116,16 @@ internal fun UniversalStatusChip(
                     val straightX = (right - left - 2f * radius).coerceAtLeast(0f)
                     val straightY = (bottom - top - 2f * radius).coerceAtLeast(0f)
                     val arcLength = PI.toFloat() * radius / 2f
-                    val quarterLengths = listOf(
-                        straightX + arcLength,
-                        straightY + arcLength,
-                        straightX + arcLength,
-                        straightY + arcLength
+                    val pathLengths = listOf(
+                        straightX, arcLength, straightY, arcLength,
+                        straightX, arcLength, straightY, arcLength
                     )
-                    val quarterProgress = p * 4f
-                    val quarterIndex = quarterProgress.toInt().coerceIn(0, 3)
-                    val withinQuarter = if (p >= 1f) 1f else quarterProgress - quarterIndex
-                    val targetDistance = quarterLengths.take(quarterIndex).sum() +
-                        quarterLengths[quarterIndex] * withinQuarter
+                    val targetDistance = pathLengths.sum() * p
                     var distance = 0f
                     fun drawPartial(length: Float, pointAt: (Float) -> Offset) {
-                        val endFraction = ((targetDistance - distance) / length)
-                            .coerceIn(0f, 1f)
+                        val endFraction = if (length > 0f) {
+                            ((targetDistance - distance) / length).coerceIn(0f, 1f)
+                        } else 0f
                         if (endFraction > 0f) {
                             val samples = (16f * endFraction).toInt().coerceAtLeast(1)
                             var previous = pointAt(0f)
@@ -187,12 +180,16 @@ internal fun UniversalStatusChip(
 }
 
 @Composable
-private fun PagerLockedActivityChip(foregroundOverride: Color? = null) {
+private fun PagerLockedActivityChip(
+    modifier: Modifier = Modifier,
+    foregroundOverride: Color? = null
+) {
     val lockChipColor = if (IsAuxiDarkTheme) Color.White else Color.Black
     UniversalStatusChip(
         text = "Pager Locked",
         background = lockChipColor.copy(alpha = if (IsAuxiDarkTheme) 0.5f else 0.25f),
         foreground = foregroundOverride ?: lockChipColor,
+        modifier = modifier,
         width = 148.dp,
         borderProgress = 1f,
         showLockIcon = true
@@ -237,30 +234,34 @@ private data class TopBarInput(
     val refreshEventVersion: Int
 )
 
-private fun Modifier.revealByCenteredRectangle(progress: () -> Float): Modifier =
-    drawWithContent {
-        val reveal = progress().coerceIn(0f, 1f)
-        if (reveal <= 0f) return@drawWithContent
-        val revealWidth = size.width * reveal
-        val revealHeight = size.height * reveal
-        val revealPath = Path().apply {
-            val revealRadius = min(revealWidth, revealHeight) / 2f
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(
-                        left = (size.width - revealWidth) / 2f,
-                        top = (size.height - revealHeight) / 2f,
-                        right = (size.width + revealWidth) / 2f,
-                        bottom = (size.height + revealHeight) / 2f
-                    ),
-                    cornerRadius = CornerRadius(revealRadius, revealRadius)
-                )
-            )
-        }
-        clipPath(revealPath) {
-            this@drawWithContent.drawContent()
+/** Shared centered intro/outro clip: the border contracts or expands while the content stays its size. */
+internal fun Modifier.introOutroClip(
+    shape: Shape = RoundedCornerShape(50),
+    progress: () -> Float
+): Modifier = drawWithContent {
+    val reveal = progress().coerceIn(0f, 1f)
+    if (reveal <= 0f) return@drawWithContent
+    if (reveal >= 1f) {
+        drawContent()
+        return@drawWithContent
+    }
+
+    val revealSize = Size(size.width * reveal, size.height * reveal)
+    val shapeOutline = shape.createOutline(revealSize, layoutDirection, this)
+    val shapePath = Path().apply {
+        when (shapeOutline) {
+            is Outline.Rectangle -> addRect(shapeOutline.rect)
+            is Outline.Rounded -> addRoundRect(shapeOutline.roundRect)
+            is Outline.Generic -> addPath(shapeOutline.path)
         }
     }
+    val offset = Offset(
+        x = (size.width - revealSize.width) / 2f,
+        y = (size.height - revealSize.height) / 2f
+    )
+    val revealPath = Path().apply { addPath(shapePath, offset) }
+    clipPath(revealPath) { this@drawWithContent.drawContent() }
+}
 
 @Composable
 fun TopBar(
@@ -276,7 +277,6 @@ fun TopBar(
     refreshEventVersion: Int = 0,
     refreshCompletedVersion: Int = 0,
     averageTimerSeconds: Int? = null,
-    averageTimerRunning: Boolean = false,
     pagerLocked: Boolean = false,
     lockChipProgress: Float? = null,
     profileIconTint: Color? = null,
@@ -304,6 +304,8 @@ fun TopBar(
     val offlineDotProgress = remember { Animatable(0f) }
     val offlineDotBehindProgress = remember { Animatable(0f) }
     val unlockChipOutroProgress = remember { Animatable(1f) }
+    val lockingChipRevealProgress = remember { Animatable(0f) }
+    val lockedChipRevealProgress = remember { Animatable(0f) }
     var activeStatus by remember { mutableStateOf<TopBarStatus?>(null) }
     var dockedOffline by remember { mutableStateOf(false) }
     var isTimerChipMounted by remember { mutableStateOf(false) }
@@ -313,6 +315,8 @@ fun TopBar(
     var isRefreshStatusSequenceRunning by remember { mutableStateOf(false) }
     var showPagerLockedAnnouncement by remember { mutableStateOf(false) }
     var showUnlockChipOutro by remember { mutableStateOf(false) }
+    var showLockingChip by remember { mutableStateOf(false) }
+    var showLockedChip by remember { mutableStateOf(false) }
     var isProfileExpanded by remember { mutableStateOf(false) }
     var isProfileCardVisible by remember { mutableStateOf(false) }
     var openSettingsAfterClose by remember { mutableStateOf(false) }
@@ -376,6 +380,28 @@ fun TopBar(
             showUnlockChipOutro = false
         }
     }
+    val lockingChipActive = lockChipProgress != null && lockChipProgress >= 0f && !pagerLocked
+    LaunchedEffect(lockingChipActive, pagerLocked) {
+        if (lockingChipActive) {
+            showLockingChip = true
+            lockingChipRevealProgress.snapTo(0f)
+            lockingChipRevealProgress.animateTo(
+                1f,
+                tween(motionDuration(260, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+        } else if (pagerLocked) {
+            // A completed lock switches directly to the persistent locked chip.
+            showLockingChip = false
+            lockingChipRevealProgress.snapTo(0f)
+        } else if (showLockingChip) {
+            // Any interrupted lock sequence retracts the chip before it is removed.
+            lockingChipRevealProgress.animateTo(
+                0f,
+                tween(motionDuration(220, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            showLockingChip = false
+        }
+    }
     LaunchedEffect(averageTimerSeconds != null) {
         if (averageTimerSeconds != null) {
             isTimerChipMounted = true
@@ -393,6 +419,28 @@ fun TopBar(
         showPagerLockedAnnouncement = true
         delay(3_000L.milliseconds)
         showPagerLockedAnnouncement = false
+    }
+    val lockedChipStatus = activeStatus
+        ?.takeUnless { it == TopBarStatus.SYNCING && !currentSignedIn.value }
+    val lockedChipActive = pagerLocked &&
+        (showPagerLockedAnnouncement || averageTimerSeconds == null) &&
+        lockedChipStatus == null &&
+        !(currentOnline.value && currentSyncing.value && currentSignedIn.value)
+    LaunchedEffect(lockedChipActive) {
+        if (lockedChipActive) {
+            showLockedChip = true
+            lockedChipRevealProgress.snapTo(0f)
+            lockedChipRevealProgress.animateTo(
+                1f,
+                tween(motionDuration(260, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+        } else if (showLockedChip) {
+            lockedChipRevealProgress.animateTo(
+                0f,
+                tween(motionDuration(220, reduceMotion), easing = motionEasing(reduceMotion))
+            )
+            showLockedChip = false
+        }
     }
     LaunchedEffect(refreshEventVersion, refreshCompletedVersion) {
         if (
@@ -527,8 +575,10 @@ fun TopBar(
                     .height(40.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                val statusToShow = activeStatus
-                    ?.takeUnless { it == TopBarStatus.SYNCING && !currentSignedIn.value }
+                val isLiveSyncing = currentOnline.value && currentSyncing.value && currentSignedIn.value
+                val statusToShow = if (isLiveSyncing) TopBarStatus.SYNCING else {
+                    activeStatus?.takeUnless { it == TopBarStatus.SYNCING && !currentSignedIn.value }
+                }
                 when {
                     lockChipProgress != null && lockChipProgress < 0f -> {
                         val lockChipColor = if (IsAuxiDarkTheme) Color.White else Color.Black
@@ -546,17 +596,29 @@ fun TopBar(
                             text = "Unlocking Pager...",
                             background = lockChipColor.copy(alpha = if (IsAuxiDarkTheme) 0.5f else 0.25f),
                             foreground = pagerLockForeground,
-                            modifier = Modifier.revealByCenteredRectangle { unlockChipOutroProgress.value },
+                            modifier = Modifier.introOutroClip { unlockChipOutroProgress.value },
                             width = 148.dp
                         )
                     }
+                    showLockingChip -> {
+                        val lockChipColor = if (IsAuxiDarkTheme) Color.White else Color.Black
+                        UniversalStatusChip(
+                            text = "Locking Pager...",
+                            background = lockChipColor.copy(alpha = if (IsAuxiDarkTheme) 0.5f else 0.25f),
+                            foreground = pagerLockForeground,
+                            modifier = Modifier.introOutroClip { lockingChipRevealProgress.value },
+                            width = 148.dp,
+                            borderProgress = lockChipProgress?.coerceAtLeast(0f) ?: 0f
+                        )
+                    }
                     statusToShow != null -> {
-                        val statusColor = when (statusToShow) {
+                        val shownStatus = statusToShow
+                        val statusColor = when (shownStatus) {
                             TopBarStatus.ONLINE -> Color(0xFF2E9D50)
                             TopBarStatus.OFFLINE -> Color(0xFFC83D3D)
                             TopBarStatus.SYNCING -> Color(0xFF4A90E2)
                         }
-                        val statusTextColor = when (statusToShow) {
+                        val statusTextColor = when (shownStatus) {
                             TopBarStatus.ONLINE -> if (IsAuxiDarkTheme) Color(0xFF76D995) else Color(0xFF176B35)
                             TopBarStatus.OFFLINE -> if (IsAuxiDarkTheme) Color(0xFFFF7A80) else Color(0xFFA51D25)
                             TopBarStatus.SYNCING -> if (IsAuxiDarkTheme) Color(0xFF80B9FF) else Color(0xFF1557A0)
@@ -567,8 +629,11 @@ fun TopBar(
                             modifier = Modifier
                                 .width(88.dp)
                                 .height(32.dp)
-                                .graphicsLayer { alpha = statusProgress.value }
-                                .revealByCenteredRectangle { statusProgress.value }
+                                .then(
+                                    if (isLiveSyncing) Modifier
+                                    else Modifier
+                                        .introOutroClip { statusProgress.value }
+                                )
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -577,7 +642,7 @@ fun TopBar(
                             ) {
                                 Box(Modifier.size(6.dp).background(statusColor, CircleShape))
                                 Text(
-                                    text = when (statusToShow) {
+                                    text = when (shownStatus) {
                                         TopBarStatus.ONLINE -> "Online"
                                         TopBarStatus.OFFLINE -> "Offline"
                                         TopBarStatus.SYNCING -> "Syncing"
@@ -589,18 +654,11 @@ fun TopBar(
                             }
                         }
                     }
-                    lockChipProgress != null && !pagerLocked -> {
-                        val lockChipColor = if (IsAuxiDarkTheme) Color.White else Color.Black
-                        UniversalStatusChip(
-                            text = "Locking Pager...",
-                            background = lockChipColor.copy(alpha = if (IsAuxiDarkTheme) 0.5f else 0.25f),
-                            foreground = pagerLockForeground,
-                            width = 148.dp,
-                            borderProgress = lockChipProgress
+                    showLockedChip || lockedChipActive -> {
+                        PagerLockedActivityChip(
+                            foregroundOverride = pagerLockForeground,
+                            modifier = Modifier.introOutroClip { lockedChipRevealProgress.value }
                         )
-                    }
-                    showPagerLockedAnnouncement || (pagerLocked && averageTimerSeconds == null) -> {
-                        PagerLockedActivityChip(pagerLockForeground)
                     }
                     isTimerChipMounted && averageTimerSeconds != null -> {
                         val timerTextColor = if (IsAuxiDarkTheme) Color.White else Color.Black
@@ -612,8 +670,7 @@ fun TopBar(
                             modifier = Modifier
                                 .width(if (pagerLocked) 112.dp else 88.dp)
                                 .height(32.dp)
-                                .graphicsLayer { alpha = timerProgress.value }
-                                .revealByCenteredRectangle { timerProgress.value }
+                                .introOutroClip { timerProgress.value }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -637,16 +694,13 @@ fun TopBar(
                             }
                         }
                     }
-                    pagerLocked -> PagerLockedActivityChip(pagerLockForeground)
+                    pagerLocked -> PagerLockedActivityChip(
+                        foregroundOverride = pagerLockForeground,
+                        modifier = Modifier.introOutroClip { lockedChipRevealProgress.value }
+                    )
                 }
             }
-            Spacer(Modifier.width(110.dp))
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                contentAlignment = Alignment.Center
-            ) {}
+            Spacer(Modifier.weight(1f))
             val playSoundProfile = LocalSoundProfilePlayer.current
             IconButton(
                 colors = SkinIconButtonColors(filled = false),

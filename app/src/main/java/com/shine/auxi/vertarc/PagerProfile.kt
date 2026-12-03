@@ -1,7 +1,5 @@
 package com.shine.auxi.vertarc
 
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinIconButtonColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -65,6 +63,7 @@ import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.settings.ScoreStorage
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinIconButtonColors
 import com.shine.auxi.ui.theme.ErrorColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.Primary
@@ -724,7 +723,7 @@ internal fun ProfileAccountCard(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier.clickable(enabled = false) {
                             NicknameDraft = Nickname
                             IsEditingNickname = true
                         }
@@ -791,6 +790,7 @@ internal fun ProfileAccountCard(
                 if (!signedIn) {
                     ProfileMorphButton(
                         Label = "Sign in",
+                        Enabled = false,
                         OnClick = {
                             status = ""
                             view = ProfileView.SIGN_IN
@@ -806,6 +806,7 @@ internal fun ProfileAccountCard(
                     )
                     ProfileMorphButton(
                         Label = "Create account",
+                        Enabled = false,
                         OnClick = {
                             status = ""
                             view = ProfileView.SIGN_UP
@@ -822,7 +823,7 @@ internal fun ProfileAccountCard(
                 } else {
                     ProfileMorphButton(
                         Label = "Sign out",
-                        Enabled = !busy,
+                        Enabled = false,
                         Outlined = true,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                         ButtonShape = groupedSettingsShape(0, 2),

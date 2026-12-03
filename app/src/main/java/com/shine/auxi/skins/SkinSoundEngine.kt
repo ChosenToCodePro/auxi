@@ -23,8 +23,8 @@ class SkinSoundEngine(
     private val context = context.applicationContext
     private val lock = Any()
     private val callbackHandler = Handler(Looper.getMainLooper())
-    private val activeEffects = mutableMapOf<SoundProfiles, AudioTrack>()
-    private val activeMediaEffects = mutableMapOf<SoundProfiles, MediaPlayer>()
+    private val activeEffects = mutableMapOf<SoundProfiles, MutableSet<AudioTrack>>()
+    private val activeMediaEffects = mutableMapOf<SoundProfiles, MutableSet<MediaPlayer>>()
     private var backgroundTrack: AudioTrack? = null
     private var enabled = false
     private var foreground = false
@@ -44,17 +44,20 @@ class SkinSoundEngine(
         if (released || !enabled || !foreground || profile == SoundProfiles.BGMUSIC) return
         val definition = skin.soundProfile(profile) ?: return
 
-        if (profile == SoundProfiles.INCREMENT) stopEffectLocked(SoundProfiles.DECREMENT)
-        if (profile == SoundProfiles.DECREMENT) stopEffectLocked(SoundProfiles.INCREMENT)
-        val existing = activeEffects[profile]
-        if (existing?.playState == AudioTrack.PLAYSTATE_PLAYING) return
-        val existingMedia = activeMediaEffects[profile]
-        if (existingMedia?.isPlaying == true) return
-        if (existingMedia != null) {
+        val canOverlap = profile == SoundProfiles.INCREMENT || profile == SoundProfiles.DECREMENT
+        if (!canOverlap) {
+            val existingTracks = activeEffects[profile].orEmpty()
+            val existingPlayers = activeMediaEffects[profile].orEmpty()
+            if (existingTracks.any { it.playState == AudioTrack.PLAYSTATE_PLAYING } ||
+                existingPlayers.any { it.isPlaying }
+            ) {
+                return
+            }
+            activeEffects.remove(profile)
             activeMediaEffects.remove(profile)
-            runCatching { existingMedia.release() }
+            existingTracks.forEach { runCatching { it.release() } }
+            existingPlayers.forEach { runCatching { it.release() } }
         }
-        existing?.release()
 
         definition.rawResourceId?.let { resourceId ->
             playResourceLocked(profile, resourceId, definition.gain)
@@ -65,13 +68,14 @@ class SkinSoundEngine(
         if (samples.isEmpty()) return
         val track = createTrack(samples, isMusic = false) ?: return
         track.setVolume(definition.gain.coerceIn(0f, 1f))
-        activeEffects[profile] = track
+        activeEffects.getOrPut(profile) { mutableSetOf() }.add(track)
         updateBackgroundVolumeLocked()
         track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
             override fun onMarkerReached(trackFromCallback: AudioTrack) {
                 synchronized(lock) {
-                    if (activeEffects[profile] === trackFromCallback) {
-                        activeEffects.remove(profile)
+                    activeEffects[profile]?.let { tracks ->
+                        if (!tracks.remove(trackFromCallback)) return@synchronized
+                        if (tracks.isEmpty()) activeEffects.remove(profile)
                         runCatching { trackFromCallback.release() }
                         updateBackgroundVolumeLocked()
                     }
@@ -113,46 +117,39 @@ class SkinSoundEngine(
         runCatching { track.setVolume((configuredGain * ducking).coerceIn(0f, 1f)) }
     }
 
-    private fun stopEffectLocked(profile: SoundProfiles) {
-        activeEffects.remove(profile)?.let { track ->
-            runCatching { track.stop() }
-            runCatching { track.release() }
-        }
-        activeMediaEffects.remove(profile)?.let { player ->
-            runCatching { player.stop() }
-            runCatching { player.release() }
-        }
-        updateBackgroundVolumeLocked()
-    }
-
     private fun playResourceLocked(profile: SoundProfiles, resourceId: Int, gain: Float) {
         val player = runCatching { MediaPlayer.create(context, resourceId) }.getOrNull() ?: return
         player.setVolume(gain.coerceIn(0f, 1f), gain.coerceIn(0f, 1f))
-        activeMediaEffects[profile] = player
+        val players = activeMediaEffects.getOrPut(profile) { mutableSetOf() }
+        players.add(player)
         updateBackgroundVolumeLocked()
         player.setOnCompletionListener { completedPlayer ->
             synchronized(lock) {
-                if (activeMediaEffects[profile] === completedPlayer) {
-                    activeMediaEffects.remove(profile)
+                val activePlayers = activeMediaEffects[profile]
+                if (activePlayers?.remove(completedPlayer) == true) {
+                    if (activePlayers.isEmpty()) activeMediaEffects.remove(profile)
                     runCatching { completedPlayer.release() }
                     updateBackgroundVolumeLocked()
                 }
             }
         }
         runCatching { player.start() }.onFailure {
-            activeMediaEffects.remove(profile)
+            activeMediaEffects[profile]?.let { activePlayers ->
+                activePlayers.remove(player)
+                if (activePlayers.isEmpty()) activeMediaEffects.remove(profile)
+            }
             runCatching { player.release() }
             updateBackgroundVolumeLocked()
         }
     }
 
     private fun stopAllLocked() {
-        activeEffects.values.toList().forEach { track ->
+        activeEffects.values.flatten().forEach { track ->
             runCatching { track.stop() }
             runCatching { track.release() }
         }
         activeEffects.clear()
-        activeMediaEffects.values.toList().forEach { player ->
+        activeMediaEffects.values.flatten().forEach { player ->
             runCatching { player.stop() }
             runCatching { player.release() }
         }

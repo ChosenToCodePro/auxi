@@ -36,7 +36,6 @@ import com.shine.auxi.skins.SkinSoundEngine
 import com.shine.auxi.ui.theme.AuxiTheme
 import com.shine.auxi.ui.theme.auxiTypography
 import com.shine.auxi.vertarc.MainAppScreen
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

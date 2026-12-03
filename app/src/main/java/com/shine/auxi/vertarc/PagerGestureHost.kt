@@ -55,7 +55,7 @@ internal fun DoubleTapConfirmHost(
     isPagerLocked: Boolean,
     pagerAutoLocked: Boolean = false,
     onLockChipProgressChanged: (Float?) -> Unit = {},
-    onLockedPagerSwipeAttempt: () -> Unit = {},
+    onLockedPagerSwipeAttempt: (Offset) -> Unit = {},
     tutorialLockRequest: Int,
     submissionVersion: Int,
     reduceMotion: Boolean,
@@ -219,7 +219,7 @@ internal fun DoubleTapConfirmHost(
         pagerLockHoldProgress = 0f
         val startedAt = SystemClock.uptimeMillis()
         val tutorialLockStartDelayMillis = 1_100L
-        val tutorialLockProgressDurationMillis = 850L
+        val tutorialLockProgressDurationMillis = 1_200L
         while (SystemClock.uptimeMillis() - startedAt <
             tutorialLockStartDelayMillis + tutorialLockProgressDurationMillis
         ) {
@@ -244,7 +244,7 @@ internal fun DoubleTapConfirmHost(
                 val doubleTapTimeoutMillis = viewConfiguration.doubleTapTimeoutMillis
                 val touchSlop = viewConfiguration.touchSlop
                 val lockIndicatorDelayMillis = 1_100L
-                val lockIndicatorDurationMillis = 850L
+                val lockIndicatorDurationMillis = 1_200L
                 var previousTapTime = 0L
                 var previousTapPosition = Offset.Zero
                 awaitEachGesture {
@@ -284,7 +284,9 @@ internal fun DoubleTapConfirmHost(
                                     !reportedLockedSwipeAttempt
                                 ) {
                                     reportedLockedSwipeAttempt = true
-                                    currentLockedPagerSwipeAttempt.value()
+                                    currentLockedPagerSwipeAttempt.value(
+                                        currentHostRootPosition.value + down.position
+                                    )
                                 }
                             }
                         }

@@ -12,11 +12,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedToggleButtonDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
@@ -83,7 +83,6 @@ import kotlin.math.sin
 /** Material Design's visual and interaction implementation, exposed through Skins.kt. */
 internal object MaterialDesignSkinImplementation : AuxiSkin {
     override val id: String = "MaterialDesign"
-    override val fadeEditableEntityContentsWhenIdle: Boolean = false
     @Composable
     override fun rememberWheelValueFeedback(state: VisualState): WheelValueFeedback = rememberMaterialWheelValueFeedback()
     override fun delayMillis(state: VisualState, event: SkinEvent, suggestedMillis: Long): Long = when (event) {
@@ -211,11 +210,17 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
         else -> MaterialTheme.typography.headlineSmall
     }
     @Composable
+    override fun ToggleNumberTextColor(state: VisualState): Color = when {
+        state.ActiveIndex == 1 && IsAuxiDarkTheme -> Color.Black
+        state.ActiveIndex == 1 -> Color.White
+        else -> TextColor
+    }
+    @Composable
     override fun DrawBackground(state: VisualState, modifier: Modifier) {
         val reduceMotion = LocalReduceMotion.current
         val wheelTicks = state.RotationTicks ?: state.ActiveIndex
         when (state.Role) {
-            BlockRole.NUMBER, BlockRole.EXPONENTVALUE, BlockRole.AVERAGECOUNT, BlockRole.TARGETANSWER, BlockRole.XNUMBER, BlockRole.YNUMBER, BlockRole.ANSWER, BlockRole.COERCEDANSWER -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Tertiary)
+            BlockRole.NUMBER, BlockRole.EXPONENTVALUE, BlockRole.TOTALCOUNT, BlockRole.TARGETANSWER, BlockRole.XNUMBER, BlockRole.YNUMBER, BlockRole.ANSWER, BlockRole.COERCEDANSWER -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Tertiary)
             BlockRole.NLOCKED -> MaterialWheel(Ticks = wheelTicks, modifier = modifier, Rad = 8, Color = Secondary)
             BlockRole.OPERATION, BlockRole.OPLOCKED -> {
                 val (polygon, rotation) = remember(state.Value) { operationWheelShape(state.Value) }
@@ -276,6 +281,7 @@ internal object MaterialDesignSkinImplementation : AuxiSkin {
             BlockRole.TOGGLES -> Unit
             BlockRole.BUTTONS -> Unit
             BlockRole.GUIDEORB -> DrawGuideOrb(state, modifier)
+            BlockRole.EXPONENTBASE -> {}
         }
     }
 }

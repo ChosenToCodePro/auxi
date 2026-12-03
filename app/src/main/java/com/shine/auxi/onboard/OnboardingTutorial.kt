@@ -125,9 +125,10 @@ fun OnboardingTutorial(
     var IntroWheelGuideTriggered by remember { mutableStateOf(false) }
     var IntroWheelGuideRequestVersion by remember { mutableIntStateOf(0) }
     val IntroNumbers = remember {
-        (1..10).map { Value -> MathItemSource(Value.toString(), Value.toString()) }
+        (0..10).map { Value -> MathItemSource(Value.toString(), Value.toString()) }
     }
     var IntroNumber by remember { mutableStateOf(IntroNumbers.first()) }
+    var IntroWheelInitialRollCompleted by remember { mutableStateOf(false) }
     var HighlightedColorStatus by remember { mutableIntStateOf(0) }
     val colorStatuses = onboardingColorStatuses()
     LaunchedEffect(page) {
@@ -202,7 +203,7 @@ fun OnboardingTutorial(
             RandomizeTargetA = true,
             TargetAType = AssessmentType.ADDITION,
             AllowTrivial = false,
-            NumberRange = 1..10
+            NumberRange = 0..10
         )
     }
     val VariablePracticeAnswerLibraries = remember(IntroNumbers) {
@@ -432,7 +433,7 @@ fun OnboardingTutorial(
                                 EntityContainer(
                                     Items = IntroNumbers,
                                     TargetItem = IntroNumber,
-                                    Role = BlockRole.NUMBER,
+                                    Role = BlockRole.XNUMBER,
                                     ActiveTheme = LocalAuxiSkin.current,
                                     Width = 132.dp,
                                     Height = 190.dp,
@@ -442,9 +443,13 @@ fun OnboardingTutorial(
                                     VertScrollEnabled = true,
                                     TouchInput = true,
                                     LoopingEnabled = true,
-                                    PlayInitialRoll = true,
+                                    PlayInitialRoll = !IntroWheelInitialRollCompleted,
+                                    OnInitialRollCompleted = {
+                                        IntroWheelInitialRollCompleted = true
+                                    },
                                     TextSize = MathEntityTextSize,
-                                    GuideRequestVersion = IntroWheelGuideRequestVersion
+                                    GuideRequestVersion = IntroWheelGuideRequestVersion,
+                                    GuideCooldownMillis = 0L
                                 )
                             }
                         }
@@ -465,7 +470,7 @@ fun OnboardingTutorial(
                                 EntityContainer(
                                     Items = IntroNumbers,
                                     TargetItem = BalanceLeft,
-                                    Role = BlockRole.NUMBER,
+                                    Role = BlockRole.COERCEDANSWER,
                                     ActiveTheme = LocalAuxiSkin.current,
                                     Width = 120.dp,
                                     Height = 150.dp,
@@ -486,7 +491,7 @@ fun OnboardingTutorial(
                                 EntityContainer(
                                     Items = IntroNumbers,
                                     TargetItem = BalanceTarget,
-                                    Role = BlockRole.NUMBER,
+                                    Role = BlockRole.TARGETANSWER,
                                     ActiveTheme = LocalAuxiSkin.current,
                                     Width = 120.dp,
                                     Height = 150.dp,

@@ -1,6 +1,4 @@
 package com.shine.auxi.settings
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinIconButtonColors
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +59,7 @@ import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinIconButtonColors
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.OnSecondaryContainerColor
 import com.shine.auxi.ui.theme.OnSurfaceColor

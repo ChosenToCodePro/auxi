@@ -7,10 +7,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,10 +40,13 @@ import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
+import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.TargetExponent
 import com.shine.auxi.screens.TargetPercent
 import com.shine.auxi.screens.TargetScreenE
 import com.shine.auxi.screens.TargetScreenM
+import com.shine.auxi.screens.directionalWheelIndex
+import com.shine.auxi.screens.updateVariableWheelDirection
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.JustWrong
@@ -130,6 +135,90 @@ object MathEngine {
         )
     }
 }
+
+/** Shared coercion defaults match the standard operand-driven answer wheel. */
+data class ReflectCoercionBehavior(
+    val animateScroll: Boolean = true,
+    val deriveDirectionFromOperands: Boolean = true,
+    val directionOverride: Int? = null,
+    val updateAnswerBeforeScroll: Boolean = true
+)
+
+@Composable
+fun ReflectCoercionEffect(
+    blockState: MathBlockState,
+    targetPosition: AnswerPosition,
+    answerLibraries: List<List<MathItemSource>>,
+    answerListStates: List<LazyListState>,
+    xListState: LazyListState? = null,
+    yListState: LazyListState? = null,
+    answerScrolling: Boolean,
+    enabled: Boolean = true,
+    behavior: ReflectCoercionBehavior = ReflectCoercionBehavior(),
+    activityState: MutableState<Boolean>? = null
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val previousOperandWheelIndices = remember(xListState, yListState) {
+        intArrayOf(
+            xListState?.firstVisibleItemIndex ?: 0,
+            yListState?.firstVisibleItemIndex ?: 0
+        )
+    }
+    LaunchedEffect(
+        blockState,
+        blockState.X.Value,
+        blockState.Y.Value,
+        blockState.OP.Value,
+        targetPosition,
+        enabled,
+        answerScrolling,
+        answerLibraries,
+        behavior,
+        reduceMotion
+    ) {
+        if (!enabled) return@LaunchedEffect
+        val direction = behavior.directionOverride ?: if (
+            behavior.deriveDirectionFromOperands && xListState != null && yListState != null
+        ) {
+            updateVariableWheelDirection(
+                previousOperandWheelIndices,
+                xListState.firstVisibleItemIndex,
+                yListState.firstVisibleItemIndex,
+                blockState.OP.Value
+            )
+        } else 0
+        val operationIndex = targetPosition.HorizontalIndex
+        val answerIndex = targetPosition.VerticalIndex
+        if (operationIndex !in answerLibraries.indices ||
+            answerIndex !in answerLibraries[operationIndex].indices
+        ) return@LaunchedEffect
+
+        val operationAnswers = answerLibraries[operationIndex]
+        val listState = answerListStates.getOrNull(operationIndex) ?: return@LaunchedEffect
+        if (behavior.updateAnswerBeforeScroll) {
+            blockState.Ans = operationAnswers[answerIndex]
+        }
+        val destination = if (answerScrolling) {
+            directionalWheelIndex(
+                answerIndex,
+                listState.firstVisibleItemIndex,
+                operationAnswers.size,
+                direction
+            )
+        } else answerIndex
+        activityState?.value = true
+        try {
+            if (behavior.animateScroll && !reduceMotion) {
+                listState.animateScrollToItem(destination)
+            } else {
+                listState.scrollToItem(destination)
+            }
+        } finally {
+            activityState?.value = false
+        }
+    }
+}
+
 enum class Anstate {
     VALID, INVALID, PERCH, TRIVIAL, MATHERR;
     companion object {
@@ -150,9 +239,11 @@ enum class Anstate {
                 if (V1 != null && V2 != null && MathEngine.IsTrivial(V1, op, V2)) {
                     return TRIVIAL
                 }
+                val isMultiplicationOrDivision =
+                    op == "*" || op == "×" || op == "/" || op == "÷"
                 // Multiplication and division classify from the actual source expression,
-                // so a stale or rounded answer-wheel value cannot hide a near hit.
-                val ComparisonValue = if (op == "*" || op == "×" || op == "/" || op == "÷") {
+                // so a stale or rounded answer-wheel value cannot hide an exact hit.
+                val ComparisonValue = if (isMultiplicationOrDivision) {
                     val sourceX = V1 ?: return INVALID
                     val sourceY = V2 ?: return INVALID
                     MathEngine.Calculate(sourceX, op, sourceY) ?: return INVALID
@@ -161,10 +252,14 @@ enum class Anstate {
                 }
                 val Diff = abs(ComparisonValue - Target)
                 return when {
-                    Diff < 0.01f -> {
-                        VALID
-                    }
-                    Diff <= 2f -> PERCH
+                    Diff < 0.01f -> VALID
+                    op == "+" || op == "-" -> if (Diff <= 2f) PERCH else INVALID
+                    isMultiplicationOrDivision && hasOneStepOperandNearHit(
+                        x = V1 ?: return INVALID,
+                        y = V2 ?: return INVALID,
+                        op = op,
+                        target = Target
+                    ) -> PERCH
                     else -> INVALID
                 }
             }
@@ -182,18 +277,34 @@ enum class Anstate {
             val isTrivial = MathEngine.IsTrivial(V1, op, V2)
             return if (isTrivial) TRIVIAL else VALID
         }
+
+        private fun hasOneStepOperandNearHit(
+            x: Float,
+            y: Float,
+            op: String,
+            target: Float
+        ): Boolean {
+            val oneStepAdjustments = listOf(-1f, 0f, 1f)
+            return oneStepAdjustments.any { xAdjustment ->
+                oneStepAdjustments.any { yAdjustment ->
+                    !(xAdjustment == 0f && yAdjustment == 0f) && MathEngine.Calculate(x + xAdjustment, op, y + yAdjustment)
+                        ?.let { abs(it - target) < 0.01f } == true
+                }
+            }
+        }
     }
 }
 fun Anstate.toPoints(): Float = when (this) {
     Anstate.VALID -> 2.0f
-    Anstate.PERCH -> 1.0f
-    Anstate.TRIVIAL -> 0.5f
+    Anstate.TRIVIAL -> 1.0f
+    Anstate.PERCH -> 0.5f
     Anstate.MATHERR, Anstate.INVALID -> 0.0f
 }
 enum class BlockRole{
     NUMBER,
+    EXPONENTBASE,
     EXPONENTVALUE,
-    AVERAGECOUNT,
+    TOTALCOUNT,
     TARGETANSWER,
     XNUMBER,
     YNUMBER,
@@ -231,7 +342,8 @@ data class VisualState(
     val Spinning: Boolean = false,
     val Value: String? = null,
     val Tint: Color? = null,
-    val RotationTicks: Int? = null
+    val RotationTicks: Int? = null,
+    val EntityDisplayValue: String? = null
 )
 data class MathItemSource(
     val Display : String,
@@ -246,8 +358,8 @@ val NumberList = (0..10).map {
 }
 val AdditionInputRange: IntRange = 0..50
 val SubtractionInputRange: IntRange = -50..50
-val MultiplicationInputRange: IntRange = 1..10
-val DivisionInputRange: IntRange = 1..10
+val MultiplicationInputRange: IntRange = 0..10
+val DivisionInputRange: IntRange = 0..10
 
 fun operationInputRange(operation: String): IntRange = when (operation) {
     "+" -> AdditionInputRange
@@ -306,6 +418,7 @@ val DivisionLibrary: List<MathItemSource> by lazy {
     val Results = mutableSetOf<Float>()
     for (x in DivisionInputRange) {
         for (y in DivisionInputRange) {
+            if (y == 0) continue
             val RawDiv = x.toFloat() / y.toFloat()
             val RoundedDiv = (RawDiv * 100f).roundToInt() / 100f
             Results.add(RoundedDiv)

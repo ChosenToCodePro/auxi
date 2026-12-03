@@ -24,7 +24,7 @@ data class SettingsValues(
     val DisablePagerBackGesture: Boolean = false,
     val HomeButtonRefreshEnabled: Boolean = true,
     val pullToRefreshEnabled: Boolean = true,
-    val auxiTheme: String = "MaterialDesign",
+    val auxiTheme: String = "RubyDung",
     val reduceMotion: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,

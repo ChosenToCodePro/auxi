@@ -1,10 +1,11 @@
 package com.shine.auxi
 
-import com.shine.auxi.skins.SkinButtonColors
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -21,8 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +45,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.shine.auxi.screens.GradePill
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
 import com.shine.auxi.ui.theme.BackgroundColor
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.vertarc.UniversalStatusChip
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -336,6 +342,10 @@ private fun FloatingLoadingText(
 internal fun SubmissionCompletionOverlay(
     reveal: SubmissionReveal,
     horizontalPagerEnabled: Boolean,
+    isCurrentPage: Boolean,
+    isLastPage: Boolean,
+    autoAdvanceEnabled: Boolean,
+    onAutoAdvance: () -> Unit,
     onReview: () -> Unit
 ) {
     val playSoundProfile = LocalSoundProfilePlayer.current
@@ -344,6 +354,12 @@ internal fun SubmissionCompletionOverlay(
     val closeProgress = reveal.closeProgress
     val isActive = reveal.isShown
     val isReviewing = reveal.isReviewing
+    var inactivityInteractionVersion by remember(reveal.key) { mutableIntStateOf(0) }
+    var isOverlayPointerDown by remember(reveal.key) { mutableStateOf(false) }
+    var refreshCountdown by remember(reveal.key) { mutableIntStateOf(5) }
+    var hasManuallyAdvanced by remember(reveal.key) { mutableStateOf(false) }
+    val autoAdvanceProgress = remember(reveal.key) { Animatable(0f) }
+    val currentAutoAdvance = rememberUpdatedState(onAutoAdvance)
     val formattedPoints = if (reveal.points % 1f == 0f) {
         reveal.points.toInt().toString()
     } else {
@@ -357,6 +373,39 @@ internal fun SubmissionCompletionOverlay(
         "Swipe Left or Right to continue"
     } else {
         "Swipe Up or Down to continue"
+    }
+
+    LaunchedEffect(
+        reveal.key,
+        isActive,
+        isCurrentPage,
+        isLastPage,
+        autoAdvanceEnabled,
+        isReviewing,
+        inactivityInteractionVersion,
+        isOverlayPointerDown,
+        hasManuallyAdvanced
+    ) {
+        autoAdvanceProgress.snapTo(0f)
+        refreshCountdown = 5
+        if (!isActive || !isCurrentPage || !autoAdvanceEnabled || isReviewing ||
+            isOverlayPointerDown || hasManuallyAdvanced
+        ) {
+            return@LaunchedEffect
+        }
+        coroutineScope {
+            launch {
+                autoAdvanceProgress.animateTo(
+                    1f,
+                    animationSpec = tween(durationMillis = 5_000, easing = LinearEasing)
+                )
+            }
+            for (secondsRemaining in 5 downTo 1) {
+                refreshCountdown = secondsRemaining
+                delay(1_000L)
+            }
+        }
+        if (isCurrentPage && !isReviewing) currentAutoAdvance.value()
     }
 
     LaunchedEffect(reveal.key, isActive) {
@@ -377,9 +426,16 @@ internal fun SubmissionCompletionOverlay(
             .pointerInput(reveal.key) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        awaitPointerEvent()
-                    } while (currentEvent.changes.any { it.pressed })
+                    inactivityInteractionVersion++
+                    isOverlayPointerDown = true
+                    try {
+                        do {
+                            awaitPointerEvent()
+                        } while (currentEvent.changes.any { it.pressed })
+                    } finally {
+                        isOverlayPointerDown = false
+                        inactivityInteractionVersion++
+                    }
                 }
             }
     ) {
@@ -416,7 +472,30 @@ internal fun SubmissionCompletionOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GradePill(reveal.grade)
+                val progressChipColor = if (IsAuxiDarkTheme) Color.White else Color.Black
+                val showsUpNext = !(autoAdvanceEnabled && isLastPage)
+                UniversalStatusChip(
+                    text = if (autoAdvanceEnabled && isLastPage) {
+                        "Refresh in $refreshCountdown"
+                    } else {
+                        "Up Next"
+                    },
+                    background = progressChipColor.copy(
+                        alpha = if (IsAuxiDarkTheme) 0.5f else 0.25f
+                    ),
+                    foreground = progressChipColor,
+                    width = if (autoAdvanceEnabled && isLastPage) 148.dp else 104.dp,
+                    modifier = Modifier.clickable(
+                        enabled = showsUpNext && isCurrentPage && !isReviewing,
+                        onClick = {
+                            hasManuallyAdvanced = true
+                            currentAutoAdvance.value()
+                        }
+                    ),
+                    borderProgress = if (
+                        autoAdvanceEnabled && isCurrentPage && !isReviewing && !isOverlayPointerDown
+                    ) autoAdvanceProgress.value else 0f
+                )
                 if (showStaticContent) {
                     Text(
                         text = reveal.outcomeTitle,

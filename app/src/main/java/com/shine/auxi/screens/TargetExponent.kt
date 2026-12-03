@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
+import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.BlockRole
@@ -58,9 +59,10 @@ import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.vertarc.DifficultyChip
 import kotlin.math.roundToInt
 
-private val ExponentItems = (1..5).map { value ->
+private val ExponentItems = (0..5).map { value ->
     MathItemSource(Display = value.toString(), Value = value.toString())
 }
 class TargetExponent(
@@ -146,7 +148,26 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
         IsLooping = !isReadOnly
     )
     val currentState = remember(BlockState.X, BlockState.Y, BlockState.Ans, BlockState.TargetValue) {
-        BlockState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+        val exponent = BlockState.Y.Value.toIntOrNull()
+        when (exponent) {
+            0 -> {
+                if (BlockState.TargetValue.Value.toFloatOrNull() == 1f) {
+                    Anstate.VALID
+                } else {
+                    Anstate.TRIVIAL
+                }
+            }
+            1 -> {
+                val base = BlockState.X.Value.toFloatOrNull()
+                val target = BlockState.TargetValue.Value.toFloatOrNull()
+                if (base != null && target != null && kotlin.math.abs(base - target) < 0.01f) {
+                    Anstate.VALID
+                } else {
+                    Anstate.TRIVIAL
+                }
+            }
+            else -> BlockState.Evaluate(isAutomaticEnabled = true, compareTarget = true)
+        }
     }
     val reduceMotion = LocalReduceMotion.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
@@ -163,8 +184,8 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
         color = Color.White
     )
     val formulaPrefixes = remember(baseValue) {
-        (1..ExponentItems.size).map { exponent ->
-            List(exponent) { baseValue }.joinToString(" × ")
+        (0..(ExponentItems.last().Value.toIntOrNull() ?: 0)).map { exponent ->
+            if (exponent == 0) "" else List(exponent) { baseValue }.joinToString(" × ")
         }
     }
     val fullFormula = formulaPrefixes.last()
@@ -205,11 +226,14 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
             ),
             modifier = Modifier.fillMaxSize()
         )
+        AdaptivePageContent {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            GradePill(AssessmentGrade(GradeLevel.SIXTH))
+            DifficultyChip(
+                state = currentState
+            )
             Text(
                 text = "Target Number:",
                 style = MaterialTheme.typography.displaySmall,
@@ -358,6 +382,7 @@ private fun TargetExponentContent(BlockState: MathBlockState) {
                     overflow = TextOverflow.Clip
                 )
             }
+        }
         }
     }
 }

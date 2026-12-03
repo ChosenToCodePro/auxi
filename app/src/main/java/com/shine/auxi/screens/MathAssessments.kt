@@ -1,15 +1,5 @@
 package com.shine.auxi.screens
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
@@ -22,8 +12,6 @@ import com.shine.auxi.ScreenRarity
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.operationInputRange
-import com.shine.auxi.ui.theme.OnTertiaryContainerColor
-import com.shine.auxi.ui.theme.TertiaryCont
 
 private fun operationAssessmentConfig(operation: String) = ProbGenConf(
     RandomizeX = true,
@@ -111,25 +99,3 @@ data class DivisionAssessment(
     config = DivisionAssessmentConfig,
     displayShape = displayShape
 )
-@Composable
-fun GradePill(
-    grade: AssessmentGrade,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.height(32.dp),
-        shape = CircleShape,
-        color = TertiaryCont,
-        contentColor = OnTertiaryContainerColor
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = grade.level.label,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-    }
-}

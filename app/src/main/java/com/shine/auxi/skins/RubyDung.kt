@@ -2,46 +2,47 @@ package com.shine.auxi.skins
 
 import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.material3.Typography
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shine.auxi.BlockRole
 import com.shine.auxi.MathItemSource
 import com.shine.auxi.R
@@ -50,9 +51,11 @@ import com.shine.auxi.VisualState
 import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.LocalPageBackgroundTopInset
-import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import com.shine.auxi.settings.LocalReduceMotion
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import kotlin.random.Random
+
+val LocalRubyDungEntityBlockScale = compositionLocalOf { 1f }
 
 private val DaySurfaceScenes = listOf(
     R.drawable.rubydung_scene_cherry_1,
@@ -74,6 +77,20 @@ private val DeepCaveScenes = listOf(
     R.drawable.rubydung_scene_deep_caves_1,
     R.drawable.rubydung_scene_deep_caves_2
 )
+private data class RubyDungSceneKey(val pageIndex: Int, val isNight: Boolean)
+private val RubyDungSceneSelections = mutableMapOf<RubyDungSceneKey, Int>()
+
+private fun rubyDungSceneFor(pageIndex: Int, isNight: Boolean): Int =
+    synchronized(RubyDungSceneSelections) {
+        RubyDungSceneSelections.getOrPut(RubyDungSceneKey(pageIndex, isNight)) {
+            val availableScenes = when {
+                pageIndex < 3 -> if (isNight) NightSurfaceScenes else DaySurfaceScenes
+                pageIndex < 6 -> CaveScenes
+                else -> DeepCaveScenes
+            }
+            availableScenes[Random.nextInt(availableScenes.size)]
+        }
+    }
 
 private val RubyDungOperationItems = listOf(
     MathItemSource(Display = "+", Value = "+", TextColor = Color.White),
@@ -86,7 +103,7 @@ private fun BlockRole.usesRubyDungStackCounter() = this in setOf(
     BlockRole.OPERATION,
     BlockRole.OPLOCKED,
     BlockRole.EXPONENTVALUE,
-    BlockRole.AVERAGECOUNT,
+    BlockRole.TOTALCOUNT,
     BlockRole.ANSWER,
     BlockRole.COERCEDANSWER,
     BlockRole.TARGETANSWER
@@ -96,6 +113,12 @@ private fun BlockRole.usesRubyDungCopperItem() = this in setOf(
     BlockRole.COERCEDANSWER,
     BlockRole.TARGETANSWER
 )
+private fun BlockRole.usesRubyDungPerItemCounter() =
+    usesRubyDungStackCounter() &&
+        this != BlockRole.COERCEDANSWER &&
+        this != BlockRole.TARGETANSWER &&
+        this != BlockRole.EXPONENTVALUE &&
+        this != BlockRole.TOTALCOUNT
 
 private fun Modifier.rubyDungStackCounterSurface(): Modifier =
     clip(RoundedCornerShape(4.dp))
@@ -129,13 +152,19 @@ private fun Typography.withRubyDungFont(): Typography = copy(
 object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
     override val id: String = "RubyDung"
     override val fontScaleMultiplier: Float = 0.75f
-    override val fadeEditableEntityContentsWhenIdle: Boolean = true
+    override val fadeEntityContentsWhenIdle: Boolean = true
     override fun pageContentForeground(pageIndex: Int): Color? =
         if (pageIndex in 3..9) Color.White else null
     override fun entityItems(
         role: BlockRole,
         semanticItems: List<MathItemSource>
     ): List<MathItemSource>? {
+        if (role == BlockRole.XNUMBER) {
+            return semanticItems.map { item -> item.copy(TextColor = Color.Black) }
+        }
+        if (role == BlockRole.YNUMBER || role == BlockRole.TOTALCOUNT) {
+            return semanticItems.map { item -> item.copy(TextColor = Color.White) }
+        }
         if (!role.usesRubyDungStackCounter()) return null
         return semanticItems.map { semanticItem ->
             val themedItem = RubyDungOperationItems.firstOrNull { it.Value == semanticItem.Value }
@@ -158,9 +187,7 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
         state: VisualState,
         item: MathItemSource,
         defaultStyle: TextStyle
-    ): TextStyle = if (
-        state.Role.usesRubyDungStackCounter()
-    ) {
+    ): TextStyle = if (state.Role.usesRubyDungPerItemCounter()) {
         defaultStyle.copy(
             fontSize = if (item.Value == "-") 36.sp else 29.sp,
             lineHeight = 38.sp,
@@ -169,7 +196,7 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
     } else defaultStyle
 
     override fun entityItemTextAlignment(state: VisualState, item: MathItemSource): Alignment =
-        if (state.Role.usesRubyDungStackCounter()) {
+        if (state.Role.usesRubyDungPerItemCounter()) {
             if (state.Role == BlockRole.OPERATION || state.Role == BlockRole.OPLOCKED) {
                 Alignment.CenterEnd
             } else Alignment.BottomEnd
@@ -178,7 +205,7 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
     override fun entityItemTextPadding(state: VisualState, item: MathItemSource): PaddingValues =
         if (state.Role == BlockRole.OPERATION || state.Role == BlockRole.OPLOCKED) {
             PaddingValues(end = 4.dp)
-        } else if (state.Role.usesRubyDungStackCounter()) {
+        } else if (state.Role.usesRubyDungPerItemCounter()) {
             PaddingValues(end = 4.dp, bottom = 1.dp)
         } else PaddingValues(0.dp)
 
@@ -187,15 +214,14 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
         state: VisualState,
         item: MathItemSource,
         modifier: Modifier
-    ): Modifier = if (state.Role.usesRubyDungStackCounter()) {
+    ): Modifier = if (state.Role.usesRubyDungPerItemCounter()) {
         modifier.rubyDungStackCounterSurface()
     } else modifier
 
     override fun entityItemTextVisible(state: VisualState, item: MathItemSource): Boolean =
-        !state.Role.usesRubyDungCopperItem() &&
-            state.Role != BlockRole.EXPONENTVALUE &&
-            state.Role != BlockRole.AVERAGECOUNT &&
-            state.Role != BlockRole.COERCEDANSWER
+        state.Role == BlockRole.COERCEDANSWER ||
+            state.Role == BlockRole.TARGETANSWER ||
+            !state.Role.usesRubyDungCopperItem()
 
     override fun typography(base: Typography): Typography = base.withRubyDungFont()
 
@@ -203,7 +229,7 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
     override fun DrawExponentBaseBackground(value: String, rotationTicks: Int, modifier: Modifier) {
         RubyDungStackedItemBackground(
             state = VisualState(
-                Role = BlockRole.NUMBER,
+                Role = BlockRole.EXPONENTBASE,
                 ActiveIndex = rotationTicks,
                 Value = value,
                 RotationTicks = rotationTicks
@@ -246,10 +272,16 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
             RubyDungOperationShape(state, modifier)
             return
         }
-        if (state.Role == BlockRole.XNUMBER ||
-            state.Role == BlockRole.YNUMBER ||
-            state.Role == BlockRole.AVERAGECOUNT
-        ) {
+        if (state.Role == BlockRole.TOTALCOUNT) {
+            RubyDungStackedItemBackground(
+                state = state,
+                modifier = modifier,
+                blockImage = R.drawable.rubydung_3d_totalcount_bookshelf,
+                imageSize = 110.dp
+            )
+            return
+        }
+        if (state.Role == BlockRole.XNUMBER || state.Role == BlockRole.YNUMBER) {
             RubyDungInputNumberBackground(state, modifier)
             return
         }
@@ -269,14 +301,7 @@ object RubyDungSkin : AuxiSkin by MaterialDesignDefault {
         val pageIndex = LocalSkinPageIndex.current
         val isNight = IsAuxiDarkTheme
         val topInset = LocalPageBackgroundTopInset.current
-        val scene = remember(pageIndex, isNight) {
-            val availableScenes = when {
-                pageIndex < 3 -> if (isNight) NightSurfaceScenes else DaySurfaceScenes
-                pageIndex < 6 -> CaveScenes
-                else -> DeepCaveScenes
-            }
-            availableScenes[Random.nextInt(availableScenes.size)]
-        }
+        val scene = rubyDungSceneFor(pageIndex, isNight)
         Box(modifier = modifier.fillMaxSize()) {
             Image(
                 painter = painterResource(scene),
@@ -357,6 +382,7 @@ private fun rubyDungOperationImage(value: String?): Int? = when (value) {
     else -> null
 }
 
+@SuppressLint("LocalContextResourcesRead")
 @Composable
 private fun RubyDungOperationShape(state: VisualState, modifier: Modifier) {
     val drawable = rubyDungOperationImage(state.Value) ?: return
@@ -441,10 +467,16 @@ private fun RubyDungOperationShape(state: VisualState, modifier: Modifier) {
 private fun RubyDungInputNumberBackground(state: VisualState, modifier: Modifier) {
     val blockImage = when (state.Role) {
         BlockRole.XNUMBER -> R.drawable.rubydung_3d_froglight
-        BlockRole.YNUMBER, BlockRole.AVERAGECOUNT -> R.drawable.rubydung_3d_lamp
+        BlockRole.YNUMBER -> R.drawable.rubydung_3d_lamp
         else -> return
     }
-    RubyDungStackedItemBackground(state, modifier, blockImage, 110.dp)
+    RubyDungStackedItemBackground(
+        state = state,
+        modifier = modifier,
+        blockImage = blockImage,
+        imageSize = 110.dp,
+        showCounter = true
+    )
 }
 
 @Composable
@@ -466,6 +498,7 @@ private fun RubyDungStackedItemBackground(
     showCounter: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val entityBlockScale = LocalRubyDungEntityBlockScale.current.coerceIn(0.1f, 1f)
     val squeeze = remember { Animatable(0f) }
     LaunchedEffect(state.Value) {
         squeeze.snapTo(0f)
@@ -486,7 +519,7 @@ private fun RubyDungStackedItemBackground(
     }
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            modifier = Modifier.requiredSize(imageSize),
+            modifier = Modifier.requiredSize(imageSize * entityBlockScale),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -500,7 +533,9 @@ private fun RubyDungStackedItemBackground(
                         scaleY = 1f - squeeze.value * 0.18f
                     }
             )
-            val counterText = rubyDungAnswerDisplay(state.Value.orEmpty())
+            val counterText = rubyDungAnswerDisplay(
+                state.EntityDisplayValue ?: state.Value.orEmpty()
+            )
             if (showCounter && counterText.isNotBlank()) {
                 Text(
                     text = counterText,
@@ -510,7 +545,7 @@ private fun RubyDungStackedItemBackground(
                         .rubyDungStackCounterSurface(),
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 29.sp,
+                        fontSize = 29.sp * entityBlockScale,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1

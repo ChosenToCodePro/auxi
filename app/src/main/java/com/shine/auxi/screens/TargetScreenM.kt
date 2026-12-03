@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -56,6 +57,8 @@ import com.shine.auxi.MultiplicationLibrary
 import com.shine.auxi.OperationList
 import com.shine.auxi.PagesProfiles
 import com.shine.auxi.ProbGenConf
+import com.shine.auxi.ReflectCoercionBehavior
+import com.shine.auxi.ReflectCoercionEffect
 import com.shine.auxi.ScreenRarity
 import com.shine.auxi.VisualState
 import com.shine.auxi.algorithms.AssessmentSession
@@ -70,6 +73,7 @@ import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
+import com.shine.auxi.vertarc.DifficultyChip
 import kotlin.math.abs
 
 val LocalOuterPagerIsHorizontal = staticCompositionLocalOf { false }
@@ -91,12 +95,12 @@ interface TargetScreenMSubmission {
     fun resetTargetScreenM(session: AssessmentSession)
 }
 private val TargetScreenMTargetAnswerLibraries = listOf(
-    AdditionLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f },
-    MultiplicationLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f }
+    AdditionLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 0f..20f },
+    MultiplicationLibrary.filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 0f..20f }
 )
 private val TargetScreenMTargetAnswers = TargetScreenMTargetAnswerLibraries.flatten()
     .distinctBy { it.Value }
-private val TargetScreenMNumberItems = (1..20).map { value ->
+private val TargetScreenMNumberItems = (0..20).map { value ->
     MathItemSource(value.toString(), value.toString())
 }
 private val TargetScreenMSourceBlockHeight = 160.dp
@@ -106,7 +110,7 @@ private val TargetScreenMAnswerLibraries by lazy {
     OperationList.map { operation ->
         val visibleAnswers = operationAnswers[
             MathEngine.CoerceHorizontalIndex(operation.Value)
-        ].filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 1f..20f }
+        ].filter { (it.Value.toFloatOrNull() ?: Float.NaN) in 0f..20f }
         if (operation.Value == "/") {
             listOf(MathItemSource("?", "?")) + visibleAnswers
         } else {
@@ -125,11 +129,11 @@ private val TargetScreenMConfig = ProbGenConf(
     RandomizeTargetA = true,
     TargetAType = AssessmentType.RANDOM,
     AllowTrivial = false,
-    NumberRange = 1..20,
+    NumberRange = 0..20,
     XNumberItems = TargetScreenMNumberItems,
     YNumberItems = TargetScreenMNumberItems,
     NumberRangesByOperation = OperationList.associate { operation ->
-        operation.Value to (1..20)
+        operation.Value to (0..20)
     }
 )
 
@@ -249,8 +253,8 @@ class TargetScreenM(
             }
             1 -> {
                 val secondBlock = blocks.getOrNull(1) ?: return false
-                secondBlock.coerceTargetScreenMAnswer()
                 if (isNumberPairRecorded(secondBlock)) return false
+                secondBlock.coerceTargetScreenMAnswer()
                 if (secondBlock.Evaluate(true, compareTarget = true) != Anstate.VALID) return false
                 if (!recordNumberPairUponSubmission(secondBlock)) return false
                 val points = secondBlock.Evaluate(true, compareTarget = true).toPoints()
@@ -371,6 +375,7 @@ private fun TargetScreenMContent(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        AdaptivePageContent {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -383,7 +388,9 @@ private fun TargetScreenMContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GradePill(AssessmentGrade(GradeLevel.SIXTH))
+                DifficultyChip(
+                    state = activeBlockState
+                )
                 Text(
                     text = "Target Number:",
                     style = MaterialTheme.typography.displaySmall,
@@ -418,7 +425,8 @@ private fun TargetScreenMContent(
             if (expressionPagerIsHorizontal) {
                 HorizontalPager(
                     state = expressionPager,
-                    userScrollEnabled = profile.submittedPhase > 0,
+                    // The submission phase advances this pager; a completed part cannot be revisited.
+                    userScrollEnabled = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(TargetScreenMExpressionPagerHeight),
@@ -449,7 +457,7 @@ private fun TargetScreenMContent(
                     if (blocks.isNotEmpty()) {
                         VerticalPager(
                             state = expressionPager,
-                            userScrollEnabled = profile.submittedPhase > 0,
+                            userScrollEnabled = false,
                             modifier = Modifier.weight(1f)
                         ) { page ->
                             TargetScreenMExpressionPage(
@@ -462,6 +470,7 @@ private fun TargetScreenMContent(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -478,6 +487,7 @@ private fun TargetScreenMTargetBlock(
         initialPage = operationIndex,
         pageCount = { answerLibraries.size }
     )
+    val answerCoercionActivity = remember(answerPager) { mutableStateOf(false) }
     val answerStates = answerLibraries.map { library ->
         val initialIndex = library.indexOfFirst { it.Value == block.Ans.Value }.coerceAtLeast(0)
         rememberLazyListState(
@@ -515,48 +525,33 @@ private fun TargetScreenMTargetBlock(
     }
     val answerScrollDirection = profile.answerScrollDirection(block)
     LaunchedEffect(operationIndex, answerLibraries, reduceMotion) {
-        if (operationIndex in answerLibraries.indices) {
-            val pagerIsAlreadySettledAtTarget =
-                !answerPager.isScrollInProgress &&
-                    answerPager.settledPage == operationIndex &&
-                    answerPager.currentPage == operationIndex &&
-                    abs(answerPager.currentPageOffsetFraction) < 0.001f
-            if (!pagerIsAlreadySettledAtTarget) {
-                answerPager.animateScrollToPage(
-                    page = operationIndex,
-                    animationSpec = tween(
-                        durationMillis = motionDuration(450, reduceMotion),
-                        easing = motionEasing(reduceMotion)
-                    )
+        if (operationIndex !in answerLibraries.indices) return@LaunchedEffect
+        val pagerAlreadySettled = !answerPager.isScrollInProgress &&
+            answerPager.settledPage == operationIndex &&
+            answerPager.currentPage == operationIndex &&
+            abs(answerPager.currentPageOffsetFraction) < 0.001f
+        if (!pagerAlreadySettled) {
+            answerPager.animateScrollToPage(
+                page = operationIndex,
+                animationSpec = tween(
+                    durationMillis = motionDuration(450, reduceMotion),
+                    easing = motionEasing(reduceMotion)
                 )
-            }
+            )
         }
     }
-    LaunchedEffect(
-        block.X.Value,
-        block.Y.Value,
-        block.OP.Value,
-        answerScrollDirection,
-        answerLibraries,
-        reduceMotion
-    ) {
-        val operationIndex = targetPosition.HorizontalIndex
-        val answerIndex = targetPosition.VerticalIndex
-        if (operationIndex !in answerLibraries.indices ||
-            answerIndex !in answerLibraries[operationIndex].indices
-        ) return@LaunchedEffect
-
-        val listState = answerStates[operationIndex]
-        val destination = directionalWheelIndex(
-            itemIndex = answerIndex,
-            currentIndex = listState.firstVisibleItemIndex,
-            itemCount = answerLibraries[operationIndex].size,
-            direction = answerScrollDirection
-        )
-        block.Ans = answerLibraries[operationIndex][answerIndex]
-        if (reduceMotion) listState.scrollToItem(destination)
-        else listState.animateScrollToItem(destination)
-    }
+    ReflectCoercionEffect(
+        blockState = block,
+        targetPosition = targetPosition,
+        answerLibraries = answerLibraries,
+        answerListStates = answerStates,
+        answerScrolling = true,
+        behavior = ReflectCoercionBehavior(
+            deriveDirectionFromOperands = false,
+            directionOverride = answerScrollDirection
+        ),
+        activityState = answerCoercionActivity
+    )
     ExpressionTargetBlock(
         Theme = LocalAuxiSkin.current,
         AnsScrolling = true,
@@ -577,8 +572,7 @@ private fun TargetScreenMTargetBlock(
         },
         TargetListState = targetState,
         CurrentState = block.Evaluate(true, compareTarget = true),
-        AnimateAnswerChanges = true,
-        AnswerChangeDirection = answerScrollDirection,
+        CoercionActivity = answerCoercionActivity,
         BlockHeight = 150.dp,
         EntitySize = 120.dp,
         EntityHeight = 130.dp,
@@ -616,7 +610,6 @@ private fun TargetScreenMExpressionPage(
                     isDuplicateInvalid = blockIndex == 1 &&
                         profile.isNumberPairRecorded(block) &&
                         !profile.isTargetScreenMComplete,
-                    answerLibraries = answerLibraries,
                     blockHeight = TargetScreenMSourceBlockHeight,
                     backgroundHeight = 130.dp,
                     wheelHeight = 140.dp,
@@ -659,7 +652,6 @@ private fun TargetScreenMSourceExpression(
     profile: TargetScreenM,
     block: MathBlockState,
     isDuplicateInvalid: Boolean,
-    answerLibraries: List<List<MathItemSource>>,
     blockHeight: androidx.compose.ui.unit.Dp,
     backgroundHeight: androidx.compose.ui.unit.Dp,
     wheelHeight: androidx.compose.ui.unit.Dp,

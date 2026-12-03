@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -83,8 +85,8 @@ import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.TextColor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.collections.emptyList
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -92,6 +94,7 @@ import kotlin.time.Duration.Companion.milliseconds
 val LocalPageSettled = staticCompositionLocalOf { true }
 val LocalPageBackgroundTopInset = staticCompositionLocalOf { 0.dp }
 val LocalPagerWheelGestureActive = staticCompositionLocalOf<(Boolean) -> Unit>({ { } })
+val LocalAutoLockExemptWheelGestureActive = staticCompositionLocalOf<(Boolean) -> Unit>({ { } })
 val MathEntityTextSize = 44.sp
 class MathBlockState(
     iX: MathItemSource = NumberList[0],
@@ -257,7 +260,7 @@ internal fun rememberValueRotationTicks(value: String, Items: List<MathItemSourc
     }
     return rotationTicks.intValue
 }
-private fun wheelItemIndex(virtualIndex: Int, itemCount: Int): Int =
+internal fun wheelItemIndex(virtualIndex: Int, itemCount: Int): Int =
     if (itemCount <= 0) 0 else ((virtualIndex % itemCount) + itemCount) % itemCount
 internal fun nearestWheelIndex(itemIndex: Int, currentIndex: Int, itemCount: Int):
         Int {
@@ -321,6 +324,7 @@ fun EntityContainer(
     TargetItem: MathItemSource? = null,
     IsHorizontalPaged: Boolean = false,
     Role: BlockRole = BlockRole.NUMBER,
+    BackgroundRole: BlockRole? = null,
     CurrentValue: String? = null,
     AnswerState: Anstate = Anstate.INVALID,
     ActiveTheme: AuxiTheme? = null,
@@ -350,15 +354,22 @@ fun EntityContainer(
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
     ContentOffsetY: Float = 0f,
-    GuideRequestVersion: Int = 0
+    GuideRequestVersion: Int = 0,
+    ExternalActivity: State<Boolean>? = null,
+    GuideCooldownMillis: Long = 5_000L
 ) {
     val resolvedTheme = ActiveTheme ?: LocalAuxiSkin.current
-    val fadeEditableContent = FadeContentWhenIdle
-        ?: resolvedTheme.fadeEditableEntityContentsWhenIdle
+    val visualRole = BackgroundRole ?: if (Role == BlockRole.NLOCKED) BlockRole.NUMBER else Role
+    val fadeEntityContentWhenIdle = Role != BlockRole.SCORE &&
+        (FadeContentWhenIdle ?: resolvedTheme.fadeEntityContentsWhenIdle)
     val semanticItems = (Items + PagedItems.flatten()).distinctBy { it.Value }
-    val itemsForDisplay = resolvedTheme.entityItems(Role, Items) ?: Items
-    val pagedItemsForDisplay = PagedItems.map { pageItems ->
-        resolvedTheme.entityItems(Role, pageItems) ?: pageItems
+    val itemsForDisplay = remember(resolvedTheme, visualRole, Items) {
+        resolvedTheme.entityItems(visualRole, Items) ?: Items
+    }
+    val pagedItemsForDisplay = remember(resolvedTheme, visualRole, PagedItems) {
+        PagedItems.map { pageItems ->
+            resolvedTheme.entityItems(visualRole, pageItems) ?: pageItems
+        }
     }
     val onDisplayValueShift: (MathItemSource) -> Unit = { displayItem ->
         ValueShift(semanticItems.firstOrNull { it.Value == displayItem.Value } ?: displayItem)
@@ -377,6 +388,7 @@ fun EntityContainer(
                 Items = TargetItems,
                 TargetItem = TargetItem,
                 Role = Role,
+                VisualRole = visualRole,
                 CurrentValue = CurrentValue,
                 AnswerState = AnswerState,
                 ActiveTheme = resolvedTheme,
@@ -389,7 +401,7 @@ fun EntityContainer(
                 ResetVersion = ResetVersion,
                 VertScrollEnabled = VertScrollEnabled,
                 TouchInput = TouchInput,
-                FadeContentWhenIdle = fadeEditableContent,
+                FadeContentWhenIdle = fadeEntityContentWhenIdle,
                 LoopingEnabled = LoopingEnabled,
                 OnInitialRollStarted = OnInitialRollStarted,
                 OnInitialRollCompleted = OnInitialRollCompleted,
@@ -399,7 +411,9 @@ fun EntityContainer(
                 AnimateTargetChanges = AnimateTargetChanges,
                 TargetChangeDirection = TargetChangeDirection,
                 ContentOffsetY = ContentOffsetY,
-                GuideRequestVersion = GuideRequestVersion
+                GuideRequestVersion = GuideRequestVersion,
+                ExternalActivity = ExternalActivity,
+                GuideCooldownMillis = GuideCooldownMillis
             )
         }
     } else {
@@ -407,6 +421,7 @@ fun EntityContainer(
             Items = itemsForDisplay,
             TargetItem = TargetItem,
             Role = Role,
+            VisualRole = visualRole,
             CurrentValue = CurrentValue,
             AnswerState = AnswerState,
             ActiveTheme = resolvedTheme,
@@ -419,7 +434,7 @@ fun EntityContainer(
             ResetVersion = ResetVersion,
             VertScrollEnabled = VertScrollEnabled,
             TouchInput = TouchInput,
-            FadeContentWhenIdle = fadeEditableContent,
+            FadeContentWhenIdle = fadeEntityContentWhenIdle,
             LoopingEnabled = LoopingEnabled,
             OnInitialRollStarted = OnInitialRollStarted,
             OnInitialRollCompleted = OnInitialRollCompleted,
@@ -429,7 +444,9 @@ fun EntityContainer(
             AnimateTargetChanges = AnimateTargetChanges,
             TargetChangeDirection = TargetChangeDirection,
             ContentOffsetY = ContentOffsetY,
-            GuideRequestVersion = GuideRequestVersion
+            GuideRequestVersion = GuideRequestVersion,
+            ExternalActivity = ExternalActivity,
+            GuideCooldownMillis = GuideCooldownMillis
         )
     }
 }
@@ -438,6 +455,7 @@ private fun SingleNumberColumn(
     Items: List<MathItemSource>,
     TargetItem: MathItemSource?,
     Role: BlockRole,
+    VisualRole: BlockRole,
     CurrentValue: String?,
     AnswerState: Anstate,
     ActiveTheme: AuxiTheme,
@@ -460,11 +478,32 @@ private fun SingleNumberColumn(
     AnimateTargetChanges: Boolean = false,
     TargetChangeDirection: Int = 0,
     ContentOffsetY: Float = 0f,
-    GuideRequestVersion: Int = 0
+    GuideRequestVersion: Int = 0,
+    ExternalActivity: State<Boolean>? = null,
+    GuideCooldownMillis: Long = 5_000L
 ) {
     val OnPagerWheelGestureActive = LocalPagerWheelGestureActive.current
+    val OnAutoLockExemptWheelGestureActive = LocalAutoLockExemptWheelGestureActive.current
     val EntityGuide = LocalEntityGuideRegistry.current
+    val reportPagerSwipeEntityBounds = LocalPagerSwipeEntityBoundsChanged.current
     val EntityGuideKey = remember(State) { Any() }
+    val isReadOnlyEntity = !TouchInput && Role != BlockRole.SCORE
+    val isReadOnlyAnswerEntity = isReadOnlyEntity && Role in setOf(
+        BlockRole.COERCEDANSWER,
+        BlockRole.TARGETANSWER
+    )
+    val excludesPagerSwipeHint = Role in setOf(
+        BlockRole.XNUMBER,
+        BlockRole.YNUMBER,
+        BlockRole.OPERATION,
+        BlockRole.OPLOCKED,
+        BlockRole.EXPONENTVALUE,
+        BlockRole.TOTALCOUNT,
+        BlockRole.ANSWER,
+        BlockRole.COERCEDANSWER,
+        BlockRole.TARGETANSWER,
+        BlockRole.NLOCKED
+    )
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
     val canPlayGuide = TouchInput && VertScrollEnabled
@@ -473,6 +512,7 @@ private fun SingleNumberColumn(
         { guideRequestVersion++; Unit }
     }
     val guideAlpha = remember(State) { Animatable(0f) }
+    var IsRolling by remember { mutableStateOf(false) }
     val guideProgress = remember(State) { Animatable(0f) }
     val guideTrailProgress = remember(State) { Animatable(0f) }
     val guideContentOffset = remember(State) { Animatable(0f) }
@@ -484,40 +524,47 @@ private fun SingleNumberColumn(
         (Height - guideOrbSize).coerceAtLeast(0.dp).toPx()
     }
     val guideBottomStartYPx = guideOrbRadiusPx + guideTravelPx
-    val isEditableNumberRole = Role == BlockRole.XNUMBER || Role == BlockRole.YNUMBER
-    val fadeEditableNumbers =
-        FadeContentWhenIdle && TouchInput && VertScrollEnabled && isEditableNumberRole
-    var scrollActivityVersion by remember(State) { mutableIntStateOf(0) }
+    val fadeEntityContentWhenIdle = FadeContentWhenIdle
     var lastTapGuideAtMillis by remember(State) { mutableLongStateOf(0L) }
+    var readOnlyAnswerRevealVersion by remember(State) { mutableIntStateOf(0) }
+    var isReadOnlyAnswerRevealed by remember(State) { mutableStateOf(false) }
     val idleContentAlpha = remember(State) { Animatable(1f) }
-    LaunchedEffect(State, fadeEditableNumbers) {
-        if (!fadeEditableNumbers) {
+    LaunchedEffect(State, fadeEntityContentWhenIdle, reduceMotion, TargetItem?.Value, ExternalActivity) {
+        if (!fadeEntityContentWhenIdle) {
             idleContentAlpha.snapTo(1f)
             return@LaunchedEffect
         }
-        snapshotFlow { State.isScrollInProgress }.collect {
-            scrollActivityVersion++
+        // A new coerced target is activity too, even if the wheel is already at
+        // that item and LazyListState never reports a scroll.
+        idleContentAlpha.snapTo(1f)
+        snapshotFlow {
+            State.isScrollInProgress || IsRolling || ExternalActivity?.value == true ||
+                guideAlpha.value != 0f || isReadOnlyAnswerRevealed
+        }.collectLatest { isActive ->
+            if (isActive) {
+                idleContentAlpha.snapTo(1f)
+            } else {
+                delay(1_000L.milliseconds)
+                if (!State.isScrollInProgress && !IsRolling &&
+                    ExternalActivity?.value != true && guideAlpha.value == 0f &&
+                    !isReadOnlyAnswerRevealed
+                ) {
+                    idleContentAlpha.animateTo(
+                        0f,
+                        animationSpec = tween(
+                            durationMillis = 260,
+                            easing = motionEasing(reduceMotion)
+                        )
+                    )
+                }
+            }
         }
     }
-    LaunchedEffect(
-        State,
-        fadeEditableNumbers,
-        scrollActivityVersion,
-        guideRequestVersion,
-        reduceMotion
-    ) {
-        idleContentAlpha.snapTo(1f)
-        if (!fadeEditableNumbers) return@LaunchedEffect
-        delay(2_000L.milliseconds)
-        if (!State.isScrollInProgress && guideAlpha.value == 0f) {
-            idleContentAlpha.animateTo(
-                0f,
-                animationSpec = tween(
-                    durationMillis = motionDuration(260, reduceMotion),
-                    easing = motionEasing(reduceMotion)
-                )
-            )
-        }
+    LaunchedEffect(readOnlyAnswerRevealVersion) {
+        if (readOnlyAnswerRevealVersion == 0) return@LaunchedEffect
+        isReadOnlyAnswerRevealed = true
+        delay(1_000L.milliseconds)
+        isReadOnlyAnswerRevealed = false
     }
     LaunchedEffect(guideRequestVersion, GuideRequestVersion, canPlayGuide, reduceMotion) {
         if ((guideRequestVersion == 0 && GuideRequestVersion == 0) || !canPlayGuide) {
@@ -595,11 +642,23 @@ private fun SingleNumberColumn(
     val VirtualItemCount = if (IsLooping) Items.size * WHEEL_CYCLES else Items.size
     val VerticalWheelPadding = ((Height - ItemHeight) / 2).coerceAtLeast(0.dp)
     val RotationTickCount = rememberWheelRotationTicks(State, Items.size, IsLooping)
-    val ActiveIndex by remember(IsLooping, Items.size) {
+    val CenteredVirtualIndex by remember(State) {
+        derivedStateOf {
+            val layoutInfo = State.layoutInfo
+            // Item offsets use the viewport coordinate space, where content padding
+            // extends the visible range before/after the normal viewport. Center in
+            // that same coordinate space so the badge follows the row under the wheel.
+            val centerY = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+            layoutInfo.visibleItemsInfo.minByOrNull { itemInfo ->
+                abs(itemInfo.offset + itemInfo.size / 2 - centerY)
+            }?.index ?: State.firstVisibleItemIndex
+        }
+    }
+    val ActiveIndex by remember(IsLooping, Items.size, State) {
         derivedStateOf {
             if (Items.isEmpty()) 0 else if (IsLooping) {
-                wheelItemIndex(State.firstVisibleItemIndex, Items.size)
-            } else State.firstVisibleItemIndex.coerceIn(0, Items.lastIndex)
+                wheelItemIndex(CenteredVirtualIndex, Items.size)
+            } else CenteredVirtualIndex.coerceIn(0, Items.lastIndex)
         }
     }
     val WheelValueFeedback = ActiveTheme.rememberWheelValueFeedback(
@@ -611,23 +670,27 @@ private fun SingleNumberColumn(
         )
     )
     val VisualState = remember(
-        Role,
+        VisualRole,
+        Items,
         ActiveIndex,
         AnswerState,
         CurrentValue,
         RotationTickCount
     ) {
         VisualState(
-            Role = Role,
+            Role = VisualRole,
             ActiveIndex = ActiveIndex,
             NumberState = AnswerState,
+            // Theme backgrounds and their stack counters must read the same value
+            // as the number currently centered in this entity container. TargetItem
+            // can already point at the next value while the wheel is still rolling.
             Value = Items.getOrNull(ActiveIndex)?.Value ?: CurrentValue,
+            EntityDisplayValue = Items.getOrNull(ActiveIndex)?.Display,
             RotationTicks = RotationTickCount
         )
     }
     var PreviousValue by remember { mutableStateOf<String?>(null) }
-    var PreviousWheelIndex by remember(State) { mutableIntStateOf(State.firstVisibleItemIndex) }
-    var IsRolling by remember { mutableStateOf(false) }
+    var PreviousWheelIndex by remember(State) { mutableIntStateOf(CenteredVirtualIndex) }
     var handledResetVersion by remember(State) { mutableIntStateOf(ResetVersion) }
     val IsRoleLocked = Role.name.contains("LOCK", ignoreCase = true)
     LaunchedEffect(
@@ -646,8 +709,11 @@ private fun SingleNumberColumn(
         if (!IsPageSettled) return@LaunchedEffect
         val targetIndex = Items.indexOfFirst { it.Value == TargetItem?.Value }
         if (targetIndex < 0 || Items.isEmpty()) return@LaunchedEffect
+        // TOTALCOUNT owns an explicit value-keyed animation in LockedAverageValue.
+        // Avoid racing it with this generic center-index synchronization path.
+        if (Role == BlockRole.TOTALCOUNT) return@LaunchedEffect
         val settledDestination = if (IsLooping) {
-            nearestWheelIndex(targetIndex, State.firstVisibleItemIndex, Items.size)
+            nearestWheelIndex(targetIndex, CenteredVirtualIndex, Items.size)
         } else targetIndex
         if (ResetVersion != handledResetVersion) {
             handledResetVersion = ResetVersion
@@ -690,9 +756,9 @@ private fun SingleNumberColumn(
             OnInitialRollCompleted()
         } else if (AnimateTargetChanges && (
                 if (IsLooping) {
-                    wheelItemIndex(State.firstVisibleItemIndex, Items.size)
+                    wheelItemIndex(CenteredVirtualIndex, Items.size)
                 } else {
-                    State.firstVisibleItemIndex
+                    CenteredVirtualIndex
                 }
             ) != targetIndex
         ) {
@@ -700,13 +766,13 @@ private fun SingleNumberColumn(
                 if (TargetChangeDirection == 0) {
                     nearestWheelIndex(
                         targetIndex,
-                        State.firstVisibleItemIndex,
+                        CenteredVirtualIndex,
                         Items.size
                     )
                 } else {
                     directionalWheelIndex(
                         targetIndex,
-                        State.firstVisibleItemIndex,
+                        CenteredVirtualIndex,
                         Items.size,
                         TargetChangeDirection
                     )
@@ -723,11 +789,11 @@ private fun SingleNumberColumn(
             val destination = if (IsLooping) {
                 nearestWheelIndex(
                     targetIndex,
-                    State.firstVisibleItemIndex,
+                    CenteredVirtualIndex,
                     Items.size
                 )
             } else targetIndex
-            if (State.firstVisibleItemIndex != destination) {
+            if (CenteredVirtualIndex != destination) {
                 State.scrollToItem(destination)
             }
         } else if (!IsLooping) {
@@ -763,12 +829,13 @@ private fun SingleNumberColumn(
     ) {
         if (Items.isEmpty()) return@LaunchedEffect
         val SafeIndex = ActiveIndex.coerceIn(0, Items.lastIndex)
-        val CurrentValue = Items[SafeIndex].Display
+        // Display text is skin-formatted; coercion must compare the semantic item value.
+        val CurrentValue = Items[SafeIndex].Value
         val IsAutoCoercedAnswer =
             (Role == BlockRole.COERCEDANSWER || Role == BlockRole.ANSWER) && !TouchInput
         val IsAtCoercedTarget = !IsAutoCoercedAnswer ||
                 Items[SafeIndex].Value == TargetItem?.Value
-        val currentWheelIndex = State.firstVisibleItemIndex
+        val currentWheelIndex = CenteredVirtualIndex
         val direction = (currentWheelIndex - PreviousWheelIndex).compareTo(0)
         val valueChanged = PreviousValue != null && PreviousValue != CurrentValue
         if (
@@ -793,15 +860,23 @@ private fun SingleNumberColumn(
     DisposableEffect(EntityGuide, EntityGuideKey) {
         onDispose { EntityGuide?.remove(EntityGuideKey) }
     }
+    DisposableEffect(reportPagerSwipeEntityBounds, EntityGuideKey, excludesPagerSwipeHint) {
+        onDispose {
+            if (excludesPagerSwipeHint) reportPagerSwipeEntityBounds(EntityGuideKey, null)
+        }
+    }
     Box(
         modifier = Modifier
             .wrapContentSize()
-            .onGloballyPositioned {
+            .onGloballyPositioned { coordinates ->
                 EntityGuide?.report(
                     key = EntityGuideKey,
                     canScroll = canPlayGuide,
                     playGuide = playLocalGuide
                 )
+                if (excludesPagerSwipeHint) {
+                    reportPagerSwipeEntityBounds(EntityGuideKey, coordinates.boundsInRoot())
+                }
             }
             .then(
                 if (canPlayGuide) {
@@ -831,8 +906,9 @@ private fun SingleNumberColumn(
                                 releasedAtMillis - down.uptimeMillis <=
                                 viewConfiguration.longPressTimeoutMillis
                             val now = SystemClock.elapsedRealtime()
-                            if (wasTap && (lastTapGuideAtMillis == 0L ||
-                                    now - lastTapGuideAtMillis >= 5_000L)
+                            if (wasTap && (GuideCooldownMillis <= 0L ||
+                                    lastTapGuideAtMillis == 0L ||
+                                    now - lastTapGuideAtMillis >= GuideCooldownMillis)
                             ) {
                                 lastTapGuideAtMillis = now
                                 playLocalGuide()
@@ -842,14 +918,50 @@ private fun SingleNumberColumn(
                 } else Modifier
             )
             .then(
-                if (!TouchInput) {
-                    Modifier.pointerInput(EntityGuideKey) {
+                if (isReadOnlyEntity) {
+                    Modifier.pointerInput(EntityGuideKey, Role) {
                         awaitEachGesture {
-                            awaitFirstDown(
+                            val down = awaitFirstDown(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial
                             )
-                            EntityGuide?.request(EntityGuideKey)
+                            var maximumDisplacement = 0f
+                            var requestedGuide = false
+                            var blockedPagerGesture = false
+                            var pressed = true
+                            try {
+                                while (pressed) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: break
+                                    val displacement = change.position - down.position
+                                    maximumDisplacement = maxOf(
+                                        maximumDisplacement,
+                                        abs(displacement.x),
+                                        abs(displacement.y)
+                                    )
+                                    if (maximumDisplacement >= viewConfiguration.touchSlop) {
+                                        // Read-only entity containers cannot handle the
+                                        // drag, so route it to the guide instead of the pager.
+                                        event.changes.forEach { it.consume() }
+                                        if (!blockedPagerGesture) {
+                                            blockedPagerGesture = true
+                                            OnPagerWheelGestureActive(true)
+                                        }
+                                        if (!requestedGuide) {
+                                            requestedGuide = true
+                                            EntityGuide?.request(EntityGuideKey)
+                                        }
+                                    }
+                                    pressed = change.pressed
+                                }
+                            } finally {
+                                if (blockedPagerGesture) OnPagerWheelGestureActive(false)
+                            }
+                            if (maximumDisplacement < viewConfiguration.touchSlop) {
+                                if (isReadOnlyAnswerEntity) readOnlyAnswerRevealVersion++
+                                EntityGuide?.request(EntityGuideKey)
+                            }
                         }
                     }
                 } else Modifier
@@ -860,12 +972,20 @@ private fun SingleNumberColumn(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             OnPagerWheelGestureActive(true)
+                            val isAutoLockExemptWheel = Role == BlockRole.XNUMBER ||
+                                Role == BlockRole.YNUMBER
+                            if (isAutoLockExemptWheel) {
+                                OnAutoLockExemptWheelGestureActive(true)
+                            }
                             try {
                                 do {
                                     val event = awaitPointerEvent()
                                 } while (event.changes.any { it.pressed })
                             } finally {
                                 OnPagerWheelGestureActive(false)
+                                if (isAutoLockExemptWheel) {
+                                    OnAutoLockExemptWheelGestureActive(false)
+                                }
                             }
                         }
                     }
@@ -921,10 +1041,11 @@ private fun SingleNumberColumn(
                 ) {
                     val item = Items[Index]
                     val itemVisualState = VisualState(
-                        Role = Role,
+                        Role = VisualRole,
                         ActiveIndex = Index,
                         NumberState = AnswerState,
                         Value = item.Value,
+                        EntityDisplayValue = item.Display,
                         RotationTicks = RotationTickCount
                     )
                     ActiveTheme.DrawEntityItemBackground(
@@ -943,7 +1064,13 @@ private fun SingleNumberColumn(
                                     .then(ActiveTheme.entityItemTextModifier(itemVisualState, item, Modifier))
                                     .padding(ActiveTheme.entityItemTextPadding(itemVisualState, item))
                                     .graphicsLayer {
-                                        alpha = if (fadeEditableNumbers) 0f else idleContentAlpha.value
+                                        alpha = if (fadeEntityContentWhenIdle) {
+                                            if (State.isScrollInProgress || IsRolling ||
+                                                ExternalActivity?.value == true
+                                            ) {
+                                                1f
+                                            } else idleContentAlpha.value
+                                        } else 1f
                                     },
                                 style = ActiveTheme.entityItemTextStyle(
                                     itemVisualState,
@@ -960,7 +1087,7 @@ private fun SingleNumberColumn(
                 }
             }
         }
-        if (!TouchInput && Role != BlockRole.SCORE) {
+        if ((!TouchInput || Role == BlockRole.NLOCKED) && Role != BlockRole.SCORE) {
             Image(
                 painter = painterResource(R.drawable.outlock),
                 contentDescription = "Scrolling locked",

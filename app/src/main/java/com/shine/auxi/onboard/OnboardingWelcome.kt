@@ -1,6 +1,4 @@
 package com.shine.auxi.onboard
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinButtonVariant
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -56,6 +54,8 @@ import com.shine.auxi.SoundProfiles
 import com.shine.auxi.motionDuration
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.Primary
 import kotlinx.coroutines.delay

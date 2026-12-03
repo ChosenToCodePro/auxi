@@ -15,9 +15,11 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +68,19 @@ fun AboutAuxiliaryPage(
         }.getOrNull() ?: "Unknown"
     }
     var VersionTapCount by remember { mutableIntStateOf(0) }
+    var DeveloperOptionsToast by remember { mutableStateOf<Toast?>(null) }
+    fun showDeveloperOptionsToast(message: String) {
+        val toast = DeveloperOptionsToast
+            ?: Toast.makeText(Context, message, Toast.LENGTH_SHORT).also {
+                DeveloperOptionsToast = it
+            }
+        toast.setText(message)
+        toast.duration = Toast.LENGTH_SHORT
+        toast.show()
+    }
+    DisposableEffect(Unit) {
+        onDispose { DeveloperOptionsToast?.cancel() }
+    }
     LaunchedEffect(developerOptionsRevealed) {
         if (developerOptionsRevealed) VersionTapCount = 0
     }
@@ -98,23 +113,15 @@ fun AboutAuxiliaryPage(
                 if (!developerOptionsRevealed) {
                     VersionTapCount = (VersionTapCount + 1).coerceAtMost(10)
                     when {
-                        VersionTapCount == 5 -> Toast.makeText(
-                            Context,
-                            "5 more taps to show Developer options",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        VersionTapCount in 6..9 -> Toast.makeText(
-                            Context,
-                            "${10 - VersionTapCount} taps left",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        VersionTapCount == 5 -> showDeveloperOptionsToast(
+                            "5 more taps to show Developer options"
+                        )
+                        VersionTapCount in 6..9 -> showDeveloperOptionsToast(
+                            "${10 - VersionTapCount} taps left"
+                        )
                         VersionTapCount == 10 -> {
                             onRevealDeveloperOptions()
-                            Toast.makeText(
-                                Context,
-                                "Developer options enabled",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            showDeveloperOptionsToast("Developer options enabled")
                         }
                     }
                 }

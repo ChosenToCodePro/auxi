@@ -1,5 +1,6 @@
 package com.shine.auxi.screens
 
+import android.annotation.SuppressLint
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -7,14 +8,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,17 +47,21 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
-import com.shine.auxi.BlockRole
 import com.shine.auxi.AverageToggleAnswerLibrary
 import com.shine.auxi.AverageToggleCountItems
 import com.shine.auxi.AverageToggleSumItems
+import com.shine.auxi.BlockRole
 import com.shine.auxi.GACHA_SHAPE_POOL
 import com.shine.auxi.GradeLevel
 import com.shine.auxi.MathItemSource
@@ -63,24 +74,23 @@ import com.shine.auxi.algorithms.PreparedAssessment
 import com.shine.auxi.algorithms.prepareAverageToggleAssessment
 import com.shine.auxi.formatAverageToggleAverage
 import com.shine.auxi.settings.LocalAverageToggleFormatInstead
+import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalAuxiSkin
-import com.shine.auxi.skins.SkinToggleButtonColors
-import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.LocalRubyDungEntityBlockScale
 import com.shine.auxi.skins.LocalSkinPageIndex
+import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinToggleButtonColors
 import com.shine.auxi.toPoints
-import com.shine.auxi.ui.theme.Correct
-import com.shine.auxi.ui.theme.JustWrong
+import com.shine.auxi.ui.theme.IsAuxiDarkTheme
 import com.shine.auxi.ui.theme.OnPrimaryColor
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.OutlineColor
-import com.shine.auxi.ui.theme.PerchColor
 import com.shine.auxi.ui.theme.Primary
 import com.shine.auxi.ui.theme.PrimaryCont
-import com.shine.auxi.ui.theme.SecCont
 import com.shine.auxi.ui.theme.SurfaceColor
 import com.shine.auxi.ui.theme.SurfaceVariantColor
 import com.shine.auxi.ui.theme.TextColor
-import com.shine.auxi.ui.theme.IsAuxiDarkTheme
+import com.shine.auxi.vertarc.DifficultyChip
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -216,6 +226,7 @@ class AverageTogglePuzzle(
     }
 }
 
+@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 private fun AverageTogglePuzzleContent(
     BlockState: MathBlockState,
@@ -237,18 +248,11 @@ private fun AverageTogglePuzzleContent(
     val guideRegistry = LocalEntityGuideRegistry.current
     val dialPadGuideKey = remember(Profile) { Any() }
     var dialPadGuideRequest by remember(Profile) { mutableIntStateOf(0) }
-    var lastDialPadGuideAt by remember(Profile) { mutableStateOf<Long?>(null) }
     val guidedDialPadNumbers = remember(BlockState) { mutableStateListOf<Int>() }
     val canShowDialPadGuide = !isReadOnly && !useToggleFormatInstead
     val requestDialPadGuide: () -> Unit = remember(Profile) {
         {
-            val now = SystemClock.elapsedRealtime()
-            val lastTriggeredAt = lastDialPadGuideAt
-            if (lastTriggeredAt == null || now - lastTriggeredAt >= 5_000L) {
-                lastDialPadGuideAt = now
-                dialPadGuideRequest++
-            }
-            Unit
+            dialPadGuideRequest++
         }
     }
     DisposableEffect(guideRegistry, dialPadGuideKey, canShowDialPadGuide) {
@@ -311,35 +315,74 @@ private fun AverageTogglePuzzleContent(
     }
 
     val assessmentState = EvaluateState(BlockState)
-    val stateColor = when (assessmentState) {
-        Anstate.VALID -> Correct
-        Anstate.PERCH -> PerchColor
-        Anstate.TRIVIAL -> SecCont
-        Anstate.INVALID, Anstate.MATHERR -> JustWrong
+    val navigationBarBottomInset = with(LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
     }
+    val submitFooterClearance = 64.dp + navigationBarBottomInset +
+        if (navigationBarBottomInset >= 32.dp) 36.dp else 24.dp
+    val configuration = LocalConfiguration.current
+    val targetBlockScale = when {
+        configuration.screenHeightDp <= 640 -> 0.68f
+        configuration.screenHeightDp <= 720 -> 0.78f
+        configuration.screenHeightDp <= 800 -> 0.88f
+        else -> 1f
+    }
+    // Android's display zoom reduces the available dp width. Scale the target
+    // equation from that width too, so it gives the dialpad room on narrow layouts.
+    val targetBlockWidthScale = when {
+        configuration.screenWidthDp <= 360 -> 0.62f
+        configuration.screenWidthDp <= 390 -> 0.72f
+        configuration.screenWidthDp <= 420 -> 0.84f
+        else -> 1f
+    }
+    val effectiveTargetBlockScale = minOf(targetBlockScale, targetBlockWidthScale)
+    val targetBlockWidth = (configuration.screenWidthDp.dp * 0.8f)
+        .coerceAtMost(350.dp)
+        .coerceAtLeast(0.dp)
+    val equationValueWidth = ((targetBlockWidth - 42.dp) / 3).coerceIn(36.dp, 106.dp)
+    val entityImageScale = minOf(
+        targetBlockWidthScale,
+        (equationValueWidth / 110.dp).coerceIn(0.1f, 1f)
+    )
+    val targetEntityHeight = 140.dp * effectiveTargetBlockScale
+    val targetEntityItemHeight = 70.dp * effectiveTargetBlockScale
+    val targetEquationHeight = 150.dp * effectiveTargetBlockScale
+    val targetEntityTextSize = MaterialTheme.typography.displaySmall.fontSize * effectiveTargetBlockScale
 
+    // Let the 3D artwork recover to full size as horizontal space returns,
+    // even when the target wheel is still reduced to fit a short screen.
+    CompositionLocalProvider(LocalRubyDungEntityBlockScale provides entityImageScale) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         theme.DrawBackground(
             state = com.shine.auxi.VisualState(
-                Role = com.shine.auxi.BlockRole.APPBG,
+                Role = BlockRole.APPBG,
                 ActiveIndex = 0,
                 NumberState = assessmentState
             ),
             modifier = Modifier.fillMaxSize()
         )
+        AdaptivePageContent {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(top = 20.dp)
+                .padding(
+                    bottom = if (useToggleFormatInstead) 20.dp else submitFooterClearance
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            GradePill(AssessmentGrade(GradeLevel.SIXTH))
+            DifficultyChip(
+                state = assessmentState
+            )
             Text(
                 text = "Target Average: ${targetAverage.Display}",
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineMedium,
                 color = TextColor,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "With ${targetCount.Display} ${if (targetCount.Value == "1") "number" else "numbers"} on.",
@@ -350,21 +393,12 @@ private fun AverageTogglePuzzleContent(
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
+                    .requiredWidth(targetBlockWidth)
+                    .height(targetEquationHeight),
                 contentAlignment = Alignment.Center
             ) {
-                theme.DrawEquationFrame(
-                    state = com.shine.auxi.VisualState(
-                        Role = com.shine.auxi.BlockRole.BLOCKBACKGROUND,
-                        ActiveIndex = 0,
-                        NumberState = assessmentState
-                    ),
-                    width = 350.dp,
-                    height = 130.dp
-                )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LockedAverageValue(
@@ -374,16 +408,24 @@ private fun AverageTogglePuzzleContent(
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
+                        Width = equationValueWidth,
+                        Height = targetEntityHeight,
+                        ItemHeight = targetEntityItemHeight,
+                        TextSize = targetEntityTextSize,
                         InitialIndex = BlockState.X.Value.toIntOrNull() ?: 0
                     )
                     EquationSymbol("÷")
                     LockedAverageValue(
                         Items = AverageToggleCountItems,
                         TargetItem = BlockState.Y,
-                        Role = BlockRole.AVERAGECOUNT,
+                        Role = BlockRole.TOTALCOUNT,
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
+                        Width = equationValueWidth,
+                        Height = targetEntityHeight,
+                        ItemHeight = targetEntityItemHeight,
+                        TextSize = targetEntityTextSize,
                         InitialIndex = BlockState.Y.Value.toIntOrNull() ?: 0
                     )
                     EquationSymbol("=")
@@ -394,6 +436,10 @@ private fun AverageTogglePuzzleContent(
                         BlockState = BlockState,
                         Theme = theme,
                         AnswerState = assessmentState,
+                        Width = equationValueWidth,
+                        Height = targetEntityHeight,
+                        ItemHeight = targetEntityItemHeight,
+                        TextSize = targetEntityTextSize,
                         InitialIndex = AverageToggleAnswerLibrary.indexOfFirst {
                             it.Value == BlockState.Ans.Value
                         }.coerceAtLeast(0)
@@ -511,6 +557,8 @@ private fun AverageTogglePuzzleContent(
                 }
             }
         }
+        }
+    }
     }
 }
 
@@ -533,7 +581,7 @@ private fun AverageToggleDialPad(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         listOf(1..3, 4..6, 7..9).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { value ->
                     AverageToggleDialKey(
                         value = value,
@@ -592,7 +640,7 @@ private fun AverageToggleDialKey(
     OutlinedToggleButton(
         checked = active,
         onCheckedChange = { checked -> if (checked != active) onClick() },
-        modifier = Modifier.size(74.dp),
+        modifier = Modifier.size(68.dp),
         buttonSize = ToggleButtonSize.Small,
         enabled = enabled,
         shapes = ToggleButtonShapes(
@@ -611,11 +659,8 @@ private fun AverageToggleDialKey(
             text = value.toString(),
             style = theme.ToggleNumberTextStyle(visualState),
             fontWeight = if (active) FontWeight.Normal else FontWeight.Bold,
-            color = when {
-                active && theme.id == "RubyDung" && IsAuxiDarkTheme -> Color.Black
-                active || forceWhiteNumber -> Color.White
-                else -> TextColor
-            }
+            color = if (forceWhiteNumber) Color.White
+            else theme.ToggleNumberTextColor(visualState)
         )
     }
 }
@@ -628,9 +673,22 @@ private fun LockedAverageValue(
     BlockState: MathBlockState,
     Theme: com.shine.auxi.skins.AuxiTheme,
     AnswerState: Anstate,
+    Width: Dp,
+    Height: Dp,
+    ItemHeight: Dp,
+    TextSize: TextUnit,
     InitialIndex: Int
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = InitialIndex)
+    val reduceMotion = LocalReduceMotion.current
+    val isPageSettled = LocalPageSettled.current
+    LaunchedEffect(TargetItem.Value, BlockState.ResetVersion, isPageSettled, reduceMotion) {
+        if (!isPageSettled) return@LaunchedEffect
+        val targetIndex = Items.indexOfFirst { it.Value == TargetItem.Value }
+        if (targetIndex < 0) return@LaunchedEffect
+        if (reduceMotion) listState.scrollToItem(targetIndex)
+        else listState.animateScrollToItem(targetIndex)
+    }
     EntityContainer(
         Items = Items,
         TargetItem = TargetItem,
@@ -638,9 +696,9 @@ private fun LockedAverageValue(
         CurrentValue = TargetItem.Value,
         AnswerState = AnswerState,
         ActiveTheme = Theme,
-        Width = 106.dp,
-        Height = 140.dp,
-        ItemHeight = 70.dp,
+        Width = Width,
+        Height = Height,
+        ItemHeight = ItemHeight,
         State = listState,
         ValueShift = {},
         ResetVersion = BlockState.ResetVersion,
@@ -648,8 +706,8 @@ private fun LockedAverageValue(
         TouchInput = false,
         LoopingEnabled = false,
         PlayInitialRoll = false,
-        AnimateTargetChanges = true,
-        TextSize = MaterialTheme.typography.displaySmall.fontSize
+        AnimateTargetChanges = Role != BlockRole.TOTALCOUNT,
+        TextSize = TextSize
     )
 }
 

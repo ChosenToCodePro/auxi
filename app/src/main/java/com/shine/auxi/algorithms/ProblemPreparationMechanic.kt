@@ -258,7 +258,7 @@ interface CustomAssessmentPreparation {
 
 fun exponentiationItem(baseValue: String, exponentValue: String): MathItemSource? {
     val base = baseValue.toIntOrNull()?.takeIf { it in 1..10 } ?: return null
-    val exponent = exponentValue.toIntOrNull()?.takeIf { it in 1..10 } ?: return null
+    val exponent = exponentValue.toIntOrNull()?.takeIf { it in 0..10 } ?: return null
     val result = BigInteger.valueOf(base.toLong()).pow(exponent)
     val display = result.toString()
     return MathItemSource(Display = display, Value = display)
@@ -270,19 +270,22 @@ fun generateExponentiationProblem(
     maxAttempts: Int = 500
 ): ProblemSeed {
     require(maxAttempts > 0) { "maxAttempts must be positive." }
-    val exponentItems = (1..5).map { MathItemSource(it.toString(), it.toString()) }
+    val exponentItems = (0..5).map { MathItemSource(it.toString(), it.toString()) }
     repeat(maxAttempts) {
         val base = random.nextInt(1, 6)
-        val targetExponent = random.nextInt(1, 6)
+        val targetExponentItem = exponentItems.random(random)
         val initialExponentChoices = if (base == 1) exponentItems else {
-            exponentItems.filter { it.Value.toInt() != targetExponent }
+            exponentItems.filter { it.Value != targetExponentItem.Value }
         }
+        if (initialExponentChoices.isEmpty()) return@repeat
         val initialExponent = initialExponentChoices.random(random)
         if (history?.AlreadyUsed(base.toString(), "^", initialExponent.Value) == true) {
             return@repeat
         }
-        val target = requireNotNull(exponentiationItem(base.toString(), targetExponent.toString()))
-        val initialAnswer = requireNotNull(exponentiationItem(base.toString(), initialExponent.Value))
+        val target = exponentiationItem(base.toString(), targetExponentItem.Value)
+            ?: return@repeat
+        val initialAnswer = exponentiationItem(base.toString(), initialExponent.Value)
+            ?: return@repeat
         history?.Record(base.toString(), "^", initialExponent.Value)
         return ProblemSeed(
             XItem = MathItemSource(base.toString(), base.toString()),

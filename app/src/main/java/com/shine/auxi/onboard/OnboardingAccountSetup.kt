@@ -1,6 +1,4 @@
 package com.shine.auxi.onboard
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinButtonVariant
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -63,6 +61,8 @@ import com.shine.auxi.remote.Receive
 import com.shine.auxi.remote.Send
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import com.shine.auxi.ui.theme.BackgroundColor
 import com.shine.auxi.ui.theme.ErrorColor
 import com.shine.auxi.ui.theme.OnPrimaryColor

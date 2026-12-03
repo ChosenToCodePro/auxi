@@ -1,12 +1,11 @@
 package com.shine.auxi.vertarc
 import android.os.SystemClock
 import android.widget.Toast
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinButtonVariant
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,7 +56,6 @@ import com.shine.auxi.Anstate
 import com.shine.auxi.AssessmentGrade
 import com.shine.auxi.AssessmentType
 import com.shine.auxi.DevPlayGroundState
-import com.shine.auxi.ExpandingVerticalPager
 import com.shine.auxi.GradeLevel
 import com.shine.auxi.LoadingOverlay
 import com.shine.auxi.MathEngine
@@ -83,6 +81,7 @@ import com.shine.auxi.screens.AverageTogglePuzzleResettable
 import com.shine.auxi.screens.EntityGuideHost
 import com.shine.auxi.screens.LocalAssessmentReviewMode
 import com.shine.auxi.screens.LocalAverageToggleTapBoundsChanged
+import com.shine.auxi.screens.LocalPagerSwipeEntityBoundsChanged
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.OverflowingPaletteResettable
 import com.shine.auxi.screens.TargetScreenMSubmission
@@ -94,10 +93,12 @@ import com.shine.auxi.settings.MainSettingsUI
 import com.shine.auxi.settings.SettingsConfig
 import com.shine.auxi.settings.SubmissionInteractionMode
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.BackgroundColor
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -173,7 +174,11 @@ fun MainAppScreen(
     var currentPagerPage by remember { mutableIntStateOf(0) }
     var averageToggleResetDialogPage by remember { mutableIntStateOf(-1) }
     var averageToggleTapBounds by remember { mutableStateOf<Rect?>(null) }
-    LaunchedEffect(currentPagerPage) { averageToggleTapBounds = null }
+    val pagerSwipeEntityBounds = remember { mutableStateMapOf<Any, Rect>() }
+    LaunchedEffect(currentPagerPage) {
+        averageToggleTapBounds = null
+        pagerSwipeEntityBounds.clear()
+    }
     var acceptedSubmissionVersion by remember { mutableIntStateOf(0) }
     var isPagerLocked by remember { mutableStateOf(false) }
     var isPagerAutoLocked by remember { mutableStateOf(false) }
@@ -352,6 +357,7 @@ fun MainAppScreen(
             gachaManager.executePull()
             pointsUsed = (pointsBefore - gachaManager.totalPoints).coerceAtLeast(0f)
         }
+        delay(4_000L)
         playSoundProfile(SoundProfiles.GACHAPULLFINISH)
     }
     LaunchedEffect(settingsLoaded) {
@@ -703,12 +709,16 @@ fun MainAppScreen(
         isPagerLocked = isPagerLocked,
         pagerAutoLocked = isPagerAutoLocked,
         onLockChipProgressChanged = { pagerLockChipProgress = it },
-        onLockedPagerSwipeAttempt = {
-            Toast.makeText(
-                context,
-                "Long Press to Unlock Pager",
-                Toast.LENGTH_SHORT
-            ).show()
+        onLockedPagerSwipeAttempt = { startPosition ->
+            val startedOnEntity = pagerSwipeEntityBounds.values.any { it.contains(startPosition) }
+            val startedOnAverageDialPad = averageToggleTapBounds?.contains(startPosition) == true
+            if (!startedOnEntity && !startedOnAverageDialPad) {
+                Toast.makeText(
+                    context,
+                    "Long Press to Unlock Pager",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         },
         tutorialLockRequest = tutorialLockRequest,
         onPagerLockChanged = {
@@ -730,6 +740,10 @@ fun MainAppScreen(
                 if (deck.getOrNull(currentPagerPage)?.profile === profile) {
                     averageToggleTapBounds = bounds
                 }
+            },
+            LocalPagerSwipeEntityBoundsChanged provides { key, bounds ->
+                if (bounds == null) pagerSwipeEntityBounds.remove(key)
+                else pagerSwipeEntityBounds[key] = bounds
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -747,7 +761,9 @@ fun MainAppScreen(
                     ShowLongPressPagerTutorial = showLongPressPagerTutorial,
                     PagerLocked = isPagerLocked,
                     PagerLockChipProgress = pagerLockChipProgress ?: pagerAutoLockProgress,
-                    AutoLockPager = settings.autoLockPager && settings.longPressPagerLockEnabled,
+                    AutoLockPager = settings.autoLockPager &&
+                        settings.longPressPagerLockEnabled &&
+                        reviewedPageIds[deck.getOrNull(currentPagerPage)?.id] != true,
                     onCancelAutoLockPager = {
                         if (!isPagerLocked && autoPagerLockJob?.isActive == true) {
                             autoPagerLockJob?.cancel()
@@ -759,15 +775,32 @@ fun MainAppScreen(
                     onAutoLockPager = {
                         if (!isPagerLocked && autoPagerLockJob?.isActive != true) {
                             autoPagerLockJob = scope.launch {
-                                delay(3_000L)
-                                pagerAutoLockProgress = 0f
-                                repeat(53) { step ->
-                                    delay(16L)
-                                    pagerAutoLockProgress = (step + 1) / 53f
+                                var completed = false
+                                try {
+                                    // Mount and intro-clip the chip during the reaction window.
+                                    pagerAutoLockProgress = 0f
+                                    delay(1_500L)
+                                    val lockStartedAt = SystemClock.uptimeMillis()
+                                    val lockDurationMillis = 2_850L
+                                    while (true) {
+                                        delay(16L)
+                                        val linearProgress = (
+                                            (SystemClock.uptimeMillis() - lockStartedAt).toFloat() /
+                                                lockDurationMillis
+                                            ).coerceIn(0f, 1f)
+                                        pagerAutoLockProgress = FastOutSlowInEasing.transform(linearProgress)
+                                        if (linearProgress >= 1f) break
+                                    }
+                                    isPagerLocked = true
+                                    isPagerAutoLocked = true
+                                    pagerAutoLockProgress = 1f
+                                    completed = true
+                                } finally {
+                                    if (!completed) {
+                                        pagerAutoLockProgress = null
+                                        isPagerAutoLocked = false
+                                    }
                                 }
-                                isPagerLocked = true
-                                isPagerAutoLocked = true
-                                pagerAutoLockProgress = 1f
                             }
                         }
                     },
@@ -797,7 +830,6 @@ fun MainAppScreen(
                     RefreshEventVersion = pagerRefreshEventVersion,
                     RefreshCompletedVersion = pagerRefreshCompletedVersion,
                     AverageTimerSeconds = averageTimerSeconds,
-                    AverageTimerRunning = averageTimerRunning,
                     HorizontalPagerEnabled = settings.HorizontalPagerEnabled,
                     PullToRefreshEnabled = settings.pullToRefreshEnabled,
                     HomeButtonRefreshEnabled = settings.HomeButtonRefreshEnabled,
@@ -815,6 +847,7 @@ fun MainAppScreen(
                     onShufflingCompleteChange = { isShufflingComplete = it },
                     pointsUsed = pointsUsed,
                     ShowSubmitButton = submitButtonShown,
+                    AutoAdvanceOnSubmit = settings.autoUnlockPagerOnSubmit,
                     onSubmitCurrentPage = { PageIndex -> submitPage(PageIndex) },
                     isSubmitEnabled = ::canSubmitPage,
                     isResetEnabled = { PageIndex ->
@@ -875,17 +908,25 @@ fun MainAppScreen(
                         }
                     },
                     onProfileCardVisibilityChanged = { isProfileCardOpen = it },
-                    pageOverlayContent = { pageIndex ->
+                    pageOverlayContent = { pageIndex, isCurrentPage, autoAdvanceEnabled, onAutoAdvance ->
                         val entry = deck.getOrNull(pageIndex)
                         if (entry != null) {
                             completionReveals[entry.id]?.let { Reveal ->
                                 SubmissionCompletionOverlay(
                                     reveal = Reveal,
                                     horizontalPagerEnabled = settings.HorizontalPagerEnabled,
+                                    isCurrentPage = isCurrentPage,
+                                    isLastPage = pageIndex == deck.lastIndex,
+                                    autoAdvanceEnabled = autoAdvanceEnabled,
+                                    onAutoAdvance = onAutoAdvance,
                                     onReview = {
                                         if (!Reveal.isReviewing) {
                                             Reveal.isReviewing = true
                                             reviewedPageIds[Reveal.pageId] = true
+                                            autoPagerLockJob?.cancel()
+                                            autoPagerLockJob = null
+                                            pagerAutoLockProgress = null
+                                            isPagerAutoLocked = false
                                             scope.launch {
                                                 Reveal.closeProgress.animateTo(
                                                     targetValue = 0f,
@@ -910,6 +951,8 @@ fun MainAppScreen(
                 ) { pageIndex ->
                     val entry = deck.getOrNull(pageIndex)
                     if (entry != null) {
+                        // Keep each profile at full page bounds so its background stays edge to edge.
+                        // Apply adaptive margins to foreground content inside the individual screens.
                         val assessment = entry.assessment
                         if (assessment != null) {
                             val session = assessmentSessions.getOrPut(assessment.id) {
@@ -1267,7 +1310,7 @@ fun MainAppScreen(
                                 OnboardingWelcome(
                                     reduceMotion = reduceMotion,
                                     onGetStarted = {
-                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                        onboardingFlowPage = OnboardingFlowPage.TUTORIAL
                                     },
                                     onSkip = ::finishOnboarding,
                                     modifier = Modifier
@@ -1303,7 +1346,7 @@ fun MainAppScreen(
                                     OnboardingTutorial(
                                     reduceMotion = reduceMotion,
                                     onBackAtFirstPage = {
-                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
+                                        onboardingFlowPage = OnboardingFlowPage.WELCOME
                                     },
                                     onFinishWithRefresh = {
                                         if (tutorialRefreshRequested) {

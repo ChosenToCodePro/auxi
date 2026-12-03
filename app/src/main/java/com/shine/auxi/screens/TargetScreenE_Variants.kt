@@ -18,13 +18,14 @@ import com.shine.auxi.ScreenRarity
 import com.shine.auxi.SubtractionInputRange
 import com.shine.auxi.algorithms.AssessmentSession
 import com.shine.auxi.algorithms.PreparedAssessment
+import com.shine.auxi.vertarc.DifficultyChip
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val TargetPercentXItems = (1..50).map { value ->
+private val TargetPercentXItems = (0..50).map { value ->
     MathItemSource(Display = value.toString(), Value = value.toString())
 }
-private val TargetPercentYItems = (1..50).map { value ->
+private val TargetPercentYItems = (0..50).map { value ->
     MathItemSource(Display = value.toString(), Value = value.toString())
 }
 private val TargetPercentAnswerLibrary = (0..300).map { percent ->
@@ -35,7 +36,7 @@ private val TargetPercentAnswerLibrary = (0..300).map { percent ->
     )
 }
 private val TargetPercentTargetPairs = (1..50).flatMap { denominator ->
-    (1..denominator).map { numerator ->
+    (0..denominator).map { numerator ->
         val percent = (numerator.toFloat() / denominator * 100f).roundToInt()
         GeneratedTargetPair(
             TargetPercent = MathItemSource(
@@ -58,7 +59,7 @@ private val TargetPercentConfiguration = ProbGenConf(
     TargetAType = AssessmentType.DIVISION,
     OverrideOP = MathItemSource(Display = "÷", Value = "/"),
     AllowTrivial = false,
-    NumberRange = 1..50,
+    NumberRange = 0..50,
     XNumberItems = TargetPercentXItems,
     YNumberItems = TargetPercentYItems,
     AnswerItemsByOperation = mapOf("/" to TargetPercentAnswerLibrary),
@@ -83,7 +84,7 @@ private val TargetScreenEVariantConfigurations = listOf(
         TargetAType = TargetAnswerOperation,
         OverrideTargetA = null,
         AllowTrivial = false,
-        NumberRange = 1..10,
+        NumberRange = 0..10,
         NumberRangesByOperation = mapOf(
             "+" to AdditionInputRange,
             "-" to SubtractionInputRange,
@@ -128,7 +129,9 @@ data class TargetScreenE(
         val blockState = session.pageStates.firstOrNull()?.firstOrNull()
             ?: error("Target assessment has no generated problem state.")
         ExpressionBlock(
-            GradeContent = { GradePill(AssessmentGrade(targetGrade)) },
+            GradeContent = { state, interactionKey ->
+                DifficultyChip(state)
+            },
             BlockState = blockState,
             NumberItems = assessment.numberItems,
             NumberItemsByOperation = assessment.numberItemsByOperation,

@@ -1,7 +1,5 @@
 package com.shine.auxi
 
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinButtonVariant
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -38,6 +36,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 
 @Composable
 internal fun ProfileAnimatedSection(
@@ -153,7 +153,6 @@ internal fun LegacyProfileMorphButton(
 }
 
 @Composable
-@Suppress("UNUSED_PARAMETER")
 internal fun ProfileMorphButton(
     modifier: Modifier = Modifier,
     Label: String,

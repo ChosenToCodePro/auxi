@@ -1,7 +1,5 @@
 package com.shine.auxi.onboard
 
-import com.shine.auxi.skins.SkinButtonColors
-import com.shine.auxi.skins.SkinButtonVariant
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -39,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +55,7 @@ import com.shine.auxi.MathItemSource
 import com.shine.auxi.OnboardingMotionEasing
 import com.shine.auxi.OperationList
 import com.shine.auxi.ProbGenConf
+import com.shine.auxi.ReflectCoercionEffect
 import com.shine.auxi.SoundProfiles
 import com.shine.auxi.VisualState
 import com.shine.auxi.buildAnswerLibraries
@@ -66,14 +66,14 @@ import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.ExpressionTargetBlock
 import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.MathEntityTextSize
-import com.shine.auxi.screens.directionalWheelIndex
 import com.shine.auxi.screens.rememberWheelRotationTicks
-import com.shine.auxi.screens.updateVariableWheelDirection
 import com.shine.auxi.screens.wheelIndex
 import com.shine.auxi.settings.LocalReduceMotion
 import com.shine.auxi.skins.AuxiTheme
 import com.shine.auxi.skins.LocalAuxiSkin
 import com.shine.auxi.skins.LocalSoundProfilePlayer
+import com.shine.auxi.skins.SkinButtonColors
+import com.shine.auxi.skins.SkinButtonVariant
 import com.shine.auxi.toPoints
 import com.shine.auxi.ui.theme.OnSurfaceVariantColor
 import com.shine.auxi.ui.theme.TextColor
@@ -310,6 +310,7 @@ private fun OnboardingExpressionBlockContent(
     val AnsPagerState = rememberPagerState(
         initialPage = TargetOpIndex.coerceAtLeast(0)
     ) { AnswerLibraries.size }
+    val answerCoercionActivity = remember(AnsPagerState) { mutableStateOf(false) }
     val TargetAnswer = remember(BlockState.Ans, TargetPosition, VCEnabled) {
         val OperationIndex = TargetPosition.HorizontalIndex
         val AnswerIndex = TargetPosition.VerticalIndex
@@ -348,10 +349,6 @@ private fun OnboardingExpressionBlockContent(
         } else wheelIndex(InitialAnswerIndex, AnswerLibraries[PageIndex].size)
         rememberLazyListState(initialFirstVisibleItemIndex = InitialIndex)
     }
-    val PreviousVariableWheelIndices = remember(XListState, YListState) {
-        intArrayOf(XListState.firstVisibleItemIndex, YListState.firstVisibleItemIndex)
-    }
-
     LaunchedEffect(TargetOpIndex, HCEnabled, AnswerLibraries, reduceMotion) {
         if (!HCEnabled) return@LaunchedEffect
         if (TargetOpIndex !in AnswerLibraries.indices) return@LaunchedEffect
@@ -369,41 +366,17 @@ private fun OnboardingExpressionBlockContent(
             )
         }
     }
-    LaunchedEffect(
-        BlockState.X.Value,
-        BlockState.Y.Value,
-        BlockState.OP.Value,
-        VCEnabled,
-        AnsScrolling,
-        AnswerLibraries,
-        reduceMotion
-    ) {
-        val VariableDirection = updateVariableWheelDirection(
-            PreviousVariableWheelIndices,
-            XListState.firstVisibleItemIndex,
-            YListState.firstVisibleItemIndex,
-            BlockState.OP.Value
-        )
-        if (!VCEnabled) return@LaunchedEffect
-        val OperationIndex = TargetPosition.HorizontalIndex
-        val AnswerIndex = TargetPosition.VerticalIndex
-        if (OperationIndex in AnswerLibraries.indices &&
-            AnswerIndex in AnswerLibraries[OperationIndex].indices
-        ) {
-            val ListState = AnsListStates[OperationIndex]
-            val Destination = if (AnsScrolling) {
-                directionalWheelIndex(
-                    AnswerIndex,
-                    ListState.firstVisibleItemIndex,
-                    AnswerLibraries[OperationIndex].size,
-                    VariableDirection
-                )
-            } else AnswerIndex
-            BlockState.Ans = AnswerLibraries[OperationIndex][AnswerIndex]
-            if (reduceMotion) ListState.scrollToItem(Destination)
-            else ListState.animateScrollToItem(Destination)
-        }
-    }
+    ReflectCoercionEffect(
+        blockState = BlockState,
+        targetPosition = TargetPosition,
+        answerLibraries = AnswerLibraries,
+        answerListStates = AnsListStates,
+        xListState = XListState,
+        yListState = YListState,
+        answerScrolling = AnsScrolling,
+        enabled = VCEnabled,
+        activityState = answerCoercionActivity
+    )
     val CurrentState = remember(
         BlockState.X,
         BlockState.Y,
@@ -451,7 +424,8 @@ private fun OnboardingExpressionBlockContent(
                 ),
                 TargetNumberItems = TargetItems,
                 TargetListState = TargetListState,
-                CurrentState = CurrentState
+                CurrentState = CurrentState,
+                CoercionActivity = answerCoercionActivity
             )
             OnboardingExpressionSourceBlock(
                 Theme = Theme,
@@ -509,7 +483,7 @@ private fun OnboardingExpressionSourceBlock(
             EntityContainer(
                 Items = NumberItems,
                 TargetItem = BlockState.X,
-                Role = if (XScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Role = BlockRole.XNUMBER,
                 InitialRollDelayMillis = 400L,
                 PlayInitialRoll = XScrolling && !BlockState.HasXInitialRollCompleted,
                 ActiveTheme = Theme,
@@ -530,6 +504,7 @@ private fun OnboardingExpressionSourceBlock(
                 Role = BlockRole.OPLOCKED,
                 CurrentValue = BlockState.OP.Value,
                 ActiveTheme = Theme,
+                FadeContentWhenIdle = false,
                 Width = 90.dp,
                 Height = 140.dp,
                 ItemHeight = 70.dp,
@@ -543,7 +518,7 @@ private fun OnboardingExpressionSourceBlock(
             EntityContainer(
                 Items = NumberItems,
                 TargetItem = BlockState.Y,
-                Role = if (YScrolling) BlockRole.NUMBER else BlockRole.NLOCKED,
+                Role = BlockRole.YNUMBER,
                 InitialRollDelayMillis = 530L,
                 PlayInitialRoll = YScrolling && !BlockState.HasYInitialRollCompleted,
                 ActiveTheme = Theme,
@@ -657,7 +632,6 @@ internal fun LegacyOnboardingMorphButton(
 }
 
 @Composable
-@Suppress("UNUSED_PARAMETER")
 internal fun OnboardingMorphButton(
     label: String,
     enabled: Boolean,

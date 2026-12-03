@@ -387,6 +387,7 @@ fun GridPuzzleScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        AdaptivePageContent {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -567,6 +568,7 @@ fun GridPuzzleScreen(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -1,18 +1,18 @@
 package com.shine.auxi.skins
 
-import androidx.compose.material3.SwitchColors
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.material3.Typography
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shine.auxi.BlockRole
@@ -29,8 +29,8 @@ interface AuxiSkin {
     val Name: String get() = id
     val fontScaleMultiplier: Float get() = 1f
     fun typography(base: Typography): Typography = base
-    /** Theme default for the optional idle fade on editable entity contents. */
-    val fadeEditableEntityContentsWhenIdle: Boolean get() = false
+    /** Theme default for fading entity contents after they have been idle. */
+    val fadeEntityContentsWhenIdle: Boolean get() = false
     /** Optional foreground tint for all content on a pager page. */
     fun pageContentForeground(pageIndex: Int): Color? = null
     /** Optional theme-owned display/value items for a semantic entity container. */
@@ -91,7 +91,7 @@ interface AuxiSkin {
     ) {
         DrawBackground(
             state = VisualState(
-                Role = BlockRole.NUMBER,
+                Role = BlockRole.EXPONENTBASE,
                 ActiveIndex = rotationTicks,
                 Value = value,
                 RotationTicks = rotationTicks
@@ -120,6 +120,9 @@ interface AuxiSkin {
     /** Resolve the number typography used beside a semantic toggle. */
     @Composable
     fun ToggleNumberTextStyle(state: VisualState): TextStyle
+    /** Resolve dialpad number text for its active and inactive states. */
+    @Composable
+    fun ToggleNumberTextColor(state: VisualState): Color
     @Composable
     fun buttonColors(state: VisualState, variant: SkinButtonVariant): ButtonColors
     @Composable

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
 
 /** Routes a guide request to each editable entity's own in-place guide animation. */
 internal class EntityGuideRegistry {
@@ -36,6 +37,9 @@ internal class EntityGuideRegistry {
 }
 
 internal val LocalEntityGuideRegistry = staticCompositionLocalOf<EntityGuideRegistry?> { null }
+internal val LocalPagerSwipeEntityBoundsChanged = staticCompositionLocalOf<(Any, Rect?) -> Unit> {
+    { _, _ -> }
+}
 
 @Composable
 internal fun EntityGuideHost(content: @Composable () -> Unit) {
