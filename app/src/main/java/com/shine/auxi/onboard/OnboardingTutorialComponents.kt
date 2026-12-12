@@ -75,6 +75,7 @@ import com.shine.auxi.motionDuration
 import com.shine.auxi.motionEasing
 import com.shine.auxi.screens.EntityContainer
 import com.shine.auxi.screens.ExpressionTargetBlock
+import com.shine.auxi.screens.FitContentToWidth
 import com.shine.auxi.screens.InfoContainer
 import com.shine.auxi.screens.HandednessSwapLayout
 import com.shine.auxi.screens.LocalRightHandedLayout
@@ -526,20 +527,22 @@ private fun OnboardingExpressionBlockContent(
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 targetInfo()
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { targetBlock() }
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    FitContentToWidth(350.dp, 150.dp) { targetBlock() }
+                                }
                             }
                         }
                         Box(
                             Modifier.fillMaxWidth(0.5f).fillMaxHeight().align(sourceAlignment)
                                 .padding(horizontal = sidePadding),
                             contentAlignment = Alignment.Center
-                        ) { sourceBlock() }
+                        ) { FitContentToWidth(330.dp, 160.dp) { sourceBlock() } }
                     }
                 }
             } else {
                 targetInfo()
-                targetBlock()
-                sourceBlock()
+                FitContentToWidth(350.dp, 150.dp) { targetBlock() }
+                FitContentToWidth(330.dp, 160.dp) { sourceBlock() }
             }
         }
     }

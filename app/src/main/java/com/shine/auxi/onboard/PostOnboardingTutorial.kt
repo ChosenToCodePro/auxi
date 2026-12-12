@@ -76,7 +76,7 @@ fun PostOnboardingTutorial(
     val messages = listOf(
         "This is where all your scores go. Scores can decrease when you refresh because loading screens costs one point. Spending points can also bring up... interesting content besides math.",
         "Your account, stats, and general settings live here. You can change how the app behaves in Settings.",
-        "This shows the grade level the current screen's math is most closely aligned with.",
+        "This shows the current state of your answers",
         "This is your Home button. It returns to the top page and refreshes your decks. You can change its behavior in Settings.",
         "This is Reset. Tap it to restore the wheel if you changed its values. Once submitted, the screen can no longer be reset."
     )

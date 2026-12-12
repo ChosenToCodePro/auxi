@@ -44,7 +44,6 @@ import com.shine.auxi.screens.MathBlockState
 import com.shine.auxi.screens.TargetExponent
 import com.shine.auxi.screens.TargetPercent
 import com.shine.auxi.screens.TargetScreenE
-import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.screens.directionalWheelIndex
 import com.shine.auxi.screens.updateVariableWheelDirection
 import com.shine.auxi.settings.LocalReduceMotion
@@ -706,8 +705,7 @@ object PageRegistry {
         { TargetScreenE(AssessmentType.DIVISION, GradeLevel.SIXTH) },
         { TargetPercent() },
         { TargetExponent() },
-        { AverageTogglePuzzle() },
-        { TargetScreenM() }
+        { AverageTogglePuzzle() }
     )
     val RARE_POOL: List<() -> PagesProfiles> =
         listOf({ GridPuzzle() }, { BonusPoints() })

@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -137,6 +141,38 @@ fun AdaptivePageContent(
         )
         CompositionLocalProvider(LocalAdaptiveWindowProfile provides profile) {
             Box(Modifier.fillMaxSize(), contentAlignment = contentAlignment, content = content)
+        }
+    }
+}
+
+/** Scales fixed-size activity content and its touch targets to the available pane width. */
+@Composable
+fun FitContentToWidth(
+    baseWidth: Dp,
+    baseHeight: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val usableWidth = (maxWidth - 24.dp).coerceAtLeast(32.dp)
+        val scale = (usableWidth / baseWidth).coerceAtMost(1f)
+        Box(
+            modifier = Modifier
+                .width(baseWidth * scale)
+                .height(baseHeight * scale),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .requiredSize(baseWidth, baseHeight)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
         }
     }
 }

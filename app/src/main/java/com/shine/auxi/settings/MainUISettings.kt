@@ -423,6 +423,10 @@ fun MainSettingsUI(
                     toggleFormatInstead = settings.averageToggleFormatInstead,
                     onToggleFormatInsteadChange = { Enabled ->
                         settingsConfig.update { it.copy(averageToggleFormatInstead = Enabled) }
+                    },
+                    disableLogin = settings.disableLogin,
+                    onDisableLoginChange = { Enabled ->
+                        settingsConfig.update { it.copy(disableLogin = Enabled) }
                     }
                 )
             }

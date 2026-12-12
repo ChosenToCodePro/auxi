@@ -75,6 +75,8 @@ internal val OnboardingOrbEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 fun OnboardingWelcome(
     reduceMotion: Boolean,
     onGetStarted: () -> Unit,
+    showLogin: Boolean = false,
+    onAccountSetup: () -> Unit = {},
     onSkip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -334,6 +336,7 @@ fun OnboardingWelcome(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = if (tabletLandscape) Alignment.End else Alignment.CenterHorizontally
                 ) {
+                    val buttonCount = if (showLogin) 3 else 2
                     Button(
                         colors = SkinButtonColors(),
                         onClick = { playSoundProfile(SoundProfiles.BUTTON); onGetStarted() },
@@ -341,10 +344,27 @@ fun OnboardingWelcome(
                             .width(actionButtonWidth)
                             .heightIn(min = 60.dp)
                             .offset(y = GetStartedNeighborOffset),
-                        shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(0, 2)),
+                        shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(0, buttonCount)),
                         interactionSource = GetStartedInteraction
                     ) {
                         Text("Get Started")
+                    }
+                    if (showLogin) {
+                        OutlinedButton(
+                            colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
+                            onClick = {
+                                playSoundProfile(SoundProfiles.BUTTON)
+                                onAccountSetup()
+                            },
+                            modifier = Modifier
+                                .width(actionButtonWidth)
+                                .heightIn(min = 60.dp),
+                            shapes = ButtonDefaults.shapes(
+                                shape = groupedSettingsShape(1, buttonCount)
+                            )
+                        ) {
+                            Text("Sign in")
+                        }
                     }
                     OutlinedButton(
                         colors = SkinButtonColors(SkinButtonVariant.OUTLINED),
@@ -353,7 +373,9 @@ fun OnboardingWelcome(
                             .width(actionButtonWidth)
                             .heightIn(min = 60.dp)
                             .offset(y = SkipNeighborOffset),
-                        shapes = ButtonDefaults.shapes(shape = groupedSettingsShape(1, 2)),
+                        shapes = ButtonDefaults.shapes(
+                            shape = groupedSettingsShape(if (showLogin) 2 else 1, buttonCount)
+                        ),
                         interactionSource = SkipInteraction
                     ) {
                         Text("Skip, I know what I’m doing.")

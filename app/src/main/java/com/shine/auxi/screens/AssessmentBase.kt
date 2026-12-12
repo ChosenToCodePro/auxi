@@ -531,17 +531,19 @@ private fun EquationPage(
             )
             }
             BlockStates.forEach { BlockState ->
-                EquationBlock(
-                    BlockState = BlockState,
-                    Theme = LocalAuxiSkin.current,
-                    HCEnabled = false,
-                    VCEnabled = false,
-                    IsAutoEvalEnabled = IsEvaluating,
-                    XScrolling = false,
-                    YScrolling = false,
-                    OPScrolling = false,
-                    AnsScrolling = !IsEvaluating
-                )
+                FitContentToWidth(330.dp, 110.dp) {
+                    EquationBlock(
+                        BlockState = BlockState,
+                        Theme = LocalAuxiSkin.current,
+                        HCEnabled = false,
+                        VCEnabled = false,
+                        IsAutoEvalEnabled = IsEvaluating,
+                        XScrolling = false,
+                        YScrolling = false,
+                        OPScrolling = false,
+                        AnsScrolling = !IsEvaluating
+                    )
+                }
             }
             Button(
                 colors = SkinButtonColors(),

@@ -15,16 +15,20 @@ android {
         applicationId = "com.shine.auxi"
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "AUX_RC 0.9"
+        versionCode = 9
+        versionName = "AUX 1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
             optimization {
-                enable = false
+                enable = true
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
     compileOptions {

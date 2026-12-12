@@ -2,7 +2,7 @@
 
 Auxiliary is an Android math-learning app built around interactive number wheels. Students work with arithmetic expressions, compare them with target values, and explore how changing operands changes an answer.
 
-> **Release:** AUX_RC 0.8 (`versionCode` 6)
+> **Release:** AUX 1.1 (`versionCode` 9)
 
 ## Features
 

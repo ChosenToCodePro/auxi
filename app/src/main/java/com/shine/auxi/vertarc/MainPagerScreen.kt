@@ -836,6 +836,7 @@ fun MainAppScreen(
                     Online = isOnline,
                     IsSyncing = isSyncing,
                     IsSignedIn = isAccountSignedIn,
+                    DisableLogin = settings.disableLogin,
                     RefreshEventVersion = pagerRefreshEventVersion,
                     RefreshCompletedVersion = pagerRefreshCompletedVersion,
                     AverageTimerSeconds = averageTimerSeconds,
@@ -1284,7 +1285,11 @@ fun MainAppScreen(
                     ) { flowPage ->
                         when (flowPage) {
                             OnboardingFlowPage.ACCOUNT_SETUP -> {
-                                OnboardingAccountSetup(
+                                if (settings.disableLogin) {
+                                    LaunchedEffect(flowPage) {
+                                        onboardingFlowPage = OnboardingFlowPage.TUTORIAL
+                                    }
+                                } else OnboardingAccountSetup(
                                     reduceMotion = reduceMotion,
                                     onAccountSignedIn = ::handleAccountSignIn,
                                     onComplete = {
@@ -1322,6 +1327,10 @@ fun MainAppScreen(
                                     reduceMotion = reduceMotion,
                                     onGetStarted = {
                                         onboardingFlowPage = OnboardingFlowPage.TUTORIAL
+                                    },
+                                    showLogin = !settings.disableLogin,
+                                    onAccountSetup = {
+                                        onboardingFlowPage = OnboardingFlowPage.ACCOUNT_SETUP
                                     },
                                     onSkip = ::finishOnboarding,
                                     modifier = Modifier

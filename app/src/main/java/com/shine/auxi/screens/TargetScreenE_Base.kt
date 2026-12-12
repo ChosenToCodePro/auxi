@@ -1073,7 +1073,7 @@ private fun ExpressionBlockContent(
                     ) {
                         targetInfo()
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            targetBlock()
+                            FitContentToWidth(350.dp, 150.dp) { targetBlock() }
                         }
                     }
                 }
@@ -1085,7 +1085,7 @@ private fun ExpressionBlockContent(
                         .padding(horizontal = sidePadding),
                     contentAlignment = Alignment.Center
                 ) {
-                    sourceBlock()
+                    FitContentToWidth(350.dp, 160.dp) { sourceBlock() }
                 }
             }
             }
@@ -1095,8 +1095,8 @@ private fun ExpressionBlockContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 targetInfo()
-                targetBlock()
-                sourceBlock()
+                FitContentToWidth(350.dp, 150.dp) { targetBlock() }
+                FitContentToWidth(350.dp, 160.dp) { sourceBlock() }
             }
         }
         }

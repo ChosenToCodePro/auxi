@@ -21,7 +21,6 @@ import com.shine.auxi.screens.AverageTogglePuzzle
 import com.shine.auxi.screens.BonusPoints
 import com.shine.auxi.screens.GridPuzzle
 import com.shine.auxi.screens.TargetScreenEVariantFactories
-import com.shine.auxi.screens.TargetScreenM
 import com.shine.auxi.settings.SettingsOptionCard
 import com.shine.auxi.settings.groupedSettingsShape
 import com.shine.auxi.ui.theme.OnTertiaryContainerColor
@@ -47,7 +46,6 @@ private fun createDevPlayGroundDeck(Revision: Int): List<DeckEntry> {
         Factory()
     } + listOf(
         AverageTogglePuzzle(),
-        TargetScreenM(),
         GridPuzzle(),
         BonusPoints()
     )
@@ -82,13 +80,15 @@ fun DevPlayGroundSettings(
     onboardingEveryRestart: Boolean,
     onOnboardingEveryRestartChange: (Boolean) -> Unit,
     toggleFormatInstead: Boolean,
-    onToggleFormatInsteadChange: (Boolean) -> Unit
+    onToggleFormatInsteadChange: (Boolean) -> Unit,
+    disableLogin: Boolean,
+    onDisableLoginChange: (Boolean) -> Unit
 ) {
     SettingsOptionCard(
         icon = Icons.Default.Settings,
         title = "Demo Mode",
         subtitle = "Browse a fixed set of screens without earning points",
-        shape = groupedSettingsShape(0, 3),
+        shape = groupedSettingsShape(0, 4),
         trailingContent = {
             Switch(
                 checked = isDemoMode,
@@ -100,7 +100,7 @@ fun DevPlayGroundSettings(
         icon = Icons.Default.Settings,
         title = "Onboarding at every app restart",
         subtitle = "Show the welcome screen whenever the app opens",
-        shape = groupedSettingsShape(1, 3),
+        shape = groupedSettingsShape(1, 4),
         trailingContent = {
             Switch(
                 checked = onboardingEveryRestart,
@@ -112,11 +112,23 @@ fun DevPlayGroundSettings(
         icon = Icons.Default.Settings,
         title = "Toggle Format Instead",
         subtitle = "Turns off the dialpad format and reverts to the previous design",
-        shape = groupedSettingsShape(2, 3),
+        shape = groupedSettingsShape(2, 4),
         trailingContent = {
             Switch(
                 checked = toggleFormatInstead,
                 onCheckedChange = onToggleFormatInsteadChange
+            )
+        }
+    )
+    SettingsOptionCard(
+        icon = Icons.Default.Settings,
+        title = "Disable Login",
+        subtitle = "Disables the login in onboarding and the profile card",
+        shape = groupedSettingsShape(3, 4),
+        trailingContent = {
+            Switch(
+                checked = disableLogin,
+                onCheckedChange = onDisableLoginChange
             )
         }
     )

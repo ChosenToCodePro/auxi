@@ -306,6 +306,9 @@ fun OnboardingTutorial(
         val actionButtonWidth = if (tabletLandscape) {
             (maxWidth * 0.5f - 40.dp).coerceAtMost(320.dp)
         } else (maxWidth - 56.dp).coerceAtLeast(0.dp)
+        val isRubyDungVerticalPhone =
+            LocalAuxiSkin.current.id == "RubyDung" &&
+                    maxWidth < 600.dp && maxHeight >= maxWidth
         val TutorialBackgroundState = when (page) {
             0 -> Anstate.TRIVIAL
             1 -> BalanceState
@@ -428,29 +431,31 @@ fun OnboardingTutorial(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                when (tutorialPage) {
-                    0 -> OnboardingTutorialHeader(
-                        title = "This is a number wheel.",
-                        subtitle = "It scrolls."
-                    )
-                    1 -> OnboardingTutorialHeader(
-                        title = "You will balance these",
-                        subtitle = "...a lot."
-                    )
-                    2 -> OnboardingTutorialHeader(
-                        title = "Balance Copper",
-                        subtitle = "Has to be the same numbers",
-                        supportingText = "The two numbers on the bottom represent X and Y. " +
-                                "They change the number in the left so you can match it with the right."
-                    )
-                    3 -> OnboardingTutorialHeader(
-                        title = "Change Operation",
-                        subtitle = "Change the operation instead. Maybe that's all you have to do."
-                    )
-                    4 -> OnboardingTutorialHeader(
-                        title = "Answer Colors",
-                        subtitle = "Each color tells you how your answer is doing."
-                    )
+                if (!(isRubyDungVerticalPhone && tutorialPage in 2..3)) {
+                    when (tutorialPage) {
+                        0 -> OnboardingTutorialHeader(
+                            title = "This is a number wheel.",
+                            subtitle = "It scrolls."
+                        )
+                        1 -> OnboardingTutorialHeader(
+                            title = "You will balance these",
+                            subtitle = "...a lot."
+                        )
+                        2 -> OnboardingTutorialHeader(
+                            title = "Balance Copper",
+                            subtitle = "Has to be the same numbers",
+                            supportingText = "The two numbers on the bottom represent X and Y. " +
+                                    "They change the number in the left so you can match it with the right."
+                        )
+                        3 -> OnboardingTutorialHeader(
+                            title = "Change Operation",
+                            subtitle = "Change the operation instead. Maybe that's all you have to do."
+                        )
+                        4 -> OnboardingTutorialHeader(
+                            title = "Answer Colors",
+                            subtitle = "Each color tells you how your answer is doing."
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -629,14 +634,13 @@ fun OnboardingTutorial(
                     Text(
                         text = "You will use it. So much more than you think.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = OnSurfaceVariantColor,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
                     )
                 }
-
                 OnboardingMorphButton(
                     label = "Next",
                     enabled = when (tutorialPage) {

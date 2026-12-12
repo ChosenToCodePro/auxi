@@ -35,6 +35,7 @@ data class SettingsValues(
     val demoModeEnabled: Boolean = false,
     val averageToggleFormatInstead: Boolean = false,
     val onboardingEveryRestart: Boolean = false,
+    val disableLogin: Boolean = true,
     val hasCompletedOnboarding: Boolean = false
 )
 val LocalReduceMotion = staticCompositionLocalOf { false }
@@ -71,6 +72,7 @@ private val AUTO_LOCK_PAGER = booleanPreferencesKey("auto_lock_pager")
 private val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
 private val AVERAGE_TOGGLE_FORMAT_INSTEAD = booleanPreferencesKey("average_toggle_format_instead")
 private val ONBOARDING_EVERY_RESTART = booleanPreferencesKey("onboarding_every_restart")
+private val DISABLE_LOGIN = booleanPreferencesKey("disable_login")
 private val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
 class SettingsConfig(
     context: Context,
@@ -113,6 +115,8 @@ class SettingsConfig(
     private var averageToggleFormatInsteadWasUpdated = false
     @Volatile
     private var onboardingCompletionWasUpdated = false
+    @Volatile
+    private var disableLoginWasUpdated = false
     init {
         scope.launch {
             val savedSettings = runCatching {
@@ -181,6 +185,8 @@ class SettingsConfig(
                         current.averageToggleFormatInstead
                     } else savedSettings[AVERAGE_TOGGLE_FORMAT_INSTEAD] ?: false,
                     onboardingEveryRestart = savedSettings[ONBOARDING_EVERY_RESTART] ?: false,
+                    disableLogin = if (disableLoginWasUpdated) current.disableLogin
+                    else savedSettings[DISABLE_LOGIN] ?: true,
                     // Keep first-run completion out of the backed-up settings file so a
                     // reinstall or device restore always presents onboarding again.
                     hasCompletedOnboarding = if (onboardingCompletionWasUpdated) {
@@ -244,6 +250,9 @@ class SettingsConfig(
         if (updated.hasCompletedOnboarding != _current.value.hasCompletedOnboarding) {
             onboardingCompletionWasUpdated = true
         }
+        if (updated.disableLogin != _current.value.disableLogin) {
+            disableLoginWasUpdated = true
+        }
         _current.value = updated
         scope.launch {
             runCatching {
@@ -266,6 +275,7 @@ class SettingsConfig(
                     preferences[DEMO_MODE_ENABLED] = updated.demoModeEnabled
                     preferences[AVERAGE_TOGGLE_FORMAT_INSTEAD] = updated.averageToggleFormatInstead
                     preferences[ONBOARDING_EVERY_RESTART] = updated.onboardingEveryRestart
+                    preferences[DISABLE_LOGIN] = updated.disableLogin
                     preferences.remove(HAS_COMPLETED_ONBOARDING)
                 }
             }

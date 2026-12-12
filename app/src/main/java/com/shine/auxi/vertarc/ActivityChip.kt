@@ -277,6 +277,7 @@ fun TopBar(
     online: Boolean = false,
     isSyncing: Boolean = false,
     isSignedIn: Boolean = false,
+    DisableLogin: Boolean = true,
     isRefreshing: Boolean = false,
     refreshEventVersion: Int = 0,
     refreshCompletedVersion: Int = 0,
@@ -784,7 +785,8 @@ fun TopBar(
                     scope = profileCoroutineScope,
                     nicknameSyncJob = accountNicknameSyncJob,
                     online = online,
-                    compactLandscape = tabletLandscape
+                    compactLandscape = tabletLandscape,
+                    disableLogin = DisableLogin
                 )
             }
         }

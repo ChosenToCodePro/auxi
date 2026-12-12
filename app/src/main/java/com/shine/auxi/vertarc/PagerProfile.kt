@@ -97,13 +97,17 @@ internal fun ProfileAccountCard(
     scope: CoroutineScope,
     nicknameSyncJob: MutableState<Job?>,
     online: Boolean,
-    compactLandscape: Boolean = false
+    compactLandscape: Boolean = false,
+    disableLogin: Boolean = true
 ) {
     val playSoundProfile = LocalSoundProfilePlayer.current
     val context = LocalContext.current
     var view by remember { mutableStateOf(ProfileView.HOME) }
     var signedIn by remember {
         mutableStateOf(AuthManager.IsSignedIn())
+    }
+    LaunchedEffect(disableLogin) {
+        if (disableLogin) view = ProfileView.HOME
     }
     var profileWasOffline by remember { mutableStateOf(!online) }
     val nicknamePreferences = remember {
@@ -534,12 +538,14 @@ internal fun ProfileAccountCard(
                     )
                 }
             }
-            Icon(
-                painter = painterResource(R.drawable.account_circle),
-                contentDescription = "Profile avatar",
-                modifier = Modifier.size(if (compactLandscape) 48.dp else 64.dp)
-            )
-            ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
+            if (!disableLogin) {
+                Icon(
+                    painter = painterResource(R.drawable.account_circle),
+                    contentDescription = "Profile avatar",
+                    modifier = Modifier.size(if (compactLandscape) 48.dp else 64.dp)
+                )
+            }
+            ProfileAnimatedSection(Visible = view == ProfileView.HOME && !disableLogin) {
                 AnimatedVisibility(
                     visible = IsEditingNickname,
                     enter = fadeIn(
@@ -750,7 +756,7 @@ internal fun ProfileAccountCard(
                     }
                 }
             }
-            ProfileAnimatedSection(Visible = view != ProfileView.HOME) {
+            ProfileAnimatedSection(Visible = view != ProfileView.HOME && !disableLogin) {
                 Text(
                     text = when (view) {
                         ProfileView.SIGN_IN -> "Sign in"
@@ -763,7 +769,8 @@ internal fun ProfileAccountCard(
                 )
             }
             ProfileAnimatedSection(Visible = view == ProfileView.HOME) {
-                Text(
+                if (!disableLogin) {
+                    Text(
                     text = if (signedIn) {
                         AuthManager.UserEmail()
                             ?.let { MaskEmail(it) }
@@ -772,23 +779,23 @@ internal fun ProfileAccountCard(
                         "Currently Not Signed In"
                     },
                     style = MaterialTheme.typography.bodyMedium
-                )
-                Row(
+                    )
+                    Row(
                     horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ProfileStat(
+                    ) {
+                        ProfileStat(
                         label = "Current points",
                         value = currentPoints,
                         icon = painterResource(R.drawable.award)
-                    )
-                    ProfileStat(
+                        )
+                        ProfileStat(
                         label = "Lifetime points",
                         value = lifetimePoints,
                         icon = painterResource(R.drawable.lifetime)
-                    )
-                }
-                if (!signedIn) {
+                        )
+                    }
+                    if (!signedIn) {
                     ProfileMorphButton(
                         Label = "Sign in",
                         Enabled = false,
@@ -821,7 +828,7 @@ internal fun ProfileAccountCard(
                                     (if (IsProfileSettingsActionPressed) (-3).dp else 0.dp),
                         OnPressedChange = { IsCreateAccountActionPressed = it }
                     )
-                } else {
+                    } else {
                     ProfileMorphButton(
                         Label = "Sign out",
                         Enabled = false,
@@ -869,20 +876,19 @@ internal fun ProfileAccountCard(
                             )
                         }
                     )
+                    }
                 }
                 ProfileMorphButton(
-                    Label = "General settings",
+                    Label = "General Settings",
                     OnClick = onSettingsClick,
                     Outlined = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = if (compactLandscape) 46.dp else 60.dp),
-                    ButtonShape = groupedSettingsShape(
-                        if (signedIn) 1 else 2,
-                        if (signedIn) 2 else 3
-                    ),
+                    ButtonShape = if (disableLogin) groupedSettingsShape(0, 1)
+                    else groupedSettingsShape(if (signedIn) 1 else 2, if (signedIn) 2 else 3),
                     MorphShape = false,
-                    PressedNeighborOffsetY = if (signedIn) {
+                    PressedNeighborOffsetY = if (disableLogin) 0.dp else if (signedIn) {
                         if (IsSignOutActionPressed) 3.dp else 0.dp
                     } else {
                         if (IsCreateAccountActionPressed) 3.dp else 0.dp
@@ -962,7 +968,7 @@ internal fun ProfileAccountCard(
                     )
                 }
             }
-            ProfileAnimatedSection(Visible = view == ProfileView.ACCOUNTS) {
+            ProfileAnimatedSection(Visible = view == ProfileView.ACCOUNTS && !disableLogin) {
                 if (savedEmails.isEmpty()) {
                     Text("No previously used accounts.")
                 }
@@ -990,7 +996,7 @@ internal fun ProfileAccountCard(
                 )
             }
             AnimatedVisibility(
-                visible = busy,
+                visible = busy && !disableLogin,
                 enter = fadeIn(tween(
                     motionDuration(
                         120,
@@ -1007,7 +1013,7 @@ internal fun ProfileAccountCard(
                 CircularProgressIndicator()
             }
             AnimatedVisibility(
-                visible = status.isNotBlank(),
+                visible = status.isNotBlank() && !disableLogin,
                 enter = fadeIn(tween(
                     motionDuration(
                         180,
